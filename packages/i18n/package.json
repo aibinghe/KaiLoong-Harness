@@ -1,0 +1,26 @@
+{
+  "name": "@fluxagent/i18n",
+  "version": "1.0.1",
+  "description": "Shared localization resources and locale utilities for FluxAgent surfaces",
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/StarWardAI/FluxAgent.git",
+    "directory": "packages/i18n"
+  },
+  "files": ["dist/", "README.md"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "npm run clean && tsc -p tsconfig.json && node ../../scripts/fix-dist-imports.mjs dist",
+    "type-check": "tsc --noEmit -p tsconfig.json"
+  },
+  "engines": { "node": ">=22.12.0" },
+  "private": true
+}

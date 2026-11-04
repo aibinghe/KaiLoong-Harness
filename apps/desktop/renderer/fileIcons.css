@@ -1,0 +1,8 @@
+@import './ui/layers.css';
+@layer components {
+@font-face { font-family: FluxAgentSeti; src: url('./assets/file-icons/seti/seti.woff') format('woff'); font-weight: normal; font-style: normal; font-display: block; }
+.file-type-icon { display: inline-grid; width: 16px; height: 16px; flex: 0 0 16px; place-items: center; line-height: 1; }
+.file-type-icon::before { content: var(--file-icon-dark-glyph); color: var(--file-icon-dark-color); font: normal 24px/16px FluxAgentSeti; -webkit-font-smoothing: antialiased; }
+html[data-theme="light"] .file-type-icon::before { content: var(--file-icon-light-glyph); color: var(--file-icon-light-color); }
+
+}

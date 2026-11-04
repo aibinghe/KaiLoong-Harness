@@ -1,0 +1,9 @@
+@import './ui/layers.css';
+@layer components {
+.fluxbot-avatar { display: inline-flex; width: 54px; height: 54px; flex: 0 0 auto; }
+.fluxbot-avatar > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.fluxbot-avatar :is(path, circle) { transition-property: none; }
+.fluxbot-ink { fill: var(--text); }
+.fluxbot-cutout { fill: var(--surface); }
+.fluxbot-toggle[aria-checked="false"] .fluxbot-avatar { opacity: .65; }
+}

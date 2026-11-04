@@ -1,0 +1,87 @@
+{
+  "name": "@fluxagent/renderer",
+  "version": "1.0.1",
+  "description": "Browser rendering engine for FluxAgent transcripts, rich content, tools and work plans",
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/StarWardAI/FluxAgent.git",
+    "directory": "packages/renderer"
+  },
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "files": [
+    "dist/",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./linearTaskFlow": {
+      "types": "./dist/linearTaskFlow.d.ts",
+      "import": "./dist/linearTaskFlow.js"
+    },
+    "./richContent": {
+      "types": "./dist/richContent.d.ts",
+      "import": "./dist/richContent.js"
+    },
+    "./toolResultView": {
+      "types": "./dist/toolResultView.d.ts",
+      "import": "./dist/toolResultView.js"
+    },
+    "./toolResultDisclosure": {
+      "types": "./dist/toolResultDisclosure.d.ts",
+      "import": "./dist/toolResultDisclosure.js"
+    },
+    "./sourceView": {
+      "types": "./dist/sourceView.d.ts",
+      "import": "./dist/sourceView.js"
+    },
+    "./retrievalView": {
+      "types": "./dist/retrievalView.d.ts",
+      "import": "./dist/retrievalView.js"
+    },
+    "./toolActivityPresentation": {
+      "types": "./dist/toolActivityPresentation.d.ts",
+      "import": "./dist/toolActivityPresentation.js"
+    },
+    "./taskRunPresentation": {
+      "types": "./dist/taskRunPresentation.d.ts",
+      "import": "./dist/taskRunPresentation.js"
+    },
+    "./executionPresentation": {
+      "types": "./dist/executionPresentation.d.ts",
+      "import": "./dist/executionPresentation.js"
+    },
+    "./taskExecutionFlow": {
+      "types": "./dist/taskExecutionFlow.d.ts",
+      "import": "./dist/taskExecutionFlow.js"
+    },
+    "./brandIcons": {
+      "types": "./dist/brandIcons.d.ts",
+      "import": "./dist/brandIcons.js"
+    }
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "npm run clean && tsc -p tsconfig.json && node ../../scripts/fix-dist-imports.mjs dist && node -e \"for (const f of require('node:fs').readdirSync('src').filter(f=>f.endsWith('.css'))) require('node:fs').copyFileSync('src/'+f, 'dist/'+f)\"",
+    "type-check": "tsc --noEmit -p tsconfig.json"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "@fluxagent/i18n": "*",
+    "@fluxos/presentation": "*",
+    "@tanstack/react-virtual": "3.13.23",
+    "highlight.js": "^11.11.1",
+    "marked": "^18.0.4",
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
+  },
+  "private": true
+}

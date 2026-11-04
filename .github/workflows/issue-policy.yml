@@ -1,0 +1,48 @@
+name: Issue policy
+
+on:
+  issues:
+    types: [opened, edited, reopened]
+
+permissions:
+  contents: read
+
+env:
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  issue-triage:
+    name: Issue triage
+    permissions:
+      contents: read
+      issues: write
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Label issue by template
+        id: label
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          BODY="${ISSUE_BODY}"
+          LABEL=""
+          case "$BODY" in
+            *"复现、预期与验收"*) LABEL="kind/bug" ;;
+            *"验收与细节"*) LABEL="kind/feature" ;;
+            *"背景与价值"*) LABEL="kind/idea" ;;
+            *"范围与产出"*) LABEL="kind/research" ;;
+            *"实施与验收"*) LABEL="kind/task" ;;
+          esac
+          if [ -n "$LABEL" ]; then
+            gh issue edit "$ISSUE_NUMBER" --add-label "$LABEL"
+          fi
+          echo "label=$LABEL" >> "$GITHUB_OUTPUT"
+
+      - name: Add triage label
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh issue edit "$ISSUE_NUMBER" --add-label "status/inbox"

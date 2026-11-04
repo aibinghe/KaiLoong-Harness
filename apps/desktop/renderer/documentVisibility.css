@@ -1,0 +1,8 @@
+@layer utilities {
+  html[data-document-hidden] *,
+  html[data-document-hidden] *::before,
+  html[data-document-hidden] *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

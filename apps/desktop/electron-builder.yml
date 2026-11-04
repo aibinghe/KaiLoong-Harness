@@ -1,0 +1,94 @@
+appId: dev.fluxagent.desktop
+productName: FluxAgent
+artifactName: FluxAgent-${version}-${os}-${arch}.${ext}
+asar: true
+asarUnpack:
+  - node_modules/@fluxos/tools/**/*
+  - node_modules/typescript/**/*
+  - node_modules/minimatch/**/*
+  - node_modules/brace-expansion/**/*
+  - node_modules/balanced-match/**/*
+  - node_modules/esbuild/**/*
+  - node_modules/@esbuild/**/*
+  - node_modules/node-pty/**/*
+  - node_modules/@vscode/ripgrep*/**/*
+electronDist: ../../node_modules/electron/dist
+directories:
+  output: ../../release
+files:
+  - generated/main.mjs
+  - generated/packagedBootstrap.mjs
+  - generated/packagedBootstrapRuntime.mjs
+  - preload.cjs
+  - runtimeHost.ts
+  - productExperience.ts
+  - conversationPolicy.ts
+  - contextUsageRecovery.ts
+  - desktopTypes.ts
+  - historyRewrite.ts
+  - runtimeTransitionPolicy.ts
+  - taskTitleGenerator.ts
+  - taskTitleApplyGate.ts
+  - pathContainment.js
+  - browser/**/*
+  - computer/**/*.ts
+  - computer/**/*.cjs
+  - terminal/**/*.ts
+  - remote/**/*.ts
+  - systems/**/*.ts
+  - package.json
+  - "!node_modules/pngjs/**/*"
+  - "!node_modules/**/coverage/**/*"
+extraResources:
+  - from: generated/source-provenance.json
+    to: source-provenance.json
+  - from: ../../LICENSE
+    to: licenses/LICENSE
+  - from: ../../NOTICE
+    to: licenses/NOTICE
+  - from: ../../LICENSE.legacy-MIT
+    to: licenses/LICENSE.legacy-MIT
+  - from: ../../../FluxOs/LICENSE
+    to: licenses/FluxOs-MIT-LICENSE
+  - from: ../../dist-desktop/renderer
+    to: renderer
+  - from: build/fluxagent-app-icon.png
+    to: renderer/fluxagent-app-icon.png
+  - from: ../remote-mobile/dist
+    to: remote-mobile
+afterPack: build/after-pack.mjs
+afterSign: build/notarize-desktop.mjs
+mac:
+  extendInfo:
+    CFBundleName: FluxAgent
+    CFBundleDisplayName: FluxAgent
+  category: public.app-category.productivity
+  icon: generated/FluxAgent.icns
+  extraResources:
+    - from: generated/native
+      to: native
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: entitlements.mac.plist
+  entitlementsInherit: entitlements.mac.plist
+  target:
+    - dmg
+    - zip
+dmg:
+  sign: false
+win:
+  icon: build/fluxagent-app-icon.png
+  target:
+    - nsis
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+linux:
+  executableName: FluxAgent
+  category: Utility
+  icon: build/fluxagent-app-icon.png
+  target:
+    - AppImage
+    - deb

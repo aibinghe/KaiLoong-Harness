@@ -1,0 +1,55 @@
+@import './layers.css';
+@import './tokens.css';
+@layer components {
+  /* Shared controls are opt-in. Page containers never style every descendant
+     button: avatars, graph cells and editor widgets own their geometry. */
+  .ui-button {
+    display: inline-flex;
+    min-height: var(--control-height);
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    padding: 7px var(--space-3);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-control);
+    color: var(--text);
+    background: var(--surface);
+    font: inherit;
+    font-size: var(--type-label);
+    line-height: 20px;
+    white-space: nowrap;
+    transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
+  }
+  .ui-button:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--line-hover); background: var(--surface-hover); }
+  .ui-button:active:not(:disabled, [aria-disabled="true"]) { background: var(--surface-selected); }
+  .ui-button:is(:disabled, [aria-disabled="true"]) { opacity: .5; cursor: default; }
+  .ui-button--primary { color: var(--accent-contrast); background: var(--accent-solid); border-color: var(--accent-border); }
+  .ui-button--primary:hover:not(:disabled, [aria-disabled="true"]), .ui-button--primary:active:not(:disabled, [aria-disabled="true"]) { border-color: var(--accent-border); background: var(--accent-hover); }
+  .ui-button--danger { color: var(--danger); }
+  .ui-button--danger:hover:not(:disabled, [aria-disabled="true"]), .ui-button--danger:active:not(:disabled, [aria-disabled="true"]) { border-color: color-mix(in srgb, var(--danger) 36%, var(--line)); background: var(--danger-soft); }
+  .ui-input, .ui-select, .ui-textarea {
+    min-width: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-control);
+    color: var(--text);
+    background: var(--surface);
+    font: inherit;
+    font-size: var(--type-label);
+    line-height: 20px;
+    transition: border-color var(--motion-fast) ease, background-color var(--motion-fast) ease;
+  }
+  .ui-input, .ui-select { height: var(--control-height); padding: 7px var(--space-3); }
+  .ui-textarea { width: 100%; min-height: 88px; padding: var(--space-2) var(--space-3); resize: vertical; line-height: 1.7; }
+  .ui-input::placeholder, .ui-textarea::placeholder { color: var(--faint); }
+  :is(.ui-input, .ui-select, .ui-textarea):hover:not(:disabled, :focus, [readonly]) { border-color: var(--line-hover); }
+  :is(.ui-input, .ui-select, .ui-textarea):focus { border-color: var(--focus-ring); }
+  :is(.ui-input, .ui-select, .ui-textarea)[aria-invalid="true"] { border-color: var(--danger); }
+  :is(.ui-input, .ui-textarea)[readonly] { background: var(--surface-soft); }
+  .ui-input:disabled, .ui-select:disabled, .ui-textarea:disabled { opacity: .5; cursor: default; }
+  .ui-button:focus-visible, .ui-input:focus-visible, .ui-select:focus-visible, .ui-textarea:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+  :is(.ui-input, .ui-select, .ui-textarea)[aria-invalid="true"]:focus-visible { outline-color: var(--danger); }
+  .ui-icon { width: 17px; height: 17px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+}

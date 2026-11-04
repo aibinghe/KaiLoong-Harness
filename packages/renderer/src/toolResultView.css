@@ -1,0 +1,19 @@
+@layer components {
+.tool-command-section { min-width: 0; }
+.tool-command-panel { box-sizing: border-box; height: 250px; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 10px 12px; border-radius: var(--radius-control); background: var(--surface-soft); scrollbar-width: thin; }
+.tool-command-panel-content { min-width: 0; }
+.tool-command-panel.has-overflow { -webkit-mask-image: linear-gradient(to bottom, var(--command-mask-top, #000) 0, #000 var(--command-fade-top, 0px), #000 calc(100% - var(--command-fade-bottom, 0px)), var(--command-mask-bottom, #000) 100%); mask-image: linear-gradient(to bottom, var(--command-mask-top, #000) 0, #000 var(--command-fade-top, 0px), #000 calc(100% - var(--command-fade-bottom, 0px)), var(--command-mask-bottom, #000) 100%); }
+.tool-command-panel.can-scroll-up { --command-mask-top: transparent; --command-fade-top: 22px; }
+.tool-command-panel.can-scroll-down { --command-mask-bottom: transparent; --command-fade-bottom: 22px; }
+.tool-command-panel:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tool-command-section + .tool-command-section { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.tool-command-heading { display: flex; min-width: 0; min-height: 22px; align-items: center; gap: 8px; padding: 0 0 4px; color: var(--muted); }
+.tool-command-heading > .tool-command-label { flex: 1; min-width: 0; font-size: var(--type-caption); font-weight: var(--weight-medium); }
+.tool-command-heading > small { flex: 0 0 auto; font-size: var(--type-caption); }
+.tool-command-heading .is-error { color: var(--danger, #b25555); }
+.tool-result-view .tool-command-panel pre { max-height: none; overflow: visible; }
+.tool-result-view pre.tool-command-source, .tool-result-view pre.tool-command-log { margin: 0; padding: 0; color: var(--text); background: transparent; font: var(--type-code)/19px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-command-stream-label { display: block; padding: 6px 0 4px; color: var(--muted); font-size: var(--type-caption); }
+.tool-result-view pre.tool-command-stderr { color: var(--danger, #b25555); }
+.tool-command-empty { margin: 0; padding: 8px; color: var(--muted); font-size: var(--type-caption); }
+}

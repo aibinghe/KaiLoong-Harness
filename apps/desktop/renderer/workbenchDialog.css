@@ -1,0 +1,42 @@
+@import './ui/layers.css';
+@import './ui/controls.css';
+@layer components {
+  .workbench-dialog-overlay {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 24px;
+    border: 0;
+    color: var(--text);
+    background: transparent;
+    overflow: auto;
+  }
+  .workbench-dialog-overlay[open] { display: grid; grid-template-rows: minmax(0, .382fr) auto minmax(0, .618fr); justify-items: center; }
+  .workbench-dialog-overlay::backdrop { background: rgb(20 22 26 / 28%); backdrop-filter: blur(5px); }
+  .workbench-dialog {
+    grid-row: 2;
+    width: min(400px, 100%);
+    min-width: 0;
+    padding: 24px;
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-overlay);
+    background: var(--surface);
+    box-shadow: var(--shadow-dialog);
+    animation: workbench-dialog-appear var(--motion-standard) ease-out;
+  }
+  .workbench-dialog h3 { margin: 0; font-size: var(--type-heading-sm); font-weight: var(--weight-semibold); line-height: 1.4; overflow-wrap: anywhere; }
+  .workbench-dialog p { margin: 10px 0 20px; color: var(--muted); font-size: var(--type-label); line-height: 1.65; white-space: pre-line; overflow-wrap: anywhere; }
+  .workbench-dialog .ui-input { width: 100%; }
+  .workbench-dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+  .workbench-dialog .dialog-primary { border-color: var(--accent-solid); color: var(--accent-contrast); background: var(--accent-solid); }
+  .workbench-dialog .dialog-primary.danger { border-color: var(--danger); color: var(--danger); background: var(--danger-soft); }
+  .workbench-dialog .dialog-primary.danger:hover { background: color-mix(in srgb, var(--danger) 18%, var(--surface)); }
+  .workbench-dialog [hidden] { display: none; }
+  @keyframes workbench-dialog-appear { from { opacity: 0; } to { opacity: 1; } }
+  @media (max-height: 400px) { .workbench-dialog-overlay { padding: 16px; } .workbench-dialog { padding: 20px; } }
+  @media (prefers-reduced-motion: reduce) { .workbench-dialog { animation: none; } }
+}

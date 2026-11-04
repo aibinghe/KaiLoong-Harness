@@ -1,0 +1,28 @@
+Model brand symbols added for provider identification
+
+Claude
+Artwork: https://github.com/simple-icons/simple-icons/blob/develop/icons/claude.svg
+Project: Simple Icons, CC0-1.0 (see simple-icons-CC0.txt).
+Brand reference: https://claude.com/
+Change: use currentColor and a Claude accessible label; preserve source path.
+
+Qwen
+Artwork: https://github.com/simple-icons/simple-icons/blob/develop/icons/qwen.svg
+Project: Simple Icons, CC0-1.0 (see simple-icons-CC0.txt).
+Brand reference: https://qwen.ai/
+Change: use currentColor and a Qwen accessible label; preserve source path.
+
+MiniMax
+Official API documentation: https://platform.minimax.io/docs/guides/text-generation
+Official SVG: https://mintcdn.com/minimax-cac98058/XYzsL2L2ynonu2Q_/logo/light.svg
+Official brand assets and usage guidance: https://www.minimax.io/brand-vi
+Artwork belongs to MiniMax; this is not represented as MIT or CC0 artwork.
+Change: retain the standalone symbol path, scale uniformly into a 24 px square, and use its monochrome variant through currentColor.
+
+GLM / Zhipu (Z.ai)
+Artwork: https://github.com/zai-org/GLM-5/blob/main/resources/logo.svg
+Official site asset: https://z-cdn.chatglm.cn/z-ai/static/logo.svg
+Source repository: Copyright Zhipu AI; Apache-2.0 (see glm-Apache-2.0-LICENSE.txt).
+Change: retain the three Z symbol shapes, omit the app-icon background, use a square viewBox and currentColor.
+
+Brand names and marks remain the property of their respective owners.

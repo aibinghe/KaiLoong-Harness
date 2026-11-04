@@ -1,0 +1,19 @@
+@layer components {
+.visualization { min-width: 0; margin: 16px 0; }
+.visualization-panel { position: relative; inset: auto; display: block; width: 100%; max-width: none; min-width: 0; margin: 0; padding: 0; color: var(--text, #242421); font: inherit; text-align: left; border: 1px solid var(--line, #ddd); border-radius: var(--radius-control, 10px); overflow: hidden; background: var(--surface, #fff); }
+.visualization-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line, #ddd); font: 500 var(--type-caption, 12px)/1.5 var(--font-ui, system-ui); }
+.visualization-controls { display: flex; flex-wrap: wrap; gap: 4px; }
+.visualization-button { padding: 4px 8px; border: 1px solid var(--line, #ddd); border-radius: var(--radius-small, 6px); background: var(--surface, #fff); color: inherit; cursor: pointer; font: inherit; }
+.visualization-button:focus-visible { outline: 2px solid var(--accent, #4263eb); outline-offset: 2px; }
+.visualization-preview { height: 420px; min-height: 240px; background: #fff; }
+.visualization-preview-svg { height: 200px; min-height: 140px; }
+.visualization-preview iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.visualization-source { height: 420px; overflow: auto; margin: 0; padding: 16px; box-sizing: border-box; white-space: pre; font: var(--type-code, 12px)/1.6 var(--font-mono, monospace); }
+.visualization-status { margin: 0; padding: 8px 12px; font: var(--type-caption, 12px)/1.5 var(--font-ui, system-ui); color: var(--muted, #747474); border-top: 1px solid var(--line, #ddd); }
+.visualization-panel:modal { position: fixed; inset: 56px 24px 24px; width: auto; height: auto; max-width: none; max-height: none; margin: 0; display: flex; min-height: 0; flex-direction: column; box-shadow: 0 16px 80px #0005; }
+.visualization-panel::backdrop { background: #0008; }
+.visualization-expanded .visualization-toolbar, .visualization-expanded .visualization-status { flex: 0 0 auto; }
+.visualization-expanded .visualization-preview, .visualization-expanded .visualization-source { flex: 1; min-height: 0; height: auto; }
+.visualization [hidden] { display: none; }
+@media (max-width: 600px) { .visualization-panel:modal { inset: 48px 8px 8px; } .visualization-toolbar { padding: 8px; } }
+}

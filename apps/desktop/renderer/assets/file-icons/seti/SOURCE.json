@@ -1,0 +1,12 @@
+{
+  "repository": "https://github.com/microsoft/vscode",
+  "commit": "a44adf7f53e00964ab890f9f8758a334f1fc15bc",
+  "version": "1.136.1",
+  "theme": "extensions/theme-seti/icons/vs-seti-icon-theme.json",
+  "languageAssociations": "extensions/*/package.json contributes.languages",
+  "files": {
+    "seti.woff": "b127762058f89b37b08d76185e3b0558f5c28859e39a3840a27cb28b9739d6e2",
+    "languages.json": "1fcfca9f97639ee61d6f00a734be3ca12e545e4683e32d53eb5c647ff7d1e0d3",
+    "vs-seti-icon-theme.json": "2088843e6f00a81870ed2890132fb658cf33406177a5dd58c9c7001e5184ca2a"
+  }
+}

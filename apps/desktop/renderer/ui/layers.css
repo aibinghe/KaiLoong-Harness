@@ -1,0 +1,2 @@
+/* Declare the complete order before any component, including a lazy CSS chunk. */
+@layer reset, theme, workbench, components, utilities;

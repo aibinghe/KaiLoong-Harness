@@ -1,0 +1,199 @@
+@import './layers.css';
+@layer theme {
+:root {
+  color-scheme: light;
+  color: #242421;
+  background: #f4f5f4;
+  font-family: var(--font-ui);
+  font-size: var(--type-ui);
+  font-weight: 430;
+  line-height: 1.5;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  /* Codex desktop defaults: system UI 14px, secondary 13px, caption/code 12px. */
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: var(--font-ui);
+  --font-mono: ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --type-micro: 11px;
+  --type-caption: 12px;
+  --type-label: 13px;
+  --type-ui: 14px;
+  --type-body: 14px;
+  --type-content: 14px;
+  --type-code: 12px;
+  --type-heading-sm: 18px;
+  --type-heading-md: 18px;
+  --type-heading-lg: 24px;
+  --type-display-sm: 25px;
+  --type-display: 28px;
+  --icon-scale: 1.1;
+  --titlebar-height: 48px;
+  --titlebar-control-size: 30px;
+  --titlebar-icon-size: 16px;
+  --window-actions-width: calc(var(--titlebar-control-size) * 2 + 8px);
+  --window-actions-right: calc(16px - (var(--titlebar-control-size) - var(--titlebar-icon-size)) / 2);
+  --window-actions-inset: calc(var(--window-actions-width) + var(--window-actions-right) + 8px);
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 650;
+  --bg: #f4f5f4;
+  --surface: #ffffff;
+  --surface-soft: #f7f7f5;
+  --surface-selected: #ececea;
+  --surface-hover: #f1f1ef;
+  --text: #242421;
+  --muted: #686864;
+  --muted-strong: #555650;
+  --ink: #242421;
+  --faint: #6a6a66;
+  --line: #e7e7e3;
+  --line-strong: #d8d8d3;
+  --line-subtle: color-mix(in srgb, var(--line) 75%, transparent);
+  --line-hover: color-mix(in srgb, var(--text) 42%, var(--surface));
+  --accent: #3f403d;
+  --accent-soft: #f0f0ed;
+  --accent-solid: #3f403d;
+  --accent-hover: #30312e;
+  --accent-contrast: #ffffff;
+  --accent-border: #3f403d;
+  --focus-ring: var(--accent);
+  --success: #256b47;
+  --send-accent: #7657ff;
+  --send-accent-hover: #8a70ff;
+  --warning: #8f5a1a;
+  --danger: #a74d4d;
+  --info: #38618f;
+  --success-soft: color-mix(in srgb, var(--success) 9%, var(--surface));
+  --warning-soft: color-mix(in srgb, var(--warning) 9%, var(--surface));
+  --danger-soft: color-mix(in srgb, var(--danger) 9%, var(--surface));
+  --info-soft: color-mix(in srgb, var(--info) 9%, var(--surface));
+  --shadow-popover: 0 4px 16px rgb(30 32 39 / 8%), 0 1px 3px rgb(30 32 39 / 5%);
+  --shadow-dialog: 0 16px 48px rgb(30 32 39 / 12%), 0 4px 12px rgb(30 32 39 / 5%);
+  /* Interface geometry is independent of theme. Semantic circles retain their own shape. */
+  --radius-small: 0px;
+  --radius-control: 0px;
+  --radius-row: 0px;
+  --radius-surface: 0px;
+  --radius-overlay: 0px;
+  --radius-composer: 0px;
+  --radius-search: 0px;
+  --radius-settings-panel: 0px;
+  --radius-settings-control: 0px;
+  --radius-round: 50%;
+  --settings-canvas: #ffffff;
+  --settings-sidebar: #f2f3f5;
+  --settings-panel: #f7f7f8;
+  --settings-control: #ffffff;
+  --settings-border: #e6e7ea;
+  --settings-description: #6d6e75;
+  --type-settings-title: 26px;
+  --page-rail: 780px;
+  --page-gutter: 40px;
+  --control-gap: 8px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --control-height: 36px;
+  --control-height-small: 30px;
+  --layer-menu: 160;
+  --layer-dialog: 180;
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --ease-standard: cubic-bezier(.4, 0, .2, 1);
+  /* Motion follows one cadence: quick feedback, deliberate surfaces, quiet settling. */
+  --motion-fast: 110ms;
+  --motion-standard: 160ms;
+  --motion-emphasis: 210ms;
+  --motion-panel: 240ms;
+  --motion-settle: 180ms;
+  --motion-distance-sm: 4px;
+  --motion-distance-md: 8px;
+  --motion-scale-pressed: .965;
+  --ease-enter: cubic-bezier(.16, 1, .3, 1);
+  --ease-panel: cubic-bezier(.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(.7, 0, .84, 0);
+  --ease-smooth: cubic-bezier(.2, .8, .2, 1);
+}
+html[data-ui-font="arial"] {
+  --font-ui: Arial, "Liberation Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+html[data-ui-font="helvetica"] {
+  --font-ui: "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+html[data-ui-font="avenir"] {
+  --font-ui: "Avenir Next", Avenir, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+html[data-ui-font="georgia"] {
+  --font-ui: Georgia, "Times New Roman", "Songti SC", SimSun, serif;
+}
+html[data-ui-font="times"] {
+  --font-ui: "Times New Roman", Times, "Liberation Serif", "Songti SC", SimSun, serif;
+}
+html[data-ui-font="sans"] {
+  --font-ui: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+}
+html[data-ui-font="serif"] {
+  --font-ui: "Songti SC", SimSun, "Noto Serif CJK SC", serif;
+}
+html[data-ui-font="kai"] {
+  --font-ui: "Kaiti SC", KaiTi, STKaiti, serif;
+}
+html[data-ui-font="rounded"] {
+  --font-ui: "Yuanti SC", YouYuan, "Hiragino Maru Gothic ProN", sans-serif;
+}
+html[data-ui-font="mono"] {
+  --font-ui: var(--font-mono);
+}
+
+html[data-corner-style="rounded"] {
+  --radius-small: 6px;
+  --radius-control: 10px;
+  --radius-row: 10px;
+  --radius-surface: 18px;
+  --radius-overlay: 18px;
+  --radius-composer: 24px;
+  --radius-search: 999px;
+  --radius-settings-panel: 12px;
+  --radius-settings-control: 6px;
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+  color: #f3f3f3;
+  background: #181818;
+  --bg: #181818;
+  --surface: #181818;
+  --surface-soft: #202020;
+  --surface-selected: #303030;
+  --surface-hover: #292929;
+  --text: #e7e7e7;
+  --muted: #a0a0a0;
+  --muted-strong: #c5c5c5;
+  --ink: #f3f3f3;
+  --faint: #999999;
+  --line: #303030;
+  --line-strong: #454545;
+  --accent: #e7e7e7;
+  --accent-soft: #2c2c2c;
+  --accent-solid: #e7e7e7;
+  --accent-hover: #ffffff;
+  --accent-contrast: #181818;
+  --accent-border: #e7e7e7;
+  --success: #68bd8d;
+  --warning: #d7a45e;
+  --danger: #df8280;
+  --info: #91b8e5;
+  --shadow-popover: 0 4px 20px rgb(0 0 0 / 24%), 0 1px 4px rgb(0 0 0 / 16%);
+  --shadow-dialog: 0 16px 48px rgb(0 0 0 / 32%), 0 4px 12px rgb(0 0 0 / 20%);
+  --composer-surface: #242424;
+  --settings-canvas: #181818;
+  --settings-sidebar: #202020;
+  --settings-panel: #222222;
+  --settings-control: #2b2b2b;
+  --settings-border: #343436;
+  --settings-description: #a3a3a8;
+}
+}

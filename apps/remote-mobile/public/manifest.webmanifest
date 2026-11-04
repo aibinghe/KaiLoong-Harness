@@ -1,0 +1,11 @@
+{
+  "name": "FluxAgent Remote",
+  "short_name": "Flux Remote",
+  "lang": "en",
+  "description": "Remote workspace for FluxAgent",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f4f0",
+  "theme_color": "#f4f4f0",
+  "icons": [{ "src": "/remote-mark.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

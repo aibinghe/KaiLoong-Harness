@@ -1,0 +1,67 @@
+{
+  "name": "@fluxagent/desktop",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "main": "generated/packagedBootstrap.mjs",
+  "description": "FluxAgent — open-source Electron desktop productivity application powered by FluxOs",
+  "author": "FluxAgent",
+  "scripts": {
+    "dev": "node ../../scripts/desktop-dev.mjs",
+    "build:main": "node ../../scripts/build-desktop-main.mjs",
+    "build:core": "npm --prefix ../.. run build:packages",
+    "build:remote": "npm --prefix ../../packages/remote-protocol run build && npm --prefix ../remote-mobile run build",
+    "build:app": "npm run build:remote && npm run build:main && vite build --config vite.config.mjs",
+    "build": "npm run build:core && npm run build:app",
+    "build:assets": "node ../../scripts/build-desktop-assets.mjs",
+    "package:dir": "node ../../scripts/desktop-source-provenance.mjs --begin && npm run build && npm run build:assets && node ../../scripts/package-desktop.mjs --dir",
+    "package:mac": "node ../../scripts/verify-desktop-macos-release.mjs --preflight && FLUXAGENT_REQUIRE_SIGNING=1 FLUXAGENT_REQUIRE_NOTARIZATION=1 npm run package:mac:unverified && npm --prefix ../.. run verify:desktop:mac-release",
+    "package:mac:unverified": "node ../../scripts/desktop-source-provenance.mjs --begin && npm run build && npm run build:assets && node ../../scripts/package-desktop.mjs --mac --arm64",
+    "package:win": "node ../../scripts/desktop-source-provenance.mjs --begin && npm run build && node ../../scripts/package-desktop.mjs --win",
+    "package:linux": "node ../../scripts/desktop-source-provenance.mjs --begin && npm run build && node ../../scripts/package-desktop.mjs --linux",
+    "type-check": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --config vitest.config.mjs"
+  },
+  "dependencies": {
+    "@fluxagent/i18n": "*",
+    "@fluxagent/remote-protocol": "*",
+    "@fluxagent/renderer": "*",
+    "@fluxagent/workbench": "*",
+    "@fluxos/agent-runtime": "*",
+    "@fluxos/contracts": "*",
+    "@fluxos/extensions": "*",
+    "@fluxos/models": "*",
+    "@fluxos/platform": "*",
+    "@fluxos/presentation": "*",
+    "@vscode/ripgrep": "1.18.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "monaco-editor": "^0.57.0",
+    "node-pty": "^1.1.0",
+    "qrcode": "^1.5.4",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "tsx": "^4.22.2"
+  },
+  "devDependencies": {
+    "@electron/notarize": "^3.1.1",
+    "@types/node": "^22.19.9",
+    "@types/qrcode": "^1.5.6",
+    "electron": "41.10.6",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.7.3",
+    "vite": "^8.0.16",
+    "vitest": "^4.1.7"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/StarWardAI/FluxAgent.git",
+    "directory": "apps/desktop"
+  },
+  "productName": "FluxAgent"
+}

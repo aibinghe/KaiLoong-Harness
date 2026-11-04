@@ -1,0 +1,43 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "exclude": [
+    "duplicates"
+  ],
+  "ignoreBinaries": [
+    "electron"
+  ],
+  "ignoreDependencies": [
+    "electron",
+    "electron-builder"
+  ],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/**/*.mjs",
+        "scripts/**/*.ts",
+        "scripts/**/*.tsx"
+      ],
+      "project": [
+        "scripts/**/*.ts",
+        "scripts/**/*.tsx",
+        "scripts/**/*.mjs"
+      ]
+    },
+    "apps/desktop": {
+      "entry": [
+        "main.mjs",
+        "preload.cjs",
+        "packagedBootstrap.mjs",
+        "computer/computerActivityOverlayPreload.cjs",
+        "*.entry.ts"
+      ],
+      "project": [
+        "**/*.{ts,tsx,mjs,cjs}",
+        "!generated/**"
+      ],
+      "ignoreDependencies": [
+        "@vscode/ripgrep"
+      ]
+    }
+  }
+}

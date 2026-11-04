@@ -1,0 +1,169 @@
+import { createElement as h, Fragment, memo, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import hljs from 'highlight.js/lib/common'
+import { canComputeDiff, computeHunks, summarizeHunks, type ChangeSummary } from '@fluxos/presentation'
+import { formatNumber, t } from '@fluxagent/i18n'
+import { createVisualization } from './visualization'
+import { normalizeThinkingContent } from './thinkingContentText'
+import { markdownBlockHtml, parseStreamingMarkdown, type MarkdownRenderBlock, type MarkdownSnapshot } from './streamingMarkdown'
+
+const SAFE_TAGS = new Set(['A', 'BLOCKQUOTE', 'BR', 'CODE', 'DEL', 'EM', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HR', 'IMG', 'LI', 'OL', 'P', 'PRE', 'STRONG', 'TABLE', 'TBODY', 'TD', 'TH', 'THEAD', 'TR', 'UL'])
+const DROP_TAGS = new Set(['BUTTON', 'EMBED', 'FORM', 'IFRAME', 'INPUT', 'LINK', 'MATH', 'META', 'OBJECT', 'SCRIPT', 'SELECT', 'STYLE', 'SVG', 'TEXTAREA'])
+export const MAX_HIGHLIGHT_CHARACTERS = 32_768
+const MAX_HIGHLIGHT_LINES = 800
+const MAX_DIFF_PREVIEW_CHARACTERS = 24_000
+const highlightCache = new Map<string, ReactNode[]>()
+const MAX_HIGHLIGHT_CACHE_ENTRIES = 24
+
+/** Idle work is still main-thread work: strict size bounds protect each job. */
+function scheduleRichContentWork(work: () => void): () => void {
+  if (typeof window.requestIdleCallback === 'function') {
+    const id = window.requestIdleCallback(work, { timeout: 300 })
+    return () => window.cancelIdleCallback(id)
+  }
+  const id = window.setTimeout(work, 0)
+  return () => window.clearTimeout(id)
+}
+export function canHighlightCode(source: string): boolean {
+  return source.length <= MAX_HIGHLIGHT_CHARACTERS && source.split('\n', MAX_HIGHLIGHT_LINES + 1).length <= MAX_HIGHLIGHT_LINES
+}
+
+function safeUrl(value: string, image: boolean): string | undefined {
+  if (!value) return undefined
+  if (value.startsWith('#') && !image) return value
+  if (image && /^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(value)) return value
+  try {
+    const parsed = new URL(value, window.location.href)
+    return (image ? parsed.protocol === 'https:' : ['http:', 'https:', 'mailto:'].includes(parsed.protocol)) ? parsed.href : undefined
+  } catch { return undefined }
+}
+
+/** Convert an inert parse tree to React elements. React owns the visible DOM. */
+function reactFromHtml(html: string, streaming: boolean, decorate: boolean, highlight = false): ReactNode[] {
+  const template = document.createElement('template')
+  template.innerHTML = html
+  function convert(node: Node, key: string): ReactNode {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent
+    if (node.nodeType !== Node.ELEMENT_NODE) return null
+    const element = node as HTMLElement
+    const tag = element.tagName
+    if (DROP_TAGS.has(tag)) return null
+    // Marked emits formatting newlines inside table structures. HTML parsers
+    // allow them, but React correctly rejects text children in these positions.
+    const structuralTable = ['TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'COLGROUP'].includes(tag)
+    const children = Array.from(element.childNodes)
+      .filter(child => !structuralTable || child.nodeType !== Node.TEXT_NODE || /\S/.test(child.textContent || ''))
+      .map((child, index) => convert(child, `${key}.${index}`))
+    if (highlight && tag === 'SPAN') return h('span', { key, className: Array.from(element.classList).filter(value => /^[a-z0-9_-]+$/i.test(value)).join(' ') }, children)
+    if (!SAFE_TAGS.has(tag)) return h(Fragment, { key }, children)
+    const props: Record<string, unknown> = { key }
+    if (tag === 'A') {
+      props.href = safeUrl(element.getAttribute('href') || '', false)
+      props.target = '_blank'; props.rel = 'noreferrer noopener'
+    }
+    if (tag === 'IMG') {
+      props.src = safeUrl(element.getAttribute('src') || '', true)
+      if (!props.src) return null
+      props.alt = element.getAttribute('alt') || ''
+      props.loading = 'lazy'; props.referrerPolicy = 'no-referrer'
+    }
+    if (tag === 'CODE') props.className = Array.from(element.classList).find(value => /^language-[a-z0-9_+-]+$/i.test(value))
+    if (tag === 'OL' && element.hasAttribute('start')) props.start = Number(element.getAttribute('start')) || 1
+    if (tag === 'PRE' && element.children.length === 1 && element.firstElementChild?.tagName === 'CODE') {
+      const code = element.firstElementChild as HTMLElement
+      const language = code.className.match(/language-([\w+-]+)/)?.[1]
+      return h(ReactCodeBlock, { key, source: code.textContent || '', language, streaming, decorate })
+    }
+    const child = h(tag.toLowerCase(), props, children.length ? children : undefined)
+    if (tag === 'TABLE') return h('div', { key, className: 'markdown-table', tabIndex: 0, role: 'region', 'aria-label': t('rich.table') }, child)
+    return child
+  }
+  return Array.from(template.content.childNodes, (node, index) => convert(node, String(index)))
+}
+
+const ReactCodeBlock = memo(function ReactCodeBlock({ source, language, streaming, decorate }: { source: string; language?: string; streaming: boolean; decorate: boolean }): ReactElement {
+  const [highlighted, setHighlighted] = useState<{ source: string; language: string; nodes: ReactNode[] } | null>(null)
+  const [copied, setCopied] = useState(false)
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const visualizationHost = useRef<HTMLDivElement>(null)
+  const [visualizationReady, setVisualizationReady] = useState(false)
+  const visualization = decorate && !streaming && !!language && /^(visualization|svg)$/i.test(language)
+  useEffect(() => {
+    if (streaming || !decorate || !language || !hljs.getLanguage(language) || !canHighlightCode(source)) return
+    return scheduleRichContentWork(() => {
+      try {
+        const key = language + '\u0000' + source
+        let nodes = highlightCache.get(key)
+        if (!nodes) {
+          nodes = reactFromHtml(hljs.highlight(source, { language }).value, false, false, true)
+          highlightCache.set(key, nodes)
+          if (highlightCache.size > MAX_HIGHLIGHT_CACHE_ENTRIES) highlightCache.delete(highlightCache.keys().next().value!)
+        }
+        setHighlighted({ source, language, nodes })
+      } catch { /* Keep safe plaintext on unsupported syntax. */ }
+    })
+  }, [source, language, streaming, decorate])
+  useEffect(() => {
+    if (!visualization || !visualizationHost.current) return
+    const host = visualizationHost.current
+    setVisualizationReady(false)
+    const cancel = scheduleRichContentWork(() => {
+      host.replaceChildren(createVisualization(source, language?.toLowerCase() === 'svg' ? 'svg' : 'html'))
+      setVisualizationReady(true)
+    })
+    return () => { cancel(); host.replaceChildren() }
+  }, [visualization, source, language])
+  useEffect(() => () => { if (copyTimer.current !== undefined) clearTimeout(copyTimer.current) }, [])
+  const highlightedNodes = !streaming && decorate && highlighted?.source === source && highlighted.language === language ? highlighted.nodes : null
+  const pre = h('pre', null, h('code', { className: `${language ? `language-${language}` : ''}${highlightedNodes ? ' hljs' : ''}`.trim() }, highlightedNodes || source))
+  if (!decorate || streaming) return pre
+  if (visualization) return h(Fragment, null, h('div', { ref: visualizationHost, className: 'markdown-visualization-host' }), visualizationReady ? null : pre)
+  return h('div', { className: `code-block${!language || /^(text|txt|plaintext)$/i.test(language) ? ' code-block-plaintext' : ''}` },
+    h('div', { className: 'code-toolbar' }, h('span', null, language || 'text'), h('button', {
+      type: 'button', 'aria-label': t('rich.copyContent'), onClick: async () => {
+        await navigator.clipboard.writeText(source)
+        setCopied(true)
+        if (copyTimer.current !== undefined) clearTimeout(copyTimer.current)
+        copyTimer.current = setTimeout(() => setCopied(false), 1200)
+      },
+    }, t(copied ? 'source.copied' : 'rich.copy'))), pre)
+})
+
+const ReactMarkdownBlock = memo(function ReactMarkdownBlock({ block, streaming, decorate }: { block: MarkdownRenderBlock; streaming: boolean; decorate: boolean }): ReactElement {
+  const nodes = useMemo(() => reactFromHtml(markdownBlockHtml(block), streaming, decorate), [block, streaming, decorate])
+  return h(Fragment, null, nodes)
+}, (left, right) => left.block === right.block && (!right.block.decorationSensitive || left.streaming === right.streaming && left.decorate === right.decorate))
+export interface ReactMarkdownProps { source: string; streaming?: boolean; decorate?: boolean }
+export function ReactMarkdown({ source, streaming = false, decorate = true }: ReactMarkdownProps): ReactElement {
+  const previous = useRef<MarkdownSnapshot | undefined>(undefined)
+  const snapshot = parseStreamingMarkdown(source, streaming, previous.current)
+  previous.current = snapshot
+  return h(Fragment, null, snapshot.blocks.map(block => h(ReactMarkdownBlock, { key: block.key, block, streaming, decorate })))
+}
+export interface ReactThinkingContentProps { source: string; streaming?: boolean; expanded?: boolean }
+export function ReactThinkingContent({ source, streaming = false, expanded = true }: ReactThinkingContentProps): ReactElement | null {
+  // A collapsed disclosure performs neither Markdown nor normalization work.
+  const normalized = useMemo(() => expanded ? normalizeThinkingContent(source) : '', [source, expanded])
+  if (!expanded) return null
+  const paragraphs = (normalized || (streaming ? t('rich.thinkingContent') : '')).split(/\n[\t ]*\n/)
+  return h(Fragment, null, paragraphs.map((paragraph, index) => h(Fragment, { key: index }, index ? '\n\n' : null, h('p', { className: 'thinking-paragraph' }, paragraph))))
+}
+
+export function ReactDiffPreview({ change }: { change: ChangeSummary }): ReactElement {
+  const eligible = canComputeDiff(change.before, change.after)
+  const [computed, setComputed] = useState<{ before: string; after: string; hunks: ReturnType<typeof computeHunks> } | null>(null)
+  useEffect(() => {
+    if (!eligible) return
+    return scheduleRichContentWork(() => setComputed({ before: change.before!, after: change.after!, hunks: computeHunks(change.before!, change.after!) }))
+  }, [eligible, change.before, change.after])
+  const hunks = eligible && computed && computed.before === change.before && computed.after === change.after ? computed.hunks : undefined
+  const stats = hunks ? summarizeHunks(hunks) : { added: change.addedLines ?? 0, removed: change.removedLines ?? 0 }
+  const header = h('div', { className: 'diff-preview-header' }, h('strong', null, change.path), h('span', { className: 'diff-preview-stats' }, `+${stats.added}  −${stats.removed}`))
+  // A diff that can be computed is still being computed here; painting a plain preview first would flash.
+  if (!hunks && eligible) return h(Fragment, null, header)
+  if (!hunks) return h(Fragment, null, header, h('div', { className: 'diff-preview-fallback' },
+    h('p', null, t(change.diffStatus === 'snapshot-too-large' || typeof change.before === 'string' && typeof change.after === 'string' ? 'rich.diff.largeFile' : 'rich.diff.noSnapshots')),
+    h('pre', null, (change.preview || change.oldPreview || change.after || '').slice(0, MAX_DIFF_PREVIEW_CHARACTERS))))
+  return h(Fragment, null, header, h('div', { className: 'diff-preview' }, hunks.length ? hunks.map((hunk, index) => h('section', { key: index, className: 'diff-hunk' },
+    h('div', { className: 'diff-hunk-header' }, `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`),
+    hunk.lines.map((line, lineIndex) => h('div', { key: lineIndex, className: `diff-line ${line.kind}` }, h('span', null, line.oldLine ? formatNumber(line.oldLine) : ''), h('span', null, line.newLine ? formatNumber(line.newLine) : ''), h('span', null, line.kind === 'add' ? '+' : line.kind === 'remove' ? '−' : ' '), h('code', null, line.text || ' '))))) : h('div', { className: 'diff-preview-empty' }, t('rich.diff.unchanged'))))
+}

@@ -1,0 +1,11 @@
+{
+  "name": "FluxAgent 远程工作台",
+  "short_name": "Flux 远程",
+  "lang": "zh-CN",
+  "description": "FluxAgent 的远程工作区",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f4f0",
+  "theme_color": "#f4f4f0",
+  "icons": [{ "src": "/remote-mark.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

@@ -1,0 +1,41 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "paths": {
+      "@fluxagent/remote-protocol": [
+        "./packages/remote-protocol/src/index.ts"
+      ],
+      "@fluxagent/remote-protocol/*": [
+        "./packages/remote-protocol/src/*"
+      ],
+      "@fluxagent/renderer": [
+        "./packages/renderer/src/index.ts"
+      ],
+      "@fluxagent/renderer/*": [
+        "./packages/renderer/src/*"
+      ],
+      "@fluxagent/workbench": [
+        "./packages/workbench/src/index.ts"
+      ],
+      "@fluxagent/workbench/*": [
+        "./packages/workbench/src/*"
+      ]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/*/src/**/*.tsx"
+  ],
+  "exclude": [
+    "node_modules",
+    "**/dist/**",
+    "**/*.test.ts",
+    "**/*.test.tsx"
+  ]
+}

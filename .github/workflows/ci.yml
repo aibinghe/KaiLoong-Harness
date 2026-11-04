@@ -1,0 +1,508 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: FluxAgent
+
+permissions:
+  contents: read
+
+env:
+  PRIMARY_NODE_VERSION: '22'
+
+jobs:
+  lint:
+    name: Lint (oxlint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: FluxAgent
+      - uses: actions/checkout@v4
+        with:
+          repository: StarWardAI/FluxOs
+          ref: fd311e69ba9defa891da4e6c384dec0f6037732c
+          path: FluxOs
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: FluxAgent/package-lock.json
+      - run: npm ci
+      - name: Lint
+        run: npx oxlint --config .oxlintrc.json
+
+  typecheck:
+    name: Type check (packages)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: FluxAgent
+      - uses: actions/checkout@v4
+        with:
+          repository: StarWardAI/FluxOs
+          ref: fd311e69ba9defa891da4e6c384dec0f6037732c
+          path: FluxOs
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: FluxAgent/package-lock.json
+      - run: npm ci
+      - name: Build workspace packages
+        run: npm run build:packages
+      - name: Type check all workspaces
+        run: npm run type-check:all
+
+  test:
+    name: Test packages (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: FluxAgent
+      - uses: actions/checkout@v4
+        with:
+          repository: StarWardAI/FluxOs
+          ref: fd311e69ba9defa891da4e6c384dec0f6037732c
+          path: FluxOs
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: FluxAgent/package-lock.json
+      - name: Install ripgrep
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+      - run: npm ci
+      - name: Test
+        run: npm test
+
+  build:
+    name: Build (kernel + desktop)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: FluxAgent
+      - uses: actions/checkout@v4
+        with:
+          repository: StarWardAI/FluxOs
+          ref: fd311e69ba9defa891da4e6c384dec0f6037732c
+          path: FluxOs
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: FluxAgent/package-lock.json
+      - run: npm ci
+      - name: Build workspace packages
+        run: npm run build:packages
+      - name: Build applications
+        run: npm run build:desktop:app
+
+  remote-test:
+    name: Test remote control (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: FluxAgent
+      - uses: actions/checkout@v4
+        with:
+          repository: StarWardAI/FluxOs
+          ref: fd311e69ba9defa891da4e6c384dec0f6037732c
+          path: FluxOs
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: FluxAgent/package-lock.json
+      - run: npm ci
+      - run: npm run build --workspace @fluxagent/remote-protocol
+      - run: npm run test:remote
+
+  desktop-typecheck:
+    name: Type check (desktop)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: FluxAgent
+      - uses: actions/checkout@v4
+        with:
+          repository: StarWardAI/FluxOs
+          ref: fd311e69ba9defa891da4e6c384dec0f6037732c
+          path: FluxOs
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: FluxAgent/package-lock.json
+      - run: npm ci
+      - name: Build workspace packages
+        run: npm run build:packages
+      - name: Build desktop remote protocol
+        run: npm run build --workspace @fluxagent/remote-protocol
+      - name: Type check desktop
+        run: npm run type-check:desktop
+
+  desktop-test:
+    name: Test desktop (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: FluxAgent
+      - uses: actions/checkout@v4
+        with:
+          repository: StarWardAI/FluxOs
+          ref: fd311e69ba9defa891da4e6c384dec0f6037732c
+          path: FluxOs
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: FluxAgent/package-lock.json
+      - run: npm ci
+      - name: Build workspace packages
+        run: npm run build:packages
+      - name: Build desktop remote protocol
+        run: npm run build --workspace @fluxagent/remote-protocol
+      - name: Test desktop
+        run: npm run test:desktop
+      - name: Verify native browser operations
+        if: runner.os == 'macOS'
+        run: npm run qa:browser
+      - name: Upload browser verification evidence
+        if: always() && runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-qa-${{ matrix.os }}
+          path: FluxAgent/apps/desktop/generated/browser-qa/
+          if-no-files-found: warn
+
+  desktop-package:
+    name: Package desktop (${{ matrix.os }})
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: FluxAgent
+      - uses: actions/checkout@v4
+        with:
+          repository: StarWardAI/FluxOs
+          ref: fd311e69ba9defa891da4e6c384dec0f6037732c
+          path: FluxOs
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: FluxAgent/package-lock.json
+      - run: npm ci
+      - name: Build workspace packages for benchmarks
+        run: npm run build:packages
+      - name: Profile archive performance budget
+        timeout-minutes: 5
+        run: npm run perf:profiles
+      - name: Profile archive 1 GiB Stable performance budget
+        if: runner.os == 'Linux'
+        run: npm run perf:profiles:stable
+      - name: Conversation V2 Stable scale performance budget
+        if: runner.os == 'Linux'
+        run: npm run perf:conversations-v2:stable
+      - name: Profile archive export, import, and workspace rebind
+        run: npm run smoke:profiles
+      # Temporary CI runner identity for development acceptance, not an Apple distribution identity.
+      - name: macOS 开发验收签名
+        if: runner.os == 'macOS'
+        timeout-minutes: 2
+        run: node scripts/setup-local-signing.mjs --ci
+      - name: Build unpacked desktop application
+        run: npm run package:dir --workspace @fluxagent/desktop
+      - name: Build Windows NSIS installer
+        if: runner.os == 'Windows'
+        run: npm exec --workspace @fluxagent/desktop -- electron-builder --config electron-builder.yml --win nsis --prepackaged ../../release/win-unpacked --publish never
+      - name: Verify unpacked desktop package contents
+        run: npm run verify:desktop:package -- --report=apps/desktop/generated/package-verification/package-report.json
+      - name: Verify Windows installation and uninstallation
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        run: node scripts/verify-windows-installer.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-package-report-${{ matrix.os }}
+          path: FluxAgent/apps/desktop/generated/package-verification/package-report.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Install Linux virtual display
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+      - name: Profile switch Stable performance budget
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum npm run perf:profile-switch:stable
+      - name: Verify complete Stable profile benchmark evidence
+        if: runner.os == 'Linux' && always()
+        run: npm run verify:profiles:stable-benchmarks
+      - name: Run hidden Electron Remote Mobile acceptance
+        if: runner.os != 'Linux' && (success() || failure())
+        env:
+          FLUXAGENT_REMOTE_QA_DIAGNOSTICS: '1'
+        run: npm run qa:remote:hidden -- --package-correlated
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: profile-archive-smoke-${{ matrix.os }}
+          path: FluxAgent/apps/desktop/generated/profile-smoke/*.json
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux' && always()
+        with:
+          name: profile-archive-stable-benchmark-${{ matrix.os }}
+          path: FluxAgent/apps/desktop/generated/profile-benchmarks/*.json
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: runner.os != 'Linux' && always()
+        with:
+          name: remote-mobile-hidden-qa-${{ matrix.os }}
+          path: FluxAgent/apps/remote-mobile/generated/automation-qa
+          if-no-files-found: error
+          retention-days: 30
+
+  profile-evidence:
+    name: Verify cross-platform profile evidence
+    needs: desktop-package
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: FluxAgent
+      - uses: actions/checkout@v4
+        with:
+          repository: StarWardAI/FluxOs
+          ref: fd311e69ba9defa891da4e6c384dec0f6037732c
+          path: FluxOs
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: FluxAgent/package-lock.json
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: profile-archive-smoke-*
+          path: FluxAgent/apps/desktop/generated/profile-smoke
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: desktop-package-report-*
+          path: FluxAgent/apps/desktop/generated/package-evidence
+      - name: Verify macOS, Windows, and Linux profile evidence
+        if: always()
+        run: npm run verify:profiles:evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: profile-cross-platform-evidence-report
+          path: FluxAgent/apps/desktop/generated/profile-smoke/profile-evidence-report.json
+          if-no-files-found: error
+          retention-days: 30
+
+  desktop-package-evidence:
+    name: Verify cross-platform desktop package evidence
+    needs: desktop-package
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: FluxAgent
+      - uses: actions/checkout@v4
+        with:
+          repository: StarWardAI/FluxOs
+          ref: fd311e69ba9defa891da4e6c384dec0f6037732c
+          path: FluxOs
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: desktop-package-report-*
+          path: FluxAgent/apps/desktop/generated/package-evidence
+      - name: Verify macOS, Windows, and Linux package evidence
+        if: always()
+        run: npm run verify:desktop:package:evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-package-cross-platform-evidence-report
+          path: FluxAgent/apps/desktop/generated/package-verification/package-evidence-report.json
+          if-no-files-found: error
+          retention-days: 30
+
+  desktop-remote-evidence:
+    name: Verify cross-platform remote evidence
+    needs: desktop-package
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: FluxAgent
+      - uses: actions/checkout@v4
+        with:
+          repository: StarWardAI/FluxOs
+          ref: fd311e69ba9defa891da4e6c384dec0f6037732c
+          path: FluxOs
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: FluxAgent/package-lock.json
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: remote-mobile-hidden-qa-*
+          path: FluxAgent/apps/remote-mobile/generated/automation-qa
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: desktop-package-report-*
+          path: FluxAgent/apps/desktop/generated/package-evidence
+      - name: Verify macOS and Windows Remote Mobile evidence
+        if: always()
+        run: npm run verify:remote:evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: remote-mobile-hidden-qa-report
+          path: FluxAgent/apps/remote-mobile/generated/automation-qa/remote-mobile-evidence-report.json
+          if-no-files-found: error
+          retention-days: 30
+
+  boundary:
+    name: Public boundary (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: FluxAgent
+      - uses: actions/checkout@v4
+        with:
+          repository: StarWardAI/FluxOs
+          ref: fd311e69ba9defa891da4e6c384dec0f6037732c
+          path: FluxOs
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: FluxAgent/package-lock.json
+      - run: npm ci
+      - name: Verify public boundary
+        run: node scripts/verify-public-boundary.mjs
+      - name: Verify architecture
+        run: node scripts/verify-architecture.mjs
+      - name: Verify workspace
+        run: node scripts/verify-workspace-topology.mjs
+
+  quality-gate:
+    name: Quality gate
+    if: always()
+    needs:
+      - lint
+      - typecheck
+      - test
+      - build
+      - remote-test
+      - desktop-typecheck
+      - desktop-test
+      - desktop-package
+      - profile-evidence
+      - desktop-package-evidence
+      - desktop-remote-evidence
+      - boundary
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every quality check to pass
+        working-directory: .
+        env:
+          CHECK_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          node --input-type=module <<'NODE'
+          const checks = JSON.parse(process.env.CHECK_RESULTS)
+          const failures = Object.entries(checks).filter(([, check]) => check.result !== 'success')
+          if (failures.length) {
+            for (const [name, check] of failures) console.error(`${name}: ${check.result}`)
+            process.exit(1)
+          }
+          console.log(`All ${Object.keys(checks).length} quality checks passed.`)
+          NODE
