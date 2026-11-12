@@ -56,8 +56,7 @@ const bridge = {
   onBrowserEvent: () => () => {}, onComputerEvent: () => () => {}, onTerminalEvent: () => () => {},
   browserGetState: async () => browser, computerRefresh: async () => computer, computerGetState: async () => computer,
   getLocalAccount: async () => account, getAccount: async () => account, getUserActivity: async () => ({ recordedSince: startedAt, days: {} }),
-  setAccountWindowMode: async () => {}, recordDraft: async () => {}, cancelBrowserLogin: async () => {}, cancelGithubLogin: async () => {},
-  getFluxBotPreference: async () => ({ workspacePath: '/scroll-qa', enabled: false }),
+  setWindowTheme: async () => {}, recordDraft: async () => {}, cancelBrowserLogin: async () => {}, cancelGithubLogin: async () => {},
 }
 window.fluxAgentDesktop = bridge as unknown as FluxAgentDesktopBridge
 initializeTheme()

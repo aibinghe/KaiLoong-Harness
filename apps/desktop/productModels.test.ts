@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { saveConfig } from '@fluxos/models/config'
 import type { FluxAgentConfig, WorkbenchSettingsSnapshot, WorkbenchSettingsUpdate } from '@fluxagent/workbench'
-import { DesktopProductModels, parseProductModels } from './productModels'
+import { DesktopProductModels, MANAGED_BILLING_ERROR, MANAGED_SERVICE_ERROR, managedFailure, parseProductModels } from './productModels'
 vi.mock('@fluxos/models/config', async importOriginal => ({ ...await importOriginal<typeof import('@fluxos/models/config')>(), saveConfig: vi.fn(config => config) }))
 
 const model = { id: 'product-test-model', name: '产品模型', contextWindow: 4096, maxTokens: 512,
@@ -130,6 +130,31 @@ describe('desktop product model boundary', () => {
     expect(() => service.assertAvailable(model.id)).not.toThrow()
   })
 
+  it('refreshes the new account catalog without waiting for an invalidated request', async () => {
+    let release!: () => void
+    let entered!: () => void
+    const hold = new Promise<void>(resolve => { release = resolve })
+    const started = new Promise<void>(resolve => { entered = resolve })
+    let requests = 0
+    const nextModel = { ...model, id: 'new-account-model' }
+    const { service } = await fixture(async () => {
+      requests++
+      const requestedModel = requests > 2 ? nextModel : model
+      if (requests === 2) { entered(); await hold }
+      return Response.json({ data: [requestedModel] })
+    })
+    const previous = service.refresh(true)
+    await started
+    service.invalidate()
+    const configuration = service.configuration(local)
+    try {
+      expect(requests).toBe(3)
+    } finally { release(); await previous }
+    expect((await configuration).model).toBe(nextModel.id)
+    expect(() => service.assertAvailable(nextModel.id)).not.toThrow()
+    expect(() => service.assertAvailable(model.id)).toThrow()
+  })
+
   it('keeps non-model preferences editable during an outage without permitting a new model', async () => {
     let available = true
     const { service, config, update } = await fixture(async () => available ? Response.json({ data: [model] }) : new Response('', { status: 503 }))
@@ -160,6 +185,21 @@ describe('desktop product model boundary', () => {
     expect(response.status).toBe(429)
     expect(response.headers.get('retry-after')).toBe('3')
     expect(await response.text()).not.toContain('upstream-secret')
+  })
+
+  it('relays account-service refusals with their message and marks the ones billing can resolve', async () => {
+    const { config } = await fixture(async path => path === '/models' ? Response.json({ data: [model] })
+      : Response.json({ error: { message: '积分不足，请前往账号中心查看余额' } }, { status: 402 }))
+    const response = await fetch(config.baseUrl + '/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` }, body: JSON.stringify({ model: model.id }) })
+    expect([response.status, await response.json()]).toEqual([402, { error: { message: '积分不足，请前往账号中心查看余额', type: MANAGED_BILLING_ERROR } }])
+    const body = (message: string) => JSON.stringify({ error: { message } })
+    // The five-hour window carries Retry-After; a concurrency limit does not and is retried by the kernel.
+    expect(managedFailure(429, '3600', body('已达到 5 小时用量上限'))).toEqual({ message: '已达到 5 小时用量上限', type: MANAGED_BILLING_ERROR })
+    expect(managedFailure(429, null, body('当前套餐最多同时进行 4 个托管模型请求'))).toEqual({ message: '当前套餐最多同时进行 4 个托管模型请求', type: MANAGED_SERVICE_ERROR })
+    expect(managedFailure(403, null, body('该模型尚未开放计费'))).toEqual({ message: '该模型尚未开放计费', type: MANAGED_SERVICE_ERROR })
+    expect(managedFailure(401, null, body('请重新登录'))).toEqual({ message: '登录已过期，请重新登录' })
+    expect(managedFailure(502, null, '<html>')).toEqual({ message: '模型服务暂时不可用，请稍后重试' })
+    expect(managedFailure(400, null, body('x'.repeat(400))).message).toHaveLength(300)
   })
 
   it('rejects duplicate and incomplete catalog entries', () => {

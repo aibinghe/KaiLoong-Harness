@@ -9,6 +9,8 @@ import { applyManagedModelCapabilities } from './managedModelSelection'
 import { connectionModelChoices, MANAGED_API_CONFIG_ID, modelForConnection, selectConnectionModel, selectedApiProfile as selectedProfile } from './modelConnectionSelection'
 import { createSettingsUpdate } from './desktopSettingsUpdate'
 import { t } from '@fluxagent/i18n'
+import { modelRate, modelRateCaption } from './accountCredits'
+import type { AccountCredits } from '../accountTypes'
 
 function escapeHtml(value: unknown): string {
   return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;')
@@ -120,9 +122,14 @@ export function createComposerModelPicker(app: HTMLDivElement, bridge: FluxAgent
     const profile = selectedProfile(draft)
     if (!profile) return
     const candidates = connectionModelChoices(settings)
+    // Multipliers come from the locally cached account; the picker never waits on the network for them.
+    let credits: AccountCredits | null = null
+    if (candidates.some(item => item.apiConfigId === MANAGED_API_CONFIG_ID)) credits = (await bridge.getLocalAccount().catch(() => null))?.credits ?? null
+    if (!popover.classList.contains('visible')) return
     const modelIdentity = (item: typeof candidates[number]) => {
       const provider = item.provider
-      const connection = item.apiConfigId === MANAGED_API_CONFIG_ID ? t('modelPicker.managedConnection') : `${item.connectionName} · ${t('modelPicker.customConnection')}`
+      const rate = item.apiConfigId === MANAGED_API_CONFIG_ID ? modelRateCaption(modelRate(credits, item.model)) : ''
+      const connection = item.apiConfigId === MANAGED_API_CONFIG_ID ? [t('modelPicker.managedConnection'), rate].filter(Boolean).join(' · ') : `${item.connectionName} · ${t('modelPicker.customConnection')}`
       return `<span class="model-selection-icon" data-provider="${escapeHtml(normalizedModelProvider(provider, item.model))}">${modelProviderMark(provider, item.model)}</span><span class="model-selection-copy"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(connection)}</small></span>`
     }
     const isSelected = (item: typeof candidates[number]) => item.apiConfigId === draft!.activeApiConfigId && item.model === profile.model

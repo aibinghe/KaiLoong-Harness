@@ -8,7 +8,6 @@ const app = document.querySelector<HTMLElement>('#app')!
 app.innerHTML = workbenchShellMarkup([])
 app.querySelector('#main-scroll')!.classList.add('conversation-mode')
 ;(app.querySelector('#welcome-block') as HTMLElement).hidden = true
-;(app.querySelector('#home-task-starters') as HTMLElement).hidden = true
 app.querySelector('#breadcrumb-title')!.textContent = '一切可视化 · 放大回归验证'
 const transcript = app.querySelector<HTMLElement>('#transcript')!
 transcript.classList.add('linear-task-flow')

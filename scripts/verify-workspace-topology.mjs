@@ -7,6 +7,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const expectedWorkspaces = new Map([
   ['apps/desktop', '@fluxagent/desktop'],
   ['apps/remote-mobile', '@fluxagent/remote-mobile'],
+  ['apps/tui', '@fluxagent/tui'],
   ['packages/remote-protocol', '@fluxagent/remote-protocol'],
   ['packages/i18n', '@fluxagent/i18n'],
   ['packages/renderer', '@fluxagent/renderer'],

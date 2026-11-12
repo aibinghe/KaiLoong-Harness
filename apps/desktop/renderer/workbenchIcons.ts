@@ -1,4 +1,3 @@
-import type { HomeTaskIcon } from '../homeTaskTypes'
 import type { ApprovalPolicy } from '@fluxos/contracts'
 import { brandIcon, brandIconNames, type BrandIconName } from '@fluxagent/renderer/brandIcons'
 
@@ -24,16 +23,4 @@ export function approvalPolicyIcon(policy: ApprovalPolicy): string {
     ask: icon('approvalAsk'), agent: icon('approvalAgent'), full: icon('approvalFull'),
   }
   return policies[policy]
-}
-
-const homeTaskIcons: Record<HomeTaskIcon, BrandIconName> = {
-  compass: 'compass', layers: 'layers', code: 'code', bug: 'bug', test: 'test',
-  shield: 'shield', palette: 'palette', layout: 'layout', git: 'git',
-  rocket: 'rocket', database: 'storage', workflow: 'workflow', book: 'memory',
-  search: 'search', gauge: 'gauge', wrench: 'tool', terminal: 'terminal',
-  package: 'package', plug: 'plug', globe: 'globe', file: 'file', spark: 'spark',
-  history: 'history', checklist: 'list',
-}
-export function homeTaskIcon(name: HomeTaskIcon): string {
-  return `<span class="icon home-task-icon" aria-hidden="true">${brandIcon(homeTaskIcons[name])}</span>`
 }

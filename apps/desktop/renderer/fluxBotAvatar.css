@@ -5,5 +5,4 @@
 .fluxbot-avatar :is(path, circle) { transition-property: none; }
 .fluxbot-ink { fill: var(--text); }
 .fluxbot-cutout { fill: var(--surface); }
-.fluxbot-toggle[aria-checked="false"] .fluxbot-avatar { opacity: .65; }
 }

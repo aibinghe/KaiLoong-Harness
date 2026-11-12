@@ -54,6 +54,23 @@ export function parseProductModels(payload: unknown): ProductModel[] {
   })
 }
 
+/** Error `type` for account-side refusals the user can resolve: no credits, or the five-hour plan window. */
+export const MANAGED_BILLING_ERROR = 'fluxagent_billing'
+/** Error `type` for other account-service refusals, shown with the service's own message. */
+export const MANAGED_SERVICE_ERROR = 'fluxagent_service'
+/**
+ * Keeps the account service's message for the kernel's error presentation. A 402, or a 429 that
+ * carries Retry-After (the five-hour window; concurrency limits retry without one), is a billing
+ * refusal; anything unreadable falls back to a generic message.
+ */
+export function managedFailure(status: number, retryAfter: string | null, body: string): { message: string; type?: string } {
+  if (status === 401) return { message: '登录已过期，请重新登录' }
+  let message = ''
+  try { const parsed = JSON.parse(body)?.error?.message; if (typeof parsed === 'string') message = parsed.trim().slice(0, 300) } catch {}
+  if (!message) return { message: '模型服务暂时不可用，请稍后重试' }
+  return { message, type: status === 402 || (status === 429 && retryAfter) ? MANAGED_BILLING_ERROR : MANAGED_SERVICE_ERROR }
+}
+
 /** Desktop transport keeps managed credentials private while users own their custom connections. */
 export class DesktopProductModels {
   private server?: Server
@@ -66,7 +83,7 @@ export class DesktopProductModels {
   private generation = 0
   constructor(private readonly request: ModelRequest) {}
 
-  invalidate(): void { this.generation += 1; this.models = []; this.error = undefined; this.fetchedAt = 0 }
+  invalidate(): void { this.generation += 1; this.models = []; this.error = undefined; this.fetchedAt = 0; this.refreshPromise = undefined }
 
   persistConfiguration(config: FluxAgentConfig): FluxAgentConfig {
     // The managed transport is recreated each launch; custom connections are durable.
@@ -102,11 +119,10 @@ export class DesktopProductModels {
           method: 'POST', body: JSON.stringify(body), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(300_000)]),
         })
         if (!response.ok) {
-          await response.body?.cancel()
           res.statusCode = response.status
           const retryAfter = response.headers.get('retry-after')
           if (retryAfter) res.setHeader('Retry-After', retryAfter)
-          res.end(JSON.stringify({ error: { message: response.status === 401 ? '登录已过期，请重新登录' : '模型服务暂时不可用，请稍后重试' } }))
+          res.end(JSON.stringify({ error: managedFailure(response.status, retryAfter, await response.text().catch(() => '')) }))
           return
         }
         res.setHeader('Content-Type', response.headers.get('content-type') || 'application/json')
@@ -131,7 +147,7 @@ export class DesktopProductModels {
     if (!force && this.fetchedAt && Date.now() - this.fetchedAt < 60_000) return
     if (this.refreshPromise) return this.refreshPromise
     const generation = this.generation
-    this.refreshPromise = (async () => {
+    const pending = (async () => {
       try {
         const response = await this.request('/models')
         if (!response.ok) { await response.body?.cancel(); throw new Error('模型目录暂时不可用，请稍后刷新') }
@@ -143,8 +159,9 @@ export class DesktopProductModels {
         if (generation !== this.generation) return
         this.error = error instanceof Error ? error.message : '模型目录暂时不可用'
       } finally { if (generation === this.generation) this.fetchedAt = Date.now() }
-    })().finally(() => { this.refreshPromise = undefined })
-    return this.refreshPromise
+    })().finally(() => { if (this.refreshPromise === pending) this.refreshPromise = undefined })
+    this.refreshPromise = pending
+    return pending
   }
 
   assertAvailable(id: string, activeApiConfigId = PROFILE_ID): void {

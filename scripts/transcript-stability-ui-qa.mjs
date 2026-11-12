@@ -14,7 +14,7 @@ const argument = name => process.argv.find(value => value.startsWith(`--${name}=
 const baseline = argument('baseline') && resolve(argument('baseline'))
 const rendererDirectory = argument('renderer') && resolve(argument('renderer'))
 const selectedScenario = argument('only') || ''
-assert.ok(!selectedScenario || ['continuation','focus','font-reflow'].includes(selectedScenario), '--only supports continuation, focus, or font-reflow')
+assert.ok(!selectedScenario || ['continuation','focus','font-reflow','spacing'].includes(selectedScenario), '--only supports continuation, focus, font-reflow, or spacing')
 assert.ok(!(baseline && rendererDirectory), '--baseline and --renderer select different validation modes')
 const output = resolve(argument('output') || '/Users/apple/Documents/Codex/fluxagent-transcript-viewport-v3-20261026/evidence/source-qa')
 await mkdir(output, { recursive: true })
@@ -121,7 +121,7 @@ app.whenReady().then(async()=>{
  for(const width of [1440,1040,760]){
   window.setContentSize(width,900);await reset(0);const home=await stage(width+' empty home');const g=home.final.geometry;
   check(!g.conversationMode&&g.transcriptDisplay==='none',width+' empty home is not a conversation',{g});
-  check(g.welcome?.height>0&&g.suggestions?.height>0,width+' empty home keeps its welcome and task suggestions',{g});
+  check(g.welcome?.height>0,width+' empty home keeps its welcome',{g});
   const center=g.main.top+g.main.height/2,composerCenter=g.composer.top+g.composer.height/2;
   check(Math.abs(composerCenter-center)<=g.main.height*.16,width+' empty home keeps the input near the center',{center,composerCenter,g});
   records.push({case:'empty-home',width,home});await shot(width+'-empty-home');
@@ -238,6 +238,87 @@ app.whenReady().then(async()=>{
   check(outside&&actionSamples(returned).every(m=>m.viewportMode==='follow-tail'),'a Tab consumed outside cannot misclassify later programmatic focus',{width,outside,returned});records.push({case:'native-tab-focus-attribution',width,tabEntered,outside,returned});
   const beforeReset=await setupTail();await cdp('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,x:beforeReset.rect.right-15,y:beforeReset.rect.top+20});await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:beforeReset.rect.right-15,y:beforeReset.rect.top+20});await reset(4);
   const resetFocus=await stage(width+' reset clears old focus intent','document.querySelector("[data-turn-id=user-3] .message-action:last-child").focus({preventScroll:true})');check(actionSamples(resetFocus).every(m=>m.viewportMode==='follow-tail'),'scope reset cannot reuse an old pointer focus window',{width,resetFocus});records.push({case:'focus-window-reset',width,resetFocus});
+ }
+ if(!selectedScenario||selectedScenario==='spacing')for(const width of [1440,760]){
+  window.setContentSize(width,900);await reset(4);await send('消息底部到输入框的间距回归');await commit();
+  const spacing=m=>({gap:m.geometry.composer.top-m.geometry.transcript.top-m.geometry.tail.bottom,reserve:m.spacers.filter(s=>s.className.includes('transcript-viewport-reserve')).reduce((sum,s)=>sum+s.height,0),mode:m.viewportMode,bottom:m.bottom,tail:m.geometry.tail,composer:m.geometry.composer,composerInput:m.geometry.composerInput});
+  const initial=await measure(),expectedGap=spacing(initial).gap,steps=[];
+  check(Math.abs(expectedGap-24)<=2,'overflowing conversation keeps a compact 24px last-row to composer gap',{width,expectedGap,targetGap:24});
+  check(initial.scrollHeight>initial.clientHeight+500,'spacing fixture overflows before any output',{width,initial});
+  const stableTail=(value,label)=>{
+   const samples=actionSamples(value).filter(m=>m.geometry.tail&&m.geometry.composer),measured=samples.map(spacing),last=spacing(value.final);
+   check(samples.length>0&&measured.every(m=>Math.abs(m.gap-expectedGap)<=2),label+' keeps the last row to composer gap',{width,expectedGap,measured,last});
+   check(samples.length>0&&measured.every(m=>m.reserve<=2),label+' has no artificial tail reserve',{width,measured,last});
+   steps.push({label,expectedGap,measured,last});return last;
+  };
+  stableTail(await stage(width+' spacing committed user'),'committed user');
+  stableTail(await stage(width+' spacing waiting','transcriptQa.phase()'),'waiting phase');
+  stableTail(await stage(width+' spacing thought','transcriptQa.think("核对执行记录与底部间距。")'),'thought stream');
+  const processText=Array.from({length:22},(_,index)=>'执行过程第 '+(index+1)+' 段：展开查看时保留触发器位置，不强制追随末尾。').join(String.fromCharCode(10,10));
+  stableTail(await stage(width+' spacing progress','transcriptQa.answer('+JSON.stringify(processText)+',"progress-answer")'),'assistant progress stream');
+  stableTail(await stage(width+' spacing tool','transcriptQa.toolStarted()'),'tool start');
+  stableTail(await stage(width+' spacing tool complete','transcriptQa.toolCompleted()'),'tool completion');
+  stableTail(await stage(width+' spacing final stream','transcriptQa.answer("最终答复保持一小段正文，已完成过程的展开按钮应在视口内。","final-answer")'),'assistant final stream');
+  stableTail(await stage(width+' spacing terminal','transcriptQa.status("completed")'),'assistant stream to completed');
+  const processPoint=()=>evaluate('(()=>{const t=document.querySelector("#transcript"),v=t.getBoundingClientRect(),e=[...t.querySelectorAll(".execution-process-trigger")].at(-1);if(!e)throw new Error("No completed process trigger");const r=e.getBoundingClientRect();return{x:r.x+Math.min(r.width/2,120),y:r.y+r.height/2,top:r.top-v.top,bottom:r.bottom-v.top,visible:r.top>=v.top&&r.bottom<=v.bottom,expanded:e.getAttribute("aria-expanded")==="true"}})()');
+  const toggleProcess=async label=>{
+   const point=await processPoint();check(point.visible,label+' uses a visible process trigger',{width,point});
+   assert.ok(point.visible,'The native pointer must hit the visible process trigger');
+   await evaluate('transcriptQa.startTrace('+JSON.stringify(label)+')');
+   await cdp('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,x:point.x,y:point.y});await frames(2);
+   const pointerDown=await measure();
+   await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,x:point.x,y:point.y});
+   await evaluate('transcriptQa.markTraceAction()');await frames(24);
+   const trace=await evaluate('transcriptQa.stopTrace()');traces.push(trace);const final=await measure(),after=await processPoint();
+   check(after.expanded!==point.expanded,label+' toggles the completed process through native mouse input',{width,point,after});
+   return{label,samples:trace.samples,final,pointerDown,point,after};
+  };
+  // Expanding a completed process is an explicit reading action. Its trigger
+  // stays visible while the final answer may move below the viewport.
+  const processTop=m=>m.geometry.flowRows.filter(r=>r.className.includes('execution-process')).at(-1)?.top;
+  const opened=await toggleProcess(width+' spacing native process expand');
+  steady(opened,processTop,opened.point.top,'expansion keeps the clicked process line');
+  check(opened.after.visible&&opened.final.viewportMode==='reading'&&opened.final.geometry.tail.bottom>opened.final.clientHeight,'large process expansion keeps its trigger visible and suspends tail following',{width,opened});
+  check(actionSamples(opened).every(m=>spacing(m).reserve<=2),'process expansion reads natural content without an artificial tail reserve',{width,opened});
+  const closed=await toggleProcess(width+' spacing native process collapse'),closedSpacing=spacing(closed.final);
+  check(closedSpacing.mode==='follow-tail'&&Math.abs(closedSpacing.gap-expectedGap)<=2&&closedSpacing.reserve<=2&&closedSpacing.bottom<=2,'collapse naturally returns to the tail and restores its composer gap',{width,expectedGap,closedSpacing});
+  steps.push({label:'native process collapse returns to tail',expectedGap,measured:actionSamples(closed).map(spacing),last:closedSpacing});
+  check(opened.pointerDown.activeElement.className.includes('execution-process-trigger')&&opened.pointerDown.focusEvents.some(event=>event.type==='focusin'&&event.trusted&&event.inTranscript),'native pointer focuses the process before its click handler runs',{width,opened:opened.pointerDown,closed:closed.pointerDown});
+  stableTail(await stage(width+' spacing same snapshot','transcriptQa.replay()'),'same snapshot replay');
+  const setDraft=text=>'(()=>{const i=document.querySelector("#task-input");i.value='+JSON.stringify(text)+';i.dispatchEvent(new Event("input",{bubbles:true}))})()';
+  const beforeDraft=await measure(),multiline=await stage(width+' spacing multiline draft',setDraft(Array.from({length:8},(_,index)=>'多行草稿第 '+(index+1)+' 行。').join(String.fromCharCode(10))));
+  stableTail(multiline,'multiline composer growth');check(multiline.final.geometry.composerInput.height>beforeDraft.geometry.composerInput.height+40,'multiline draft actually grows the input',{width,before:beforeDraft.geometry.composerInput,after:multiline.final.geometry.composerInput});
+  stableTail(await stage(width+' spacing clear draft',setDraft('')),'composer clear');
+  await evaluate('transcriptQa.startTrace("spacing-height-resize")');window.setContentSize(width,700);await evaluate('transcriptQa.markTraceAction()');await frames(24);const shorterTrace=await evaluate('transcriptQa.stopTrace()');traces.push(shorterTrace);stableTail({samples:shorterTrace.samples,final:await measure()},'window height reduction');
+  window.setContentSize(width,900);stableTail(await stage(width+' spacing window height restored'),'window height restoration');
+  await shot(width+'-spacing-tail');
+  // A real upward wheel takes reading ownership. A disclosure click must keep
+  // its clicked line in place; subsequent layout changes retain its paragraph.
+  const tailBeforeReading=await measure(),triggerBeforeReading=await processPoint(),readingDelta=Math.min(120,Math.floor(tailBeforeReading.clientHeight-triggerBeforeReading.bottom-16));
+  assert.ok(readingDelta>20,'The fixture must allow an upward wheel while leaving 16px below the process trigger');
+  await wheel(-readingDelta);const readingBefore=await measure();check(readingBefore.viewportMode==='reading'&&readingBefore.bottom>Math.max(20,readingDelta-2),'upward wheel actually leaves the tail',{width,readingDelta,triggerBeforeReading,readingBefore});
+  const readingOpen=await toggleProcess(width+' spacing reading process expand');steady(readingOpen,processTop,readingOpen.point.top,'reading expansion keeps the clicked process line');
+  const readingClosed=await toggleProcess(width+' spacing reading process collapse');steady(readingClosed,processTop,readingClosed.point.top,'reading collapse keeps the clicked process line');
+  const anchor=await captureParagraph(),readingReplay=await stage(width+' spacing reading replay','transcriptQa.replay()'),afterReplay=await paragraph();check(Boolean(anchor&&afterReplay)&&Math.abs(afterReplay.top-anchor.top)<=2,'same snapshot preserves the reading paragraph',{width,anchor,afterReplay});
+  const readingDraft=await stage(width+' spacing reading composer growth',setDraft(Array.from({length:5},()=> '上翻后调整输入框。').join(String.fromCharCode(10)))),afterDraft=await paragraph();check(Boolean(anchor&&afterDraft)&&Math.abs(afterDraft.top-anchor.top)<=2,'composer reflow preserves the reading paragraph',{width,anchor,afterDraft});
+  const readingClear=await stage(width+' spacing reading composer clear',setDraft('')),afterClear=await paragraph();check(Boolean(anchor&&afterClear)&&Math.abs(afterClear.top-anchor.top)<=2,'composer clear preserves the reading paragraph',{width,anchor,afterClear});
+  records.push({case:'composer-tail-spacing',width,expectedGap,steps,opened,closed,readingDelta,triggerBeforeReading,readingBefore,readingOpen,readingClosed,anchor,readingReplay,afterReplay,readingDraft,afterDraft,readingClear,afterClear});await shot(width+'-spacing-reading');
+  if(width===1440){
+   const navigation=await stage(width+' spacing navigate near end','(()=>{const marker=[...document.querySelectorAll(".conversation-navigator-marker")].at(-1);if(!marker)throw new Error("Missing near-end navigation marker");marker.click()})()'),navigationRow=row(navigation.final,'new-user'),navigationSpacing=spacing(navigation.final);
+   check(navigation.final.viewportMode==='reading'&&navigationRow.top>14&&navigationSpacing.bottom<=2&&navigationSpacing.reserve<=2,'near-end navigation clamps to natural content while retaining reading ownership',{width,navigationRow,navigationSpacing});
+   const navigationReplay=await stage(width+' spacing near-end navigation replay','transcriptQa.replay()');steady(navigationReplay,m=>row(m,'new-user')?.top,navigationRow.top,'near-end navigation replay keeps its actual clamped position');
+   check(navigationReplay.final.viewportMode==='reading','snapshot replay does not turn near-end navigation into following',{width,navigationReplay});
+   const shrunk=await stage(width+' spacing reading content shrinks','transcriptQa.font("times","small")'),shrunkRow=row(shrunk.final,'new-user'),shrunkSpacing=spacing(shrunk.final);
+   check(shrunk.final.viewportMode==='reading'&&shrunkSpacing.reserve<=2&&shrunkSpacing.bottom<=2,'content shrink stays within the natural end without taking reading ownership',{width,shrunkSpacing,shrunkRow});
+   const grown=await stage(width+' spacing reading content grows again','transcriptQa.font("times","default")');steady(grown,m=>row(m,'new-user')?.top,shrunkRow.top,'growth keeps the rebased visible position instead of revisiting an obsolete anchor');
+   check(grown.final.viewportMode==='reading'&&spacing(grown.final).reserve<=2,'growth after a reading clamp remains reading without a reserve',{width,grown:spacing(grown.final)});
+   records.push({case:'near-end-navigation-and-reading-reflow',width,navigation,navigationRow,navigationSpacing,navigationReplay,shrunk,shrunkRow,shrunkSpacing,grown});
+  }
+  await reset(0);await send('短对话保持顶部排列');await commit();await stage(width+' spacing short answer','transcriptQa.answer("简短回复。");transcriptQa.status("completed")');
+  const short=await measure(),firstShort=row(short,'new-user'),shortSpacing=spacing(short);
+  check(short.scrollHeight<=short.clientHeight+2&&short.scrollTop<=2&&Math.abs(firstShort.top-short.paddingTop-32)<=2,'short conversation keeps its first message at the top with the 32px first-row gap',{width,short,firstShort});
+  check(shortSpacing.reserve<=2&&shortSpacing.gap>expectedGap+80,'short conversation leaves natural free space instead of bottom alignment',{width,expectedGap,shortSpacing});
+  records.push({case:'short-conversation-top-alignment',width,short,firstShort,shortSpacing});await shot(width+'-spacing-short-top');
  }
  check(errors.length===0,'renderer console errors',errors);
  const report={ok:failures.length===0,contract:'v3 natural send; preserve visible edit click offset; unchanged waiting/thought/footer lines; compact body-to-tool flow',mode:${JSON.stringify(rendererDirectory ? 'packaged-renderer' : 'source')},records,traces,failures,errors,nativeCapture:true};

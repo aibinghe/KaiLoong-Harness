@@ -79,7 +79,6 @@ describe('DesktopRuntimeHost shutdown reporting', () => {
     // or native drivers. The foreground Workbench and its close path are real.
     const host: DesktopRuntimeHost = Object.assign(Object.create(DesktopRuntimeHost.prototype), {
       runtime,
-      homeTemplateControllers: new Map(),
       taskTitleApplyGates: new Map(),
       workspaceRuntimeLoads: new Map(),
       workspaceRuntimes: new Map([[workspacePath, { runtime, unsubscribe }]]),

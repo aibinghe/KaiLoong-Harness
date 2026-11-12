@@ -35,10 +35,6 @@ import type { DesktopWorkbenchSnapshot } from './desktopTypes'
 import { projectHistoryRewrite } from './historyRewrite'
 import { runtimeTransitionBlocker } from './runtimeTransitionPolicy'
 import { generateTaskTitle } from './taskTitleGenerator'
-import { FluxBotPreferences } from './fluxBotPreferences'
-import { generateHomeTaskTemplates } from './homeTaskGenerator'
-import { homeMemorySources, readHomeProjectDocuments } from './homeTaskContext'
-import type { HomeTaskTemplates } from './homeTaskTypes'
 import { TaskTitleApplyGateRegistry, type TaskTitleApplyGate } from './taskTitleApplyGate'
 import { isPathInside } from './pathContainment.js'
 
@@ -138,11 +134,6 @@ export class DesktopRuntimeHost {
   private readonly imageThumbnailCache = new Map<string, string>()
   private managedTaskTitleSave = Promise.resolve()
   private directedConversationOperations = Promise.resolve()
-  private readonly fluxBotPreferences: FluxBotPreferences
-  private readonly homeTemplateControllers = new Map<string, { workspacePath: string; controller: AbortController }>()
-  private readonly homeTemplateCache = new Map<string, { key: string; value: HomeTaskTemplates }>()
-  private readonly homeTemplateRequests = new Map<string, Promise<HomeTaskTemplates>>()
-  private runtimeEpoch = 0
   private runtimeTransitioning = false
   private desktopStreamTraceActive = false
   private readonly desktopStreamListenerDurations = new Map<string, number[]>()
@@ -157,11 +148,6 @@ export class DesktopRuntimeHost {
     this.workspaceBindingService = options.profileStorage ? new WorkspaceBindingService(options.profileStorage) : undefined
     this.unscopedWorkspacePath = options.unscopedWorkspacePath ? resolve(options.unscopedWorkspacePath) : undefined
     this.externalTransitionBlocker = options.externalTransitionBlocker
-    const platformStoragePath = options.profileStorage?.platformRoot
-      ?? options.storagePath
-      ?? join(workspacePath, '.fluxagent', 'desktop-state')
-    this.fluxBotPreferences = new FluxBotPreferences(join(options.profileStorage?.configRoot ?? platformStoragePath, 'fluxbot.json'))
-
   }
 
   static async create(workspacePath: string, options: DesktopRuntimeHostOptions = {}): Promise<DesktopRuntimeHost> {
@@ -184,70 +170,6 @@ export class DesktopRuntimeHost {
     if (registrar) for (const [workspacePath, { runtime }] of this.workspaceRuntimes) {
       runtime.registerSystemPlugins((client, context) => registrar(client, { ...context, workspacePath }))
     }
-  }
-
-  getFluxBotPreference() {
-    const snapshot = this.getSnapshot()
-    return { workspacePath: snapshot.workspace.path, enabled: snapshot.workspace.specified && this.fluxBotPreferences.isEnabled(snapshot.workspace.path) }
-  }
-
-  setFluxBotEnabled(workspacePath: string, enabled: boolean) {
-    const snapshot = this.getSnapshot()
-    if (!snapshot.workspace.specified || workspacePath !== snapshot.workspace.path) throw new Error('请先选择当前工作区')
-    this.fluxBotPreferences.setEnabled(workspacePath, enabled)
-    if (!enabled) {
-      for (const entry of this.homeTemplateControllers.values()) if (entry.workspacePath === workspacePath) entry.controller.abort()
-      this.homeTemplateCache.delete(workspacePath)
-    }
-    return this.getFluxBotPreference()
-  }
-
-  async getHomeTaskTemplates(requestedWorkspacePath: string, force = false): Promise<HomeTaskTemplates> {
-    const runtime = this.requireRuntime()
-    const snapshot = this.getSnapshot()
-    const config = this.runtimeConfig
-    if (!snapshot.workspace.specified || requestedWorkspacePath !== snapshot.workspace.path) throw new Error('请先选择当前工作区')
-    if (!this.fluxBotPreferences.isEnabled(snapshot.workspace.path)) throw new Error('请先开启 FluxBot 项目建议')
-    if (!config?.apiKey || !config.model || !config.baseUrl) throw new Error('请先选择可用模型')
-    const workspacePath = snapshot.workspace.path
-    const epoch = this.runtimeEpoch
-    // All calls for a workspace coalesce, including repeated refresh clicks.
-    const requestKey = JSON.stringify([workspacePath, epoch, config.provider, config.model, config.baseUrl])
-    const pending = this.homeTemplateRequests.get(requestKey)
-    if (pending && !this.homeTemplateControllers.get(requestKey)?.controller.signal.aborted) return pending
-    const controller = new AbortController()
-    this.homeTemplateControllers.set(requestKey, { workspacePath, controller })
-    const request = (async () => {
-      const [history, memory, documents] = await Promise.all([
-        runtime.readProjectTaskHistory(), runtime.listMemories({}, true), readHomeProjectDocuments(workspacePath),
-      ])
-      controller.signal.throwIfAborted()
-      if (!this.fluxBotPreferences.isEnabled(workspacePath)) throw new Error('FluxBot 项目建议已关闭')
-      const sources = [
-        ...history.map(item => ({ id: `task:${item.id}`, label: item.title,
-          text: `更新时间：${new Date(item.updatedAt).toISOString()}\n${item.turns.map(turn => `${turn.role}: ${turn.content}`).join('\n').slice(0, 2600)}` })),
-        ...homeMemorySources(memory), ...documents,
-        ...(snapshot.git.snapshot ? [{ id: 'git', label: '最近代码变更（工作台快照）', text: JSON.stringify({ branch: snapshot.git.snapshot.branch,
-          files: snapshot.git.snapshot.files.slice(0, 30).map(file => file.path), commits: snapshot.git.snapshot.recentCommits.slice(0, 6).map(commit => commit.subject) }) }] : []),
-      ]
-      const key = createHash('sha256').update(JSON.stringify([config.provider, config.model, config.baseUrl, sources])).digest('hex')
-      const cached = this.homeTemplateCache.get(workspacePath)
-      if (!force && cached?.key === key && Date.now() - cached.value.generatedAt < 300_000) return cached.value
-      const templates = await generateHomeTaskTemplates(config, sources, fetch, controller.signal)
-      controller.signal.throwIfAborted()
-      if (this.runtime !== runtime || this.runtimeEpoch !== epoch || this.runtimeConfig !== config) throw new Error('项目或模型已切换，请重新生成模板')
-      const value: HomeTaskTemplates = { workspacePath, model: config.model, generatedAt: Date.now(), templates,
-        sources: sources.map(({ id, label }) => ({ id, label })) }
-      this.homeTemplateCache.delete(workspacePath)
-      this.homeTemplateCache.set(workspacePath, { key, value })
-      if (this.homeTemplateCache.size > 12) this.homeTemplateCache.delete(this.homeTemplateCache.keys().next().value!)
-      return value
-    })().finally(() => {
-      if (this.homeTemplateRequests.get(requestKey) === request) this.homeTemplateRequests.delete(requestKey)
-      if (this.homeTemplateControllers.get(requestKey)?.controller === controller) this.homeTemplateControllers.delete(requestKey)
-    })
-    this.homeTemplateRequests.set(requestKey, request)
-    return request
   }
 
   getSnapshot(): DesktopWorkbenchSnapshot {
@@ -946,7 +868,6 @@ export class DesktopRuntimeHost {
   }
 
   private async performDestroy(): Promise<void> {
-    for (const entry of this.homeTemplateControllers.values()) entry.controller.abort()
     const errors: unknown[] = []
     const attempt = async (cleanup: () => void | Promise<unknown>) => {
       try { await cleanup() } catch (error) { errors.push(error) }
@@ -967,9 +888,7 @@ export class DesktopRuntimeHost {
     const runtime = await this.ensureWorkspaceRuntime(workspacePath)
     if (this.destroyPromise) throw new Error('Desktop runtime is shutting down')
     this.runtimeConfig = this.workspaceRuntimes.get(resolve(workspacePath))!.config
-    for (const entry of this.homeTemplateControllers.values()) entry.controller.abort()
     this.runtime = runtime
-    this.runtimeEpoch += 1
   }
 
   private ensureWorkspaceRuntime(workspacePath: string): Promise<WorkbenchRuntime> {

@@ -98,6 +98,8 @@
   --space-4: 16px;
   --space-6: 24px;
   --space-8: 32px;
+  --transcript-tail-space: var(--space-4);
+  --transcript-tail-fade: var(--space-2);
   --control-height: 36px;
   --control-height-small: 30px;
   --layer-menu: 160;

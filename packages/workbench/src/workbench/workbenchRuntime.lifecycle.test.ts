@@ -17,6 +17,95 @@ function createWorkbench() {
 }
 
 describe('WorkbenchRuntime shutdown', () => {
+  it('disposes a failed new conversation without publishing a half-initialized runtime', async () => {
+    const { runtime, workspacePath } = createWorkbench()
+    type Slot = { id: string; runtime: WorkbenchRuntime['runtime'] }
+    const internals = runtime as unknown as {
+      platformInitialized: boolean
+      conversationRuntimes: Map<string, Slot>
+      initializeConversationRuntime(slot: Slot): Promise<void>
+    }
+    const originalId = runtime.getSnapshot().conversation.id
+    const failure = new Error('New conversation plugin initialization failed')
+    let dispose!: ReturnType<typeof vi.spyOn>
+    internals.platformInitialized = true
+    vi.spyOn(internals, 'initializeConversationRuntime').mockImplementation(async slot => {
+      dispose = vi.spyOn(slot.runtime, 'destroy')
+      throw failure
+    })
+    try {
+      await expect(runtime.newConversation()).rejects.toBe(failure)
+      expect(dispose).toHaveBeenCalledOnce()
+      expect([...internals.conversationRuntimes.keys()]).toEqual([originalId])
+      expect(runtime.getSnapshot().conversation.id).toBe(originalId)
+    } finally {
+      await runtime.destroy()
+      vi.restoreAllMocks()
+      rmSync(workspacePath, { recursive: true, force: true })
+    }
+  })
+
+  it('joins new conversation initialization during shutdown and prevents late activation', async () => {
+    const { runtime, workspacePath } = createWorkbench()
+    type Slot = { id: string; runtime: WorkbenchRuntime['runtime'] }
+    const internals = runtime as unknown as {
+      platformInitialized: boolean
+      conversationRuntimes: Map<string, Slot>
+      initializeConversationRuntime(slot: Slot): Promise<void>
+    }
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let dispose!: ReturnType<typeof vi.spyOn>
+    internals.platformInitialized = true
+    const initialize = vi.spyOn(internals, 'initializeConversationRuntime').mockImplementation(async slot => {
+      dispose = vi.spyOn(slot.runtime, 'destroy')
+      await gate
+    })
+    const creation = runtime.newConversation().catch(error => error)
+    let shutdown: Promise<void> | undefined
+    try {
+      await vi.waitFor(() => expect(initialize).toHaveBeenCalledOnce())
+      shutdown = runtime.destroy()
+      let completed = false
+      void shutdown.then(() => { completed = true })
+      await new Promise(resolve => setTimeout(resolve, 10))
+      expect(completed).toBe(false)
+      release()
+      expect(await creation).toMatchObject({ name: 'WorkbenchUnavailableError' })
+      await shutdown
+      expect(dispose).toHaveBeenCalledOnce()
+      expect(internals.conversationRuntimes.size).toBe(0)
+    } finally {
+      release()
+      await creation
+      await (shutdown ?? runtime.destroy())
+      vi.restoreAllMocks()
+      rmSync(workspacePath, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps the last conversation available if its replacement fails to initialize during deletion', async () => {
+    const { runtime, workspacePath } = createWorkbench()
+    const originalId = runtime.getSnapshot().conversation.id
+    const internals = runtime as unknown as {
+      platformInitialized: boolean
+      initializeConversationRuntime(slot: unknown): Promise<void>
+    }
+    internals.platformInitialized = true
+    vi.spyOn(internals, 'initializeConversationRuntime').mockRejectedValue(new Error('Replacement initialization failed'))
+    const disposeOriginal = vi.spyOn(runtime.runtime, 'destroy')
+    try {
+      await expect(runtime.deleteConversation(originalId)).rejects.toThrow('Replacement initialization failed')
+      expect(runtime.getSnapshot().conversation.id).toBe(originalId)
+      expect(runtime.getSnapshot().conversationRuntimes.map(slot => slot.conversationId)).toEqual([originalId])
+      expect(disposeOriginal).not.toHaveBeenCalled()
+    } finally {
+      await runtime.destroy()
+      vi.restoreAllMocks()
+      rmSync(workspacePath, { recursive: true, force: true })
+    }
+  })
+
   it('shares shutdown completion and cancels active work before waiting for plugins', async () => {
     const { runtime, workspacePath } = createWorkbench()
     const engine = runtime.runtime.engine

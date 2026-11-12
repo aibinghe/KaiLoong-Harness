@@ -1,6 +1,6 @@
 @import './ui/layers.css';
 @layer components {
-/* The home input is one panel; task examples occupy the space beneath it. */
+/* The homepage composer includes the runtime and workspace row. */
 .main-scroll:not(.conversation-mode) .welcome-product-name {
   font-size: clamp(28px, 2.8cqw, 32px);
   font-weight: 560;
@@ -48,60 +48,13 @@
   transform: none;
 }
 
-.conversation-mode .composer-start-context,
-.conversation-mode .home-task-starters,
-.home-task-starters[hidden] { display: none; }
-.home-task-starters { position: absolute; top: calc(100% + 18px); left: 0; width: 100%; text-align: left; }
-.fluxbot-bar { display: flex; align-items: center; gap: 18px; min-height: 102px; padding: 14px 16px 14px 10px; border: 1px solid var(--line-subtle); border-radius: var(--radius-surface); background: var(--surface-soft); }
-.fluxbot-identity { display: flex; align-items: center; gap: 7px; flex: 0 0 auto; padding-right: 18px; border-right: 1px solid var(--line); }
-.fluxbot-name { display: grid; gap: 5px; }
-.fluxbot-name > strong { color: var(--text); font-size: 13px; font-weight: 600; letter-spacing: -.02em; }
-.fluxbot-name > span { color: var(--muted); font-size: var(--type-micro); white-space: nowrap; }
-.fluxbot-suggestion { display: grid; flex: 1; min-width: 0; gap: 5px; }
-.fluxbot-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; min-width: 0; color: var(--muted); font-size: var(--type-caption); line-height: 1.5; }
-.fluxbot-position { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); }
-.fluxbot-status { flex-basis: 100%; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
-.fluxbot-status:empty { display: none; }
-.fluxbot-bar[data-state="error"] .fluxbot-status { color: var(--danger); }
-.fluxbot-task { display: flex; align-items: flex-start; gap: 7px; min-width: 0; padding: 0; border: 0; background: transparent; text-align: left; }
-.fluxbot-task > .icon { flex: 0 0 15px; width: 15px; height: 15px; margin-top: 2px; color: var(--muted); }
-.fluxbot-task-copy { display: grid; min-width: 0; gap: 4px; }
-.fluxbot-task-copy > strong { color: var(--text); font-size: var(--type-label); font-weight: var(--weight-medium); line-height: 1.5; overflow-wrap: anywhere; }
-.fluxbot-task-copy > small { color: var(--muted); font-size: var(--type-caption); line-height: 1.5; overflow-wrap: anywhere; }
-.fluxbot-task:hover .fluxbot-task-copy > strong { color: var(--accent); }
-.fluxbot-actions { display: grid; gap: 4px; flex: 0 0 auto; }
-.fluxbot-next, .fluxbot-refresh { display: grid; place-items: center; width: 32px; height: 32px; padding: 5px; border: 0; border-radius: var(--radius-small); color: var(--muted); background: transparent; }
-.fluxbot-next > .icon, .fluxbot-refresh > .icon { width: 15px; height: 15px; }
-.fluxbot-refresh[hidden] { display: none; }
-.fluxbot-next:hover, .fluxbot-refresh:hover { color: var(--text); background: var(--surface-hover); }
-.fluxbot-refresh:disabled { opacity: .45; }
-.fluxbot-toggle { position: relative; display: grid; place-items: center; flex: 0 0 auto; width: 30px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; }
-.fluxbot-toggle > .fluxbot-avatar { width: 28px; height: 28px; }
-.fluxbot-toggle[aria-checked="true"] { background: var(--info-soft); border-color: color-mix(in srgb, var(--info) 24%, transparent); }
-.fluxbot-toggle[aria-checked="true"]::after { content: ''; position: absolute; right: 2px; bottom: 3px; width: 4px; height: 4px; border-radius: 50%; background: var(--info); }
-.fluxbot-toggle:hover { background: var(--surface-hover); }
-.fluxbot-toggle:disabled { opacity: .55; }
-.fluxbot-tooltip { display: grid; gap: 4px; width: 250px; max-width: min(250px, 70vw); white-space: normal; font-weight: 400; }
-.fluxbot-tooltip > strong { font-weight: 550; }
-.fluxbot-tooltip > span { color: var(--muted); }
-.fluxbot-next:focus-visible, .fluxbot-refresh:focus-visible, .fluxbot-toggle:focus-visible, .fluxbot-task:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.conversation-mode .composer-start-context { display: none; }
 @container workbench (max-width: 620px) {
-  .fluxbot-bar { gap: 12px; padding: 12px 10px 12px 8px; }
-  .fluxbot-identity { gap: 2px; padding-right: 12px; }
-  .fluxbot-identity .fluxbot-avatar { width: 46px; height: 46px; }
-  .fluxbot-name > span { display: none; }
   .main-scroll:not(.conversation-mode) .composer-card { --home-composer-padding: 12px; }
-}
-@container workbench (max-width: 480px) {
-  .fluxbot-identity { flex-direction: column; gap: 0; padding-right: 10px; }
-  .fluxbot-name > strong { font-size: 11px; }
-  .fluxbot-task > .icon { display: none; }
-  .fluxbot-task-copy > small { font-size: 11px; }
 }
 @media (max-height: 480px) {
   .main-scroll:not(.conversation-mode):not([hidden]) { display: flex; justify-content: safe center; overflow-y: auto; }
   .main-scroll:not(.conversation-mode) > .welcome-block { align-self: center; margin-top: 8px; }
   .main-scroll:not(.conversation-mode) > .composer-stack { flex: 0 0 auto; }
-  .home-task-starters { position: static; margin: 16px 0 8px; }
 }
 }

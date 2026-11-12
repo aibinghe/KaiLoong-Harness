@@ -305,7 +305,7 @@ function containsTurn(item: ExecutionViewItem, turnId: string): boolean {
   return item.kind === 'process' ? item.children.some(child => containsTurn(child, turnId)) : item.kind === 'work' ? item.nodes.some(node => node.turnId === turnId) : item.kind === 'node' || item.kind === 'waiting' ? item.node.turnId === turnId : false
 }
 function rowGap(item: ExecutionViewItem, previous?: ExecutionViewItem): number {
-  if (item.kind === 'node' && item.node.kind === 'input') return previous ? 32 : 22
+  if (item.kind === 'node' && item.node.kind === 'input') return 32
   if (item.kind === 'header') return 20
   if (item.kind === 'node' && item.node.kind === 'answer') return previous?.kind === 'header' || previous?.kind === 'node' && previous.node.kind === 'thinking' ? 16 : 20
   return previous ? 12 : 0

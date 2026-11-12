@@ -75,9 +75,13 @@ export class ProjectService {
     this.refresh()
     const normalizedPath = resolve(path)
     if (!availableDirectory(normalizedPath)) throw new Error(`Project folder is unavailable: ${normalizedPath}`)
-    this.data.removedProjectIds = (this.data.removedProjectIds || []).filter(id => id !== projectPathId(normalizedPath))
+    const data: ProjectStoreFile = {
+      ...this.data,
+      projects: this.data.projects.map(project => ({ ...project })),
+      removedProjectIds: (this.data.removedProjectIds || []).filter(id => id !== projectPathId(normalizedPath)),
+    }
     const now = Date.now()
-    const existing = this.data.projects.find(project => project.path === normalizedPath)
+    const existing = data.projects.find(project => project.path === normalizedPath)
     if (existing) {
       existing.name = options.name?.trim().slice(0, 120) || existing.name
       existing.tags = options.tags ? normalizeTags(options.tags) : existing.tags
@@ -86,7 +90,7 @@ export class ProjectService {
       existing.lastOpenedAt = now
       existing.updatedAt = now
     } else {
-      this.data.projects.push({
+      data.projects.push({
         id: projectPathId(normalizedPath),
         name: options.name?.trim().slice(0, 120) || basename(normalizedPath) || normalizedPath,
         path: normalizedPath,
@@ -99,13 +103,13 @@ export class ProjectService {
         lastConversationId: options.conversationId,
       })
     }
-    this.persist()
+    this.persist(data)
     return this.list()
   }
 
   update(id: string, patch: { name?: string; pinned?: boolean; tags?: string[] }): ProjectSnapshot {
     this.refresh()
-    const project = this.requireProject(id)
+    const project = { ...this.requireProject(id) }
     if (patch.name !== undefined) {
       const name = patch.name.trim().slice(0, 120)
       if (!name) throw new Error('Project name cannot be empty')
@@ -114,7 +118,7 @@ export class ProjectService {
     if (patch.pinned !== undefined) project.pinned = patch.pinned
     if (patch.tags !== undefined) project.tags = normalizeTags(patch.tags)
     project.updatedAt = Date.now()
-    this.persist()
+    this.persist({ ...this.data, projects: this.data.projects.map(item => item.id === id ? project : item) })
     return this.list()
   }
 
@@ -128,9 +132,11 @@ export class ProjectService {
   remove(id: string): ProjectSnapshot {
     this.refresh()
     const project = this.requireProject(id)
-    this.data.removedProjectIds = [...new Set([...(this.data.removedProjectIds || []), projectPathId(project.path)])]
-    this.data.projects = this.data.projects.filter(project => project.id !== id)
-    this.persist()
+    this.persist({
+      ...this.data,
+      removedProjectIds: [...new Set([...(this.data.removedProjectIds || []), projectPathId(project.path)])],
+      projects: this.data.projects.filter(project => project.id !== id),
+    })
     return this.list()
   }
 
@@ -161,8 +167,9 @@ export class ProjectService {
     this.storeVersion = this.fileVersion()
   }
 
-  private persist(): void {
-    this.store.save(this.data)
+  private persist(next: ProjectStoreFile): void {
+    this.store.save(next)
+    this.data = next
     this.warnings = []
     this.storeVersion = this.fileVersion()
   }

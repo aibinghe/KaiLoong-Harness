@@ -23,7 +23,6 @@ Current product documentation for FluxAgent and its integration with the indepen
 - [Continuum layered memory](features/continuum-memory.md)
 - [Visualizations](features/visualizations.md)
 - [Desktop rendering performance](features/desktop-rendering-performance.md)
-- [Home task templates](architecture/home-task-templates.md)
 - [Renderer UI foundation, typography and settings](architecture/renderer-ui-foundation.md)
 - [File editor](architecture/file-editor.md)
 - [Browser reliability](architecture/browser-reliability.md)

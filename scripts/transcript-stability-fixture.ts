@@ -86,8 +86,7 @@ const bridge = {
   computerRefresh: async () => ({ available: false, handoffActive: false, permissions: {}, activity: null }),
   computerGetState: async () => ({ available: false, handoffActive: false, permissions: {}, activity: null }),
   getLocalAccount: async () => account, getAccount: async () => account, getUserActivity: async () => ({ recordedSince: startedAt, days: {} }),
-  setAccountWindowMode: async () => {}, recordDraft: async () => {}, cancelBrowserLogin: async () => {}, cancelGithubLogin: async () => {},
-  getFluxBotPreference: async () => ({ workspacePath: '/transcript-qa', enabled: false }),
+  setWindowTheme: async () => {}, recordDraft: async () => {}, cancelBrowserLogin: async () => {}, cancelGithubLogin: async () => {},
   setInterfaceLocale: async () => {},
   submitPrompt: (prompt: string) => new Promise((resolve, reject) => {
     submittedInputId = ++submissionSerial === 1 ? 'new-user' : `new-user-${submissionSerial}`
@@ -137,8 +136,9 @@ function layoutGeometry(transcript: HTMLElement, viewport: DOMRect) {
   const tools = [...transcript.querySelectorAll<HTMLElement>('.execution-stage-trigger:not(.execution-process-trigger), .execution-action-trigger')]
   const bodies = [...transcript.querySelectorAll<HTMLElement>('.message-row.assistant .message-content')]
   return {
-    main: box(document.querySelector('#main-scroll')), composer: box(document.querySelector('.composer-card')), composerStack: box(document.querySelector('.composer-stack')),
-    welcome: box(document.querySelector('#welcome-block')), suggestions: box(document.querySelector('#home-task-starters')), conversationMode: document.querySelector('#main-scroll')?.classList.contains('conversation-mode'),
+    main: box(document.querySelector('#main-scroll')), transcript: box(transcript), composer: box(document.querySelector('.composer-card')), composerStack: box(document.querySelector('.composer-stack')), composerInput: box(document.querySelector('#task-input')),
+    tail: box([...transcript.querySelectorAll<HTMLElement>(':scope > .execution-item')].reverse().find(element => element.getBoundingClientRect().height > 0) || null, viewport),
+    welcome: box(document.querySelector('#welcome-block')), conversationMode: document.querySelector('#main-scroll')?.classList.contains('conversation-mode'),
     transcriptDisplay: getComputedStyle(transcript).display,
     flowRows: rows.map(element => ({ ...box(element, viewport), className: element.className, key: element.dataset.executionKey, runId: element.dataset.runId, reserveFooter: element.dataset.reserveFooter, marginTop: getComputedStyle(element).marginTop })),
     headers: [...transcript.querySelectorAll('.execution-run-header')].map(element => box(element, viewport)),

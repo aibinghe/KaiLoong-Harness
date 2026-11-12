@@ -1,15 +1,32 @@
 import './userProfile.css'
-import accountIcon from '../build/fluxagent-app-icon.png'
-import welcomeArt from '../build/brand/account-welcome.webp'
 import { RenderLifetime } from '@fluxagent/renderer'
 import { brandIcon } from '@fluxagent/renderer/brandIcons'
 import type { DesktopUserActivity } from '../desktopTypes'
-import type { AccountSnapshot } from '../accountTypes'
+import type { AccountCredits, AccountSnapshot } from '../accountTypes'
+import { formatCredits } from './accountCredits'
 import { presentDesktopError } from './conversationRendering'
 import { profileAvatarMarkup, profileColor } from './profileIdentity'
 import { activityDayLabel, profileActivityMarkup, profileActivityOverview } from './profileActivityView'
 import { formatNumber, getLocale, t, type MessageKey } from '@fluxagent/i18n'
 
+// Plan, balance, expiry and the five-hour window. Only the server charges; this row only reports.
+function creditsMarkup(credits: AccountCredits): string {
+  const amount = (micros: number) => formatCredits(micros, credits.unitScale)
+  const day = (time: number) => new Intl.DateTimeFormat(getLocale(), { month: 'numeric', day: 'numeric' }).format(time)
+  const clock = (time: number) => new Intl.DateTimeFormat(getLocale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(time)
+  const { plan } = credits, window = plan.window
+  const facts = [
+    `<span class="account-plan-name">${escapeHtml(plan.name)}</span>`,
+    plan.paidUntil ? `<span>${t('userProfile.planPaidUntil', { date: day(plan.paidUntil) })}</span>` : '',
+    credits.heldMicros ? `<span>${t('userProfile.creditsAvailable', { amount: amount(credits.availableMicros) })}</span>` : '',
+    credits.expiringMicros ? `<span class="is-warning">${t('userProfile.creditsExpiring', { amount: amount(credits.expiringMicros) })}</span>` : '',
+  ].filter(Boolean).join('')
+  const ratio = window && window.limitMicros ? Math.min(1, window.usedMicros / window.limitMicros) : 0
+  const meter = window ? `<div class="account-plan-window${window.resetAt ? ' is-full' : ''}"><span>${t('userProfile.window', { used: amount(window.usedMicros), limit: amount(window.limitMicros) })}</span><span class="account-plan-meter" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(ratio * 100)}"><i style="--plan-window:${ratio.toFixed(4)}"></i></span>${window.resetAt ? `<small>${t('userProfile.windowReset', { time: clock(window.resetAt) })}</small>` : ''}</div>` : ''
+  return `<div class="account-setting-row account-plan-row" data-setting-row="credits"><div class="account-row-copy"><strong>${t('userProfile.credits')}</strong><p>${t('userProfile.creditsDescription')}</p>
+      <div class="account-plan-facts">${facts}</div>${meter}${credits.enabled ? '' : `<p class="account-plan-trial">${t('userProfile.creditsTrial')}</p>`}</div>
+    <div class="account-row-control account-plan-control"><strong class="account-credit-value">${t('userProfile.creditsBalance', { amount: amount(credits.balanceMicros) })}</strong><button class="ui-button" type="button" data-manage-subscription>${t('userProfile.manageSubscription')}</button></div></div>`
+}
 interface UserProfileOptions {
   showToast(message: string): void
   onIdentityChanged(snapshot: AccountSnapshot): void
@@ -34,6 +51,24 @@ function escapeHtml(value: string): string {
 
 const camera = brandIcon('camera')
 
+/** StarWard mark as vector paths so it follows the active theme at any scale. */
+const starwardMark = (className: string) => `<svg class="${className}" viewBox="140 228 996 822" aria-hidden="true" focusable="false"><path d="M320 498 1130 233 860 446 320 650Z"/><path d="M146 1030 320 752 812 488Z"/><path d="M428 846 634 706 766 808 766 574 990 800 990 1045Z"/></svg>`
+
+/** A single card over a still, blurred colour field; the app icon tile, title and both entries sit inside the card. */
+function welcomeMarkup(): string {
+  return `<div class="account-welcome" data-state="idle">
+    <section class="account-welcome-panel">
+      <div class="account-welcome-message"><span class="account-welcome-tile">${starwardMark('account-welcome-mark')}</span><h1 id="account-welcome-title">${escapeHtml(t('userProfile.welcome.title'))}</h1><p>${escapeHtml(t('userProfile.welcome.description'))}</p></div>
+      <div class="account-welcome-actions">
+        <div class="account-welcome-entry"><button class="account-welcome-button is-primary" type="button" data-welcome-login data-identity-control><span>${escapeHtml(t('userProfile.welcome.login'))}</span>${brandIcon('external')}</button><button class="account-welcome-button" type="button" data-welcome-register data-identity-control><span>${escapeHtml(t('userProfile.welcome.create'))}</span></button></div>
+        <div class="account-browser-status" role="status" hidden><div class="account-browser-status-box">${brandIcon('browser')}<span data-browser-status-text></span></div><p class="account-welcome-line"><span>${escapeHtml(t('userProfile.welcome.browserHint'))}</span><button type="button" data-browser-reopen>${escapeHtml(t('userProfile.welcome.reopen'))}</button><span aria-hidden="true">·</span><button type="button" data-browser-cancel>${escapeHtml(t('userProfile.welcome.cancel'))}</button></p></div>
+        <p class="user-profile-feedback" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+    <p class="account-welcome-note">${escapeHtml(t('userProfile.welcome.localData'))}</p>
+  </div>`
+}
+
 export function createUserProfile(app: HTMLElement, bridge: FluxAgentDesktopBridge, options: UserProfileOptions): UserProfileController {
   const lifetime = new RenderLifetime()
   const overlay = document.createElement('div')
@@ -51,10 +86,14 @@ export function createUserProfile(app: HTMLElement, bridge: FluxAgentDesktopBrid
   let authGate = false
   let githubPending = false
   let browserPending = false
+  let browserMode: 'login' | 'register' = 'login'
   let activity: DesktopUserActivity | null = null
   let year = new Date().getFullYear()
   let busy = false
   let generation = 0
+  let identityRevision = 0
+  let browserLoginRevision = 0
+  let githubLoginRevision = 0
   let poll: number | undefined
   let refreshing = false
   let renderedDay = ''
@@ -98,28 +137,37 @@ export function createUserProfile(app: HTMLElement, bridge: FluxAgentDesktopBrid
     const element = body.querySelector<HTMLElement>('.user-profile-feedback')
     if (element) element.textContent = message
   }
+  function windowTheme(): 'light' | 'dark' {
+    return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
+  }
   async function accept(snapshot: AccountSnapshot): Promise<void> {
+    if (lifetime.disposed) return
+    const revision = ++identityRevision
     account = snapshot
     options.onIdentityChanged(snapshot)
     if (!snapshot.user) {
       if (embedded) close(true)
       authGate = true
-      await bridge.setAccountWindowMode('welcome', 'light')
+      await bridge.setWindowTheme(windowTheme())
+      if (lifetime.disposed || revision !== identityRevision) return
       if (!isOpen()) await open()
     } else if (authGate) {
-      await bridge.setAccountWindowMode('workbench', document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
+      await bridge.setWindowTheme(windowTheme())
+      if (lifetime.disposed || revision !== identityRevision) return
       authGate = false
       close(true)
       return
     }
-    render()
+    if (!lifetime.disposed && revision === identityRevision) render()
   }
   async function perform(operation: () => Promise<void>): Promise<void> {
-    if (busy) return
+    if (busy || lifetime.disposed) return
+    // An account read started before a write cannot replace the resulting identity.
+    identityRevision++
     setBusy(true)
     feedback('')
-    try { await operation() } catch (error) { feedback(presentDesktopError(error)) }
-    finally { setBusy(false) }
+    try { await operation() } catch (error) { if (!lifetime.disposed) feedback(presentDesktopError(error)) }
+    finally { if (!lifetime.disposed) setBusy(false) }
   }
   function render(): void {
     if (!account) return
@@ -132,26 +180,10 @@ export function createUserProfile(app: HTMLElement, bridge: FluxAgentDesktopBrid
     dialog.querySelector<HTMLButtonElement>('.user-profile-close')!.setAttribute('aria-label', authGate ? t('userProfile.backToWelcome') : t('userProfile.close'))
     dialog.setAttribute('aria-labelledby', welcome ? 'account-welcome-title' : embedded ? 'preferences-heading' : 'user-profile-title')
     if (welcome) {
-      body.innerHTML = `<div class="account-welcome-layout"><div class="account-welcome-copy">
-        <div class="account-welcome-brand"><img src="${accountIcon}" alt="" width="40" height="40"><span>FluxAgent</span></div>
-        <div class="account-welcome-message"><h1 id="account-welcome-title">${t('userProfile.welcome.title')}</h1><p>${t('userProfile.welcome.description').split('\n').map(escapeHtml).join('<br>')}</p></div>
-        <div class="account-welcome-actions"><button class="account-welcome-primary" type="button" data-welcome-login data-identity-control>${t('userProfile.welcome.login')}</button><p>${t('userProfile.welcome.noAccount')} <button type="button" data-welcome-register data-identity-control>${t('userProfile.welcome.create')}</button></p><p class="account-browser-status" ${browserPending ? '' : 'hidden'}>${t('userProfile.welcome.browserPending')} <button type="button" data-browser-cancel>${t('userProfile.welcome.cancel')}</button></p><p class="user-profile-feedback" role="status" aria-live="polite">${escapeHtml(account.error || '')}</p></div>
-      </div><div class="account-welcome-art"><img src="${welcomeArt}" alt="${t('userProfile.welcome.artAlt')}" draggable="false"><div class="account-welcome-close-area"><button class="account-welcome-close" type="button" aria-label="${t('userProfile.welcome.closeWindow')}" data-welcome-close>${brandIcon('close')}</button></div></div></div>`
-      body.querySelector('[data-welcome-close]')!.addEventListener('click', () => void perform(async () => {
-        browserPending = false
-        await bridge.cancelBrowserLogin()
-        render()
-        await bridge.closeAccountWelcome()
-      }))
-      for (const [selector, next] of [['[data-welcome-login]', 'login'], ['[data-welcome-register]', 'register']] as const) {
-        body.querySelector(selector)!.addEventListener('click', () => void perform(async () => { await bridge.startBrowserLogin(next); browserPending = true; render() }))
-      }
-      body.querySelector('[data-browser-cancel]')?.addEventListener('click', () => { browserPending = false; void bridge.cancelBrowserLogin(); render() })
-      setBusy(busy)
+      renderWelcome(account)
       return
     }
     const loginMethods = new Intl.ListFormat(getLocale(), { style: 'long', type: 'conjunction' }).format(profile.providers.map(provider => provider === 'email' ? 'Email' : 'GitHub'))
-    const credits = account.credits?.enabled ? new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 2 }).format(account.credits.balanceMicros / account.credits.unitScale) : null
     body.innerHTML = `<div class="user-profile-identity" data-setting-row="identity" style="--profile-color:${profileColor(profile)}"><button class="user-profile-avatar" type="button" data-profile-upload data-identity-control aria-label="${t('userProfile.avatar.upload')}"><span data-profile-avatar>${profileAvatarMarkup(profile)}</span><i>${camera}</i></button><div class="user-profile-identity-copy"><h2>${escapeHtml(profile.displayName)}</h2><p class="account-email">${escapeHtml(profile.email)}</p></div><button class="ui-button profile-edit-button" type="button" data-profile-edit>${t('userProfile.edit')}</button></div>
       <dl class="profile-overview" aria-label="${t('userProfile.stats.aria')}">${[
         ['totalTokens', 'userProfile.stats.totalTokens', ''], ['activeDays', 'userProfile.stats.activeDays', 'userProfile.stats.days'],
@@ -163,7 +195,7 @@ export function createUserProfile(app: HTMLElement, bridge: FluxAgentDesktopBrid
       <div class="profile-account-columns">
       <section class="account-details"><h3>${t('userProfile.details.title')}</h3><form class="user-profile-name-form account-setting-row"><div class="account-row-copy"><label for="user-profile-name">${t('userProfile.details.displayName')}</label><p>${t('userProfile.details.displayNameDescription')}</p></div><div class="account-row-control"><input class="ui-input" id="user-profile-name" value="${escapeHtml(profile.displayName)}" maxlength="80" required data-identity-control><button class="ui-button" type="submit" data-identity-control>${t('userProfile.save')}</button></div></form>
       <div class="account-setting-row"><div class="account-row-copy"><strong>${t('userProfile.loginMethod')}</strong><p>${t('userProfile.loginMethodDescription')}</p></div><div class="account-row-control"><span>${escapeHtml(loginMethods)}</span>${!profile.providers.includes('github') && account.methods.github ? `<button type="button" class="ui-button" data-link-github data-identity-control>${t('userProfile.linkGithub')}</button>` : ''}</div></div>
-      ${credits !== null ? `<div class="account-setting-row"><div class="account-row-copy"><strong>${t('userProfile.credits')}</strong><p>${t('userProfile.creditsDescription')}</p></div><strong class="account-credit-value">${credits}</strong></div>` : ''}</section>
+      ${account.credits ? creditsMarkup(account.credits) : ''}</section>
       <section class="account-security" data-setting-row="security"><h3>${t('userProfile.security.title')}</h3><div class="account-setting-row"><div class="account-row-copy"><strong>${t('userProfile.security.resetPassword')}</strong><p>${t('userProfile.security.resetDescription')}</p></div><button class="ui-button" type="button" data-password-reset data-identity-control>${t('userProfile.security.resetPassword')}</button></div><div class="account-setting-row"><div class="account-row-copy"><strong>${t('userProfile.security.signOutAll')}</strong><p>${t('userProfile.security.signOutAllDescription')}</p></div><button class="ui-button" type="button" data-signout-all data-identity-control>${t('userProfile.security.signOutAll')}</button></div>
       <button type="button" class="ui-button ui-button--danger account-signout" data-signout data-identity-control>${t('userProfile.security.signOut')}</button></section></div>`
     body.querySelector('[data-profile-edit]')!.addEventListener('click', () => {
@@ -180,24 +212,64 @@ export function createUserProfile(app: HTMLElement, bridge: FluxAgentDesktopBrid
     body.querySelector('[data-profile-upload]')!.addEventListener('click', () => void perform(async () => { const next = await bridge.chooseAccountAvatar(); if (next) await accept(next) }))
     body.querySelector('[data-signout]')!.addEventListener('click', () => void perform(async () => { githubPending = false; activity = null; await accept(await bridge.signOutAccount()) }))
     body.querySelector('[data-password-reset]')?.addEventListener('click', () => void perform(() => bridge.openAccountResetPage()))
+    body.querySelector('[data-manage-subscription]')?.addEventListener('click', () => void perform(() => bridge.openAccountPage('subscription')))
     body.querySelector('[data-signout-all]')?.addEventListener('click', () => void perform(async () => { githubPending = false; activity = null; await accept(await bridge.signOutAllAccounts()) }))
     body.querySelector('[data-link-github]')?.addEventListener('click', () => void beginGithub(true))
-    body.querySelector('[data-github-cancel]')?.addEventListener('click', () => { githubPending = false; void bridge.cancelGithubLogin(); render() })
+    body.querySelector('[data-github-cancel]')?.addEventListener('click', () => { githubLoginRevision++; githubPending = false; void bridge.cancelGithubLogin(); render() })
     body.querySelector<HTMLSelectElement>('[data-profile-year]')!.addEventListener('change', event => { year = Number((event.target as HTMLSelectElement).value); tooltip.hidden = true; renderActivity() })
     renderActivity()
     setBusy(busy)
   }
+  /** The welcome view is built once and updated in place, so the entry controls and focus survive state changes. */
+  function renderWelcome(snapshot: AccountSnapshot): void {
+    let root = body.querySelector<HTMLElement>('.account-welcome')
+    if (!root) {
+      body.innerHTML = welcomeMarkup()
+      root = body.querySelector<HTMLElement>('.account-welcome')!
+      for (const [selector, next] of [['[data-welcome-login]', 'login'], ['[data-welcome-register]', 'register']] as const) {
+        root.querySelector(selector)!.addEventListener('click', () => void perform(async () => {
+          const revision = ++browserLoginRevision
+          await bridge.startBrowserLogin(next)
+          if (lifetime.disposed || revision !== browserLoginRevision) return
+          browserMode = next
+          browserPending = true
+          render()
+          dialog.focus({ preventScroll: true })
+        }))
+      }
+      root.querySelector('[data-browser-reopen]')!.addEventListener('click', () => void perform(async () => {
+        browserLoginRevision++
+        await bridge.startBrowserLogin(browserMode)
+      }))
+      root.querySelector('[data-browser-cancel]')!.addEventListener('click', () => {
+        browserLoginRevision++
+        browserPending = false
+        void bridge.cancelBrowserLogin()
+        render()
+        body.querySelector<HTMLButtonElement>('[data-welcome-login]')?.focus()
+      })
+    }
+    root.dataset.state = browserPending ? 'pending' : 'idle'
+    root.querySelector<HTMLElement>('.account-welcome-entry')!.hidden = browserPending
+    root.querySelector<HTMLElement>('.account-browser-status')!.hidden = !browserPending
+    root.querySelector<HTMLElement>('[data-browser-status-text]')!.textContent = t(browserMode === 'register' ? 'userProfile.welcome.browserPendingRegister' : 'userProfile.welcome.browserPendingLogin')
+    feedback(snapshot.error || '')
+    setBusy(busy)
+  }
+
   async function beginGithub(link = false): Promise<void> {
     if (githubPending) return
     await perform(async () => {
+      const revision = ++githubLoginRevision
       await bridge.startGithubLogin(link)
+      if (lifetime.disposed || revision !== githubLoginRevision) return
       githubPending = true
       render()
     })
   }
 
   async function refreshActivity(): Promise<void> {
-    if (!account?.user || refreshing) return
+    if (lifetime.disposed || !account?.user || refreshing) return
     refreshing = true
     const requestGeneration = generation
     try {
@@ -215,6 +287,8 @@ export function createUserProfile(app: HTMLElement, bridge: FluxAgentDesktopBrid
 
   function close(force = false): void {
     if (!isOpen() || (busy && !force)) return
+    browserLoginRevision++
+    githubLoginRevision++
     if (authGate && !force) {
       githubPending = false
       void bridge.cancelGithubLogin()
@@ -250,9 +324,10 @@ export function createUserProfile(app: HTMLElement, bridge: FluxAgentDesktopBrid
   }
 
   async function refreshIdentity(requestGeneration: number): Promise<void> {
+    const revision = identityRevision
     try {
       const next = await bridge.getAccount()
-      if (requestGeneration !== generation) return
+      if (lifetime.disposed || requestGeneration !== generation || revision !== identityRevision) return
       if (account && JSON.stringify([account.user, account.credits, account.methods]) === JSON.stringify([next.user, next.credits, next.methods])) {
         account = next
         feedback(next.error || '')
@@ -260,27 +335,34 @@ export function createUserProfile(app: HTMLElement, bridge: FluxAgentDesktopBrid
       }
       await accept(next)
     } catch (error) {
-      if (requestGeneration === generation) feedback(presentDesktopError(error))
+      if (!lifetime.disposed && requestGeneration === generation && revision === identityRevision) feedback(presentDesktopError(error))
     }
   }
 
   async function open(anchor?: HTMLElement, container?: HTMLElement): Promise<void> {
-    if (isOpen() || opening) return
+    if (lifetime.disposed || isOpen() || opening) return
+    const openingGeneration = generation
     opening = true
     try {
       if (!account) account = await bridge.getLocalAccount()
+      if (lifetime.disposed || openingGeneration !== generation) return
       if (container && !container.isConnected) return
       options.onIdentityChanged(account)
       if (authGate && account.user) {
-        await bridge.setAccountWindowMode('workbench', document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
+        await bridge.setWindowTheme(windowTheme())
+        if (lifetime.disposed || openingGeneration !== generation) return
         authGate = false
         app.classList.remove('account-required')
         void refreshIdentity(generation)
         void refreshActivity()
         return
       }
+      // Every signed-out entry, including sign-out from the personal menu, shows the welcome page in the same window.
+      if (authGate) await bridge.setWindowTheme(windowTheme())
+      if (lifetime.disposed || openingGeneration !== generation) return
       previousFocus = anchor || (document.activeElement instanceof HTMLElement ? document.activeElement : null)
       if (!container) await options.onOpen()
+      if (lifetime.disposed || openingGeneration !== generation || (container && !container.isConnected)) return
       render()
       if (container && account.user) {
         embedded = container
@@ -301,26 +383,31 @@ export function createUserProfile(app: HTMLElement, bridge: FluxAgentDesktopBrid
       void refreshActivity()
       poll = window.setInterval(() => {
         if (browserPending && !refreshing) {
+          const revision = browserLoginRevision
           refreshing = true
           void bridge.pollBrowserLogin().then(async result => {
-            if (requestGeneration !== generation || !browserPending) return
+            if (lifetime.disposed || requestGeneration !== generation || revision !== browserLoginRevision || !browserPending) return
             if (!result.pending && result.snapshot) { browserPending = false; await accept(result.snapshot) }
-          }).catch(error => { if (requestGeneration === generation && browserPending) { browserPending = false; render(); feedback(presentDesktopError(error)) } }).finally(() => { refreshing = false })
+          }).catch(error => { if (!lifetime.disposed && requestGeneration === generation && revision === browserLoginRevision && browserPending) { browserPending = false; render(); feedback(presentDesktopError(error)) } }).finally(() => { refreshing = false })
         } else if (githubPending && !refreshing) {
+          const revision = githubLoginRevision
           refreshing = true
           void bridge.pollGithubLogin().then(async result => {
-            if (requestGeneration !== generation || !githubPending) return
+            if (lifetime.disposed || requestGeneration !== generation || revision !== githubLoginRevision || !githubPending) return
             if (!result.pending && result.snapshot) { githubPending = false; await accept(result.snapshot) }
-          }).catch(error => { if (requestGeneration === generation && githubPending) { githubPending = false; render(); feedback(presentDesktopError(error)) } }).finally(() => { refreshing = false })
+          }).catch(error => { if (!lifetime.disposed && requestGeneration === generation && revision === githubLoginRevision && githubPending) { githubPending = false; render(); feedback(presentDesktopError(error)) } }).finally(() => { refreshing = false })
         } else void refreshActivity()
       }, 2_500)
     } finally { opening = false }
   }
 
   async function initialize(): Promise<void> {
+    if (lifetime.disposed) return
     authGate = true
     app.classList.add('account-required')
-    account = await bridge.getLocalAccount()
+    const local = await bridge.getLocalAccount()
+    if (lifetime.disposed) return
+    account = local
     await open()
   }
 
@@ -366,5 +453,5 @@ export function createUserProfile(app: HTMLElement, bridge: FluxAgentDesktopBrid
       if (next) { target.tabIndex = -1; next.tabIndex = 0; next.focus({ preventScroll: true }) }
     }
   })
-  return { initialize, open, mount: container => open(undefined, container), close, isOpen, isBusy: () => busy, refreshActivity, dispose: () => { lifetime.dispose(); close(true); generation++; window.clearInterval(poll); void bridge.cancelGithubLogin(); void bridge.cancelBrowserLogin(); overlay.remove(); tooltip.remove() } }
+  return { initialize, open, mount: container => open(undefined, container), close, isOpen, isBusy: () => busy, refreshActivity, dispose: () => { lifetime.dispose(); close(true); generation++; app.classList.remove('account-required'); window.clearInterval(poll); void bridge.cancelGithubLogin(); void bridge.cancelBrowserLogin(); overlay.remove(); tooltip.remove() } }
 }

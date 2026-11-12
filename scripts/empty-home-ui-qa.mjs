@@ -40,12 +40,11 @@ app.whenReady().then(async()=>{
  const evaluate=expression=>window.webContents.executeJavaScript(expression,true);
  const frames=async(count=8)=>evaluate('new Promise(resolve=>{let remaining='+count+';const tick=()=>--remaining?requestAnimationFrame(tick):resolve();requestAnimationFrame(tick)})');
  const until=async expression=>{for(let i=0;i<100;i++){if(await evaluate(expression))return;await new Promise(resolve=>setTimeout(resolve,30))}throw new Error('Timeout: '+expression)};
- const measure=()=>evaluate('(()=>{const main=document.querySelector("#main-scroll"),welcome=document.querySelector(".welcome-block"),composer=document.querySelector("#composer-card"),suggestions=document.querySelector("#home-task-starters"),input=document.querySelector("#task-input"),transcript=document.querySelector("#transcript"),control=transcript.querySelector("[data-execution-react-root]");const shown=e=>Boolean(e&&!e.hidden&&getComputedStyle(e).display!=="none"&&e.getBoundingClientRect().height>0);return{conversation:main.classList.contains("conversation-mode"),main:main.getBoundingClientRect().toJSON(),welcome:welcome.getBoundingClientRect().toJSON(),composer:composer.getBoundingClientRect().toJSON(),input:input.getBoundingClientRect().toJSON(),suggestions:suggestions.getBoundingClientRect().toJSON(),welcomeVisible:shown(welcome),suggestionsVisible:shown(suggestions),templateCount:suggestions.querySelectorAll("[data-home-task]").length,controlHidden:Boolean(control?.hidden),messageCount:transcript.querySelectorAll("[data-turn-id]").length,transcriptDisplay:getComputedStyle(transcript).display}})()');
+ const measure=()=>evaluate('(()=>{const main=document.querySelector("#main-scroll"),welcome=document.querySelector(".welcome-block"),composer=document.querySelector("#composer-card"),input=document.querySelector("#task-input"),transcript=document.querySelector("#transcript"),control=transcript.querySelector("[data-execution-react-root]");const shown=e=>Boolean(e&&!e.hidden&&getComputedStyle(e).display!=="none"&&e.getBoundingClientRect().height>0);return{conversation:main.classList.contains("conversation-mode"),main:main.getBoundingClientRect().toJSON(),welcome:welcome.getBoundingClientRect().toJSON(),composer:composer.getBoundingClientRect().toJSON(),input:input.getBoundingClientRect().toJSON(),welcomeVisible:shown(welcome),templateElements:document.querySelectorAll("#home-task-starters, #fluxbot-toggle, [data-home-task]").length,controlHidden:Boolean(control?.hidden),messageCount:transcript.querySelectorAll("[data-turn-id]").length,transcriptDisplay:getComputedStyle(transcript).display}})()');
  const checkHome=(state,label)=>{
   assert.equal(state.conversation,false,label+': empty task stays on home');
   assert.equal(state.welcomeVisible,true,label+': welcome is visible');
-  assert.equal(state.suggestionsVisible,true,label+': default suggestions are visible');
-  assert.equal(state.templateCount,1,label+': one current default suggestion');
+  assert.equal(state.templateElements,0,label+': template card and toolbar switch are absent from the DOM');
   assert.equal(state.controlHidden,true,label+': React control remains mounted and hidden');
   assert.equal(state.messageCount,0,label+': no messages');
   assert.ok(state.composer.top>state.main.top+state.main.height*.15,label+': composer is below the top region');
@@ -63,13 +62,12 @@ app.whenReady().then(async()=>{
  window.setSize(1440,900);await evaluate('document.documentElement.dataset.theme="light";transcriptQa.reset(0)');await frames(12);
  // Internal DOM ownership is independent from product content, including virtual spacers.
  await evaluate('(()=>{const spacer=document.createElement("div");spacer.dataset.executionOwned="true";spacer.dataset.executionSpacer="before";spacer.id="empty-home-qa-spacer";spacer.style.height="200px";document.querySelector("#transcript").append(spacer);transcriptQa.reset(0)})()');await frames(12);const internal=await measure();checkHome(internal,'internal spacer');records.push({case:'internal-spacer-is-not-content',state:internal});await evaluate('document.querySelector("#empty-home-qa-spacer").remove()');
- await evaluate('document.querySelector("[data-home-task]").click()');await frames();
- assert.ok(await evaluate('document.querySelector("#task-input").value.trim().length>0'),'suggestion fills the centered input');
- assert.equal(await evaluate('document.querySelector("#main-scroll").classList.contains("conversation-mode")'),false,'filling a draft does not open conversation mode');
- await evaluate('(()=>{const input=document.querySelector("#task-input");input.value="空首页切换验证";input.dispatchEvent(new Event("input",{bubbles:true}));document.querySelector("#run-button").click()})()');
+ await evaluate('(()=>{const input=document.querySelector("#task-input");input.focus();input.value="空首页切换验证";input.dispatchEvent(new Event("input",{bubbles:true}))})()');await frames();
+ const draft=await measure();checkHome(draft,'typing a draft');records.push({case:'draft-stays-on-home',state:draft});
+ await evaluate('document.querySelector("#run-button").click()');
  await until('transcriptQa.pending().submit');await frames();assert.equal((await measure()).conversation,true,'optimistic input is real content');
  await evaluate('transcriptQa.ack();transcriptQa.commitInput()');await frames(12);await evaluate('transcriptQa.answer("收到");transcriptQa.status("completed")');await frames(12);
- const conversation=await measure();assert.equal(conversation.conversation,true,'canonical messages retain conversation mode');assert.equal(conversation.suggestionsVisible,false,'suggestions hide during conversation');records.push({case:'conversation-mode',state:conversation});
+ const conversation=await measure();assert.equal(conversation.conversation,true,'canonical messages retain conversation mode');assert.equal(conversation.templateElements,0,'template card and toolbar switch stay absent during conversation');records.push({case:'conversation-mode',state:conversation});
  await evaluate('transcriptQa.reset(0)');await frames(16);const returned=await measure();checkHome(returned,'return to empty task');records.push({case:'return-to-empty',state:returned});
  await writeFileSync(join(output,'returned-empty-home.png'),(await window.webContents.capturePage()).toPNG());
  assert.deepEqual(errors,[],'renderer console errors');

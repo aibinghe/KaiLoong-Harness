@@ -1,12 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { AccountSnapshot, AccountCredits, ProductAccount } from './accountTypes'
+import type { AccountCredits, AccountPlan, AccountSnapshot, ProductAccount } from './accountTypes'
 
 interface Session { accessToken: string; refreshToken: string; accessExpiresAt: number; refreshExpiresAt: number; user: ProductAccount }
 class AccountRequestError extends Error { constructor(readonly status: number, message: string) { super(message) } }
 
-export function accountOrigin(value: string | undefined): string | undefined {
+function accountOrigin(value: string | undefined): string | undefined {
   if (!value) return undefined
   const url = new URL(value)
   if (url.username || url.password || url.search || url.hash || !['/', '/fluxagent-account'].includes(url.pathname)) throw new Error('账号服务地址无效')
@@ -23,12 +23,29 @@ function accountPayload(value: unknown): ProductAccount {
     || (user.avatarDataUrl !== undefined && (typeof user.avatarDataUrl !== 'string' || user.avatarDataUrl.length > 1_048_576 || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(user.avatarDataUrl)))) throw new Error('账号服务返回了无效身份')
   return { id: user.id, email: user.email, displayName: user.displayName, avatarDataUrl: user.avatarDataUrl, providers: user.providers, createdAt: user.createdAt, updatedAt: user.updatedAt }
 }
+const amount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0
+const instant = (value: unknown): value is number | null => value === null || amount(value)
+function planPayload(value: unknown): AccountPlan {
+  const plan = value as AccountPlan
+  const window = plan?.window
+  if (!plan || typeof plan.id !== 'string' || !plan.id || typeof plan.name !== 'string' || !instant(plan.paidUntil)
+    || (plan.cycle !== undefined && plan.cycle !== 'month' && plan.cycle !== 'year')
+    || (window !== null && (!window || !amount(window.usedMicros) || !amount(window.limitMicros) || !instant(window.resetAt) || !amount(window.windowMs)))) throw new Error('账号服务返回了无效套餐信息')
+  return { id: plan.id, name: plan.name, ...(plan.cycle ? { cycle: plan.cycle } : {}), paidUntil: plan.paidUntil,
+    window: window && { usedMicros: window.usedMicros, limitMicros: window.limitMicros, resetAt: window.resetAt, windowMs: window.windowMs } }
+}
+/** Copies only the validated fields; a zero multiplier is a free model. */
 function creditsPayload(value: unknown): AccountCredits {
   const credits = value as AccountCredits
-  if (!credits || typeof credits.enabled !== 'boolean' || !Number.isSafeInteger(credits.balanceMicros) || credits.balanceMicros < 0
-    || credits.unitScale !== 1_000_000 || !Array.isArray(credits.modelRates) || credits.modelRates.some(rate => typeof rate.modelId !== 'string'
-    || !Number.isSafeInteger(rate.multiplierMicros) || rate.multiplierMicros <= 0 || !Number.isSafeInteger(rate.version) || !Number.isSafeInteger(rate.effectiveAt))) throw new Error('账号服务返回了无效积分信息')
-  return credits
+  if (!credits || typeof credits.enabled !== 'boolean' || credits.unitScale !== 1_000_000
+    || ![credits.balanceMicros, credits.availableMicros, credits.heldMicros, credits.expiringMicros].every(amount) || !instant(credits.nextExpiryAt)
+    || !Array.isArray(credits.modelRates) || credits.modelRates.some(rate => typeof rate?.modelId !== 'string' || !amount(rate.multiplierMicros)
+      || !Number.isSafeInteger(rate.offpeakPercent) || rate.offpeakPercent < 1 || rate.offpeakPercent > 100 || !amount(rate.version) || !amount(rate.effectiveAt))) throw new Error('账号服务返回了无效积分信息')
+  return {
+    enabled: credits.enabled, balanceMicros: credits.balanceMicros, availableMicros: credits.availableMicros, heldMicros: credits.heldMicros,
+    expiringMicros: credits.expiringMicros, nextExpiryAt: credits.nextExpiryAt, unitScale: 1_000_000, plan: planPayload(credits.plan),
+    modelRates: credits.modelRates.map(({ modelId, multiplierMicros, offpeakPercent, version, effectiveAt }) => ({ modelId, multiplierMicros, offpeakPercent, version, effectiveAt })),
+  }
 }
 function sessionPayload(value: unknown): Session {
   const data = value as Session
@@ -44,6 +61,8 @@ export class DesktopAccountClient {
   private queue: Promise<unknown> = Promise.resolve()
   private pending: { ticket: string; verifier: string; expiresAt: number; link: boolean } | null = null
   private browserPending: { ticket: string; verifier: string; expiresAt: number } | null = null
+  private browserGeneration = 0
+  private githubGeneration = 0
   readonly origin: string | undefined
   constructor(private readonly root: string, origin: string | undefined, private readonly fetcher: typeof fetch = fetch) { this.origin = accountOrigin(origin) }
   get accountId(): string | null { return this.session?.user.id || null }
@@ -65,7 +84,8 @@ export class DesktopAccountClient {
       if (record.origin === this.origin) {
         this.session = sessionPayload(record.session)
         if (typeof record.methods?.email === 'boolean' && typeof record.methods?.github === 'boolean') this.publicMetadata.methods = { email: record.methods.email, github: record.methods.github }
-        if (record.credits) this.publicMetadata.credits = creditsPayload(record.credits)
+        // Cached credits are only a display hint; a stale or unreadable copy is refetched instead of blocking sign-in.
+        if (record.credits) { try { this.publicMetadata.credits = creditsPayload(record.credits) } catch { this.publicMetadata.credits = null } }
       }
       this.loaded = true
     } catch (error) {
@@ -85,8 +105,11 @@ export class DesktopAccountClient {
   private async request(path: string, body?: unknown, access?: string, method = body === undefined ? 'GET' : 'POST'): Promise<any> {
     if (!this.origin) throw new Error('账号服务尚未配置')
     const response = await this.fetcher(`${this.origin}${path}`, { method, redirect: 'error', signal: AbortSignal.timeout(20_000), headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(access ? { Authorization: `Bearer ${access}` } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
-    const payload = await response.json()
-    if (!response.ok) throw new AccountRequestError(response.status, payload?.error?.message || '账号服务暂时不可用')
+    const payload = await response.json().catch(() => {
+      if (response.ok) throw new Error('账号服务返回了无效响应')
+      return null
+    })
+    if (!response.ok) throw new AccountRequestError(response.status, typeof payload?.error?.message === 'string' ? payload.error.message : '账号服务暂时不可用')
     return payload
   }
   private async access(): Promise<string> {
@@ -147,12 +170,17 @@ export class DesktopAccountClient {
     })
   }
   startBrowser(mode: 'login' | 'register'): Promise<{ authorizeUrl: string; expiresAt: number }> {
+    const generation = ++this.browserGeneration
+    this.browserPending = null
     return this.serialize(async () => {
       await this.load()
+      if (generation !== this.browserGeneration) throw new Error('浏览器登录已取消')
+      if (this.session && this.session.refreshExpiresAt <= Date.now()) await this.save(null)
       if (this.session) throw new Error('请先退出当前账号')
       const verifier = randomBytes(32).toString('base64url')
       const challenge = createHash('sha256').update(verifier).digest('base64url')
       const result = await this.request('/v1/auth/desktop/start', { challenge, mode })
+      if (generation !== this.browserGeneration) throw new Error('浏览器登录已取消')
       const url = new URL(result.authorizeUrl), endpoint = new URL(this.origin!)
       const base = endpoint.pathname === '/' ? '' : endpoint.pathname
       if (url.origin !== endpoint.origin || url.pathname !== `${base}/${mode}` || url.username || url.password || url.hash
@@ -161,9 +189,10 @@ export class DesktopAccountClient {
       return { authorizeUrl: url.href, expiresAt: result.expiresAt }
     })
   }
-  cancelBrowser(): void { this.browserPending = null }
+  cancelBrowser(): void { this.browserGeneration++; this.browserPending = null }
   pollBrowser(): Promise<{ pending: boolean; snapshot?: AccountSnapshot }> {
     return this.serialize(async () => {
+      const generation = this.browserGeneration
       const pending = this.browserPending
       if (!pending || pending.expiresAt <= Date.now()) { this.browserPending = null; throw new Error('浏览器登录已超时，请重试') }
       const result = await this.request('/v1/auth/desktop/poll', { ticket: pending.ticket, verifier: pending.verifier })
@@ -173,10 +202,22 @@ export class DesktopAccountClient {
       }
       if (result.pending) return { pending: true }
       this.browserPending = null
-      const session = sessionPayload(result)
-      try { await this.save(session) } catch (error) { await this.request('/v1/auth/logout', { refreshToken: session.refreshToken }).catch(() => undefined); throw error }
-      return { pending: false, snapshot: await this.snapshotInternal() }
+      return this.completeLogin(sessionPayload(result), () => generation === this.browserGeneration)
     })
+  }
+  private async completeLogin(session: Session, isCurrent: () => boolean): Promise<{ pending: boolean; snapshot?: AccountSnapshot }> {
+    try { await this.save(session) } catch (error) { await this.request('/v1/auth/logout', { refreshToken: session.refreshToken }).catch(() => undefined); throw error }
+    // Cancellation may arrive during either the initial write or snapshot refresh.
+    if (!isCurrent()) return this.discardCancelledLogin(session)
+    const snapshot = await this.snapshotInternal()
+    if (!isCurrent()) return this.discardCancelledLogin(session)
+    return { pending: false, snapshot }
+  }
+  private async discardCancelledLogin(session: Session): Promise<{ pending: true }> {
+    const refreshToken = this.session?.refreshToken || session.refreshToken
+    try { await this.save(null) }
+    finally { await this.request('/v1/auth/logout', { refreshToken }).catch(() => undefined) }
+    return { pending: true }
   }
   update(patch: { displayName?: string; avatarDataUrl?: string }): Promise<AccountSnapshot> {
     return this.serialize(async () => {
@@ -210,12 +251,17 @@ export class DesktopAccountClient {
     })
   }
   startGithub(link = false): Promise<{ authorizeUrl: string; expiresAt: number }> {
+    const generation = ++this.githubGeneration
+    this.pending = null
     return this.serialize(async () => {
       await this.load()
+      if (generation !== this.githubGeneration) throw new Error('GitHub 授权已取消')
+      if (this.session && this.session.refreshExpiresAt <= Date.now()) await this.save(null)
       if (this.session && !link) throw new Error('请先退出当前账号')
       const verifier = randomBytes(32).toString('base64url')
       const challenge = createHash('sha256').update(verifier).digest('base64url')
       const result = await this.request('/v1/auth/github/start', { challenge, link }, link ? await this.access() : undefined)
+      if (generation !== this.githubGeneration) throw new Error('GitHub 授权已取消')
       const url = new URL(result.authorizeUrl)
       if (url.origin !== 'https://github.com' || url.pathname !== '/login/oauth/authorize' || url.username || url.password) throw new Error('GitHub 授权地址无效')
       if (!/^[A-Za-z0-9_-]{43}$/.test(result.ticket) || !Number.isFinite(result.expiresAt)) throw new Error('GitHub 登录信息无效')
@@ -223,9 +269,10 @@ export class DesktopAccountClient {
       return { authorizeUrl: url.href, expiresAt: result.expiresAt }
     })
   }
-  cancelGithub(): void { this.pending = null }
+  cancelGithub(): void { this.githubGeneration++; this.pending = null }
   pollGithub(): Promise<{ pending: boolean; snapshot?: AccountSnapshot }> {
     return this.serialize(async () => {
+      const generation = this.githubGeneration
       const pending = this.pending
       if (!pending || pending.expiresAt <= Date.now()) { this.pending = null; throw new Error('GitHub 授权已超时，请重试') }
       const result = await this.request('/v1/auth/github/poll', { ticket: pending.ticket, verifier: pending.verifier })
@@ -238,11 +285,12 @@ export class DesktopAccountClient {
       if (pending.link) {
         if (!this.session || result.user?.id !== this.session.user.id) throw new Error('账号已切换，请重新关联')
         this.session.user = accountPayload(result.user); await this.save(this.session)
+        if (generation !== this.githubGeneration) return { pending: true }
+        const snapshot = await this.snapshotInternal()
+        return generation === this.githubGeneration ? { pending: false, snapshot } : { pending: true }
       } else {
-        const session = sessionPayload(result)
-        try { await this.save(session) } catch (error) { await this.request('/v1/auth/logout', { refreshToken: session.refreshToken }).catch(() => undefined); throw error }
+        return this.completeLogin(sessionPayload(result), () => generation === this.githubGeneration)
       }
-      return { pending: false, snapshot: await this.snapshotInternal() }
     })
   }
 }

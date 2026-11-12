@@ -1370,14 +1370,39 @@ export class WorkbenchRuntime {
   async newConversation(): Promise<WorkbenchConversationResult> {
     this.assertAvailable()
     this.conversations.persist(true)
-    const runtime = this.createConversationRuntime(undefined, undefined, this.activeConversationRuntime.pendingMode ?? this.runtime.engine.getMode())
-    this.conversationRuntimes.set(runtime.id, runtime)
-    if (this.platformInitialized) await this.initializeConversationRuntime(runtime)
+    const runtime = await this.initializeNewConversationRuntime(this.activeConversationRuntime.pendingMode ?? this.runtime.engine.getMode())
+    this.assertAvailable()
     this.activeConversationId = runtime.id
     const id = runtime.id
     const snapshot = this.getSnapshot()
     this.emit({ type: 'snapshot', snapshot })
     return { id, snapshot }
+  }
+
+  private initializeNewConversationRuntime(mode?: AgentMode): Promise<WorkbenchConversationRuntime> {
+    const slot = this.createConversationRuntime(undefined, undefined, mode)
+    // Track initialization before it can yield: shutdown must join its cleanup,
+    // and other callers must not execute against a half-initialized conversation.
+    const load = Promise.resolve().then(async () => {
+      try {
+        this.assertAvailable()
+        if (this.platformInitialized) await this.initializeConversationRuntime(slot)
+        this.assertAvailable()
+        this.conversationRuntimes.set(slot.id, slot)
+        return slot
+      } catch (error) {
+        try {
+          await this.destroyConversationRuntime(slot)
+        } catch (cleanupError) {
+          throw new AggregateError([error, cleanupError], `Conversation ${slot.id} initialization and cleanup failed`, { cause: cleanupError })
+        }
+        throw error
+      }
+    })
+    this.conversationRuntimeLoads.set(slot.id, load)
+    return load.finally(() => {
+      if (this.conversationRuntimeLoads.get(slot.id) === load) this.conversationRuntimeLoads.delete(slot.id)
+    })
   }
 
   async switchConversation(id: string, options: { startQueuedPrompt?: boolean } = {}): Promise<WorkbenchConversationResult> {
@@ -1462,16 +1487,14 @@ export class WorkbenchRuntime {
           : 'Cannot delete a conversation while its agent is running')
       }
       if (target) {
-        this.conversationRuntimes.delete(id)
         if (this.activeConversationId === id) {
-          const next = [...this.conversationRuntimes.values()].sort((left, right) => right.updatedAt - left.updatedAt)[0]
-            || this.createConversationRuntime()
-          if (!this.conversationRuntimes.has(next.id)) {
-            this.conversationRuntimes.set(next.id, next)
-            if (this.platformInitialized) await this.initializeConversationRuntime(next)
-          }
+          const next = [...this.conversationRuntimes.values()].filter(slot => slot.id !== id)
+            .sort((left, right) => right.updatedAt - left.updatedAt)[0]
+            || await this.initializeNewConversationRuntime()
+          this.assertAvailable()
           this.activeConversationId = next.id
         }
+        this.conversationRuntimes.delete(id)
         await this.destroyConversationRuntime(target)
       }
       const stored = this.conversationRepositoryV2?.projection(id).conversation

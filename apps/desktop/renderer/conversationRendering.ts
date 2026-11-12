@@ -9,6 +9,8 @@ export interface ConversationFailurePresentation {
   title: string
   message: string
   detail?: string
+  /** Account-side refusal the user resolves in the account center. */
+  action?: 'subscription'
 }
 
 function renderFingerprint(value: unknown): string {
@@ -61,8 +63,16 @@ export function isInternalRequestErrorTurn(turn: AgentTurn): boolean {
   return turn.role === 'assistant' && turn.metadata?.internalKind === 'request_error'
 }
 
+// The managed-model loopback relays account-service refusals with their own message and a type.
+const MANAGED_REFUSAL = /"type"\s*:\s*"(fluxagent_billing|fluxagent_service)"/
+function managedRefusal(error: string): { message: string; billing: boolean } | undefined {
+  const kind = error.match(MANAGED_REFUSAL)?.[1]
+  const message = kind ? extractProviderErrorDetail(error) : undefined
+  return message ? { message, billing: kind === 'fluxagent_billing' } : undefined
+}
+
 export function presentFailureMessage(error: string): string {
-  return requestErrorSummary(error)
+  return managedRefusal(error)?.message ?? requestErrorSummary(error)
 }
 
 export function presentDesktopError(error: unknown): string {
@@ -88,6 +98,8 @@ export function latestConversationFailure(snapshot: WorkbenchSnapshot): Conversa
     && candidate.conversationId === snapshot.conversation.id
   ))
   if (!run?.error || run.status !== 'failed') return undefined
+  const refusal = managedRefusal(run.error)
+  if (refusal) return { runId, turnId: userTurn.id, prompt: userTurn.content, title: t('conversation.error.title'), message: refusal.message, ...(refusal.billing ? { action: 'subscription' as const } : {}) }
   return {
     runId,
     turnId: userTurn.id,

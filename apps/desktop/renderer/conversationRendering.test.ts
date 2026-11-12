@@ -225,6 +225,18 @@ describe('conversation presentation', () => {
     expect(presentFailureMessage('HTTP 402 {"error":"insufficient_credits"}')).toBe('你配置的模型 API 拒绝了请求，请检查该连接的服务状态。')
   })
 
+  it('shows FluxAgent account refusals in their own words, with a plan action for billing', () => {
+    const failed = (error: string) => ({
+      conversation: { id: 'c', turns: [{ id: 'u', role: 'user', content: '继续', metadata: { workRunId: 'r' } }] },
+      activity: { execution: { runs: [{ id: 'r', conversationId: 'c', status: 'failed', error }] } },
+    } as unknown as WorkbenchSnapshot)
+    const credits = 'All compatible model protocols failed:\n1. chat: HTTP 402: {"error":{"message":"积分不足，请前往账号中心查看余额","type":"fluxagent_billing"}}'
+    expect(presentFailureMessage(credits)).toBe('积分不足，请前往账号中心查看余额')
+    expect(latestConversationFailure(failed(credits))).toEqual({ runId: 'r', turnId: 'u', prompt: '继续', title: '请求未完成', message: '积分不足，请前往账号中心查看余额', action: 'subscription' })
+    const closed = 'HTTP 403: {"error":{"message":"该模型尚未开放计费，暂时无法使用","type":"fluxagent_service"}}'
+    expect(latestConversationFailure(failed(closed))).toEqual({ runId: 'r', turnId: 'u', prompt: '继续', title: '请求未完成', message: '该模型尚未开放计费，暂时无法使用' })
+  })
+
   it('hides the transient internal request-error turn', () => {
     expect(isInternalRequestErrorTurn({
       id: 'request-error-1', role: 'assistant', content: '**Request Error**', timestamp: 100,

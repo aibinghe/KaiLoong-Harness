@@ -11,7 +11,6 @@ const app = document.querySelector<HTMLElement>('#app')!
 app.innerHTML = workbenchShellMarkup([])
 app.querySelector('#main-scroll')!.classList.add('conversation-mode')
 ;(app.querySelector('#welcome-block') as HTMLElement).hidden = true
-;(app.querySelector('#home-task-starters') as HTMLElement).hidden = true
 app.querySelector('#breadcrumb-title')!.textContent = '检查思考区滚动渐隐'
 app.querySelector('#sidebar-profile-name')!.textContent = 'FluxAgent'
 app.querySelector('#sidebar-profile-state')!.textContent = '独立界面验收'

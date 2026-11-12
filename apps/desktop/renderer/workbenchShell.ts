@@ -1,5 +1,5 @@
 import { icon, approvalPolicyIcon } from './workbenchIcons'
-import { homeTaskStartersMarkup, fluxBotToggleMarkup } from './workbenchHome'
+import './workbenchHome.css'
 import { t } from '@fluxagent/i18n'
 
 export function workbenchShellMarkup(INSPECTOR_UTILITY_NAVIGATION: ReadonlyArray<{ tab: string; label: string; iconName: string }>): string {
@@ -63,7 +63,6 @@ export function workbenchShellMarkup(INSPECTOR_UTILITY_NAVIGATION: ReadonlyArray
               <div class="composer-bottom">
                 <div class="composer-tools">
                   <span class="composer-tooltip-anchor"><button class="composer-add-button" id="composer-add" aria-label="${t('desktop.addFileOrSkill')}" aria-describedby="composer-add-tooltip" aria-haspopup="menu" aria-expanded="false">${icon('plus')}</button><span class="composer-tooltip" id="composer-add-tooltip" role="tooltip">${t('desktop.addFileOrSkill')}</span></span>
-                  ${fluxBotToggleMarkup()}
                   <span class="composer-tooltip-anchor"><button class="approval-pill" id="approval-pill" aria-label="${t('desktop.changeApprovalMode')}" aria-describedby="approval-tooltip" aria-keyshortcuts="Shift+Tab" aria-haspopup="menu" aria-expanded="false"><span class="approval-policy-icon" id="approval-icon" aria-hidden="true">${approvalPolicyIcon('ask')}</span><span id="approval-name">${t('desktop.approvalPolicy')}</span>${icon('chevronDown')}</button><span class="composer-tooltip" id="approval-tooltip" role="tooltip"><span>${t('desktop.changeApprovalMode')}</span><kbd>⇧ Tab</kbd></span></span>
                 </div>
                 <div class="composer-submit"><button class="composer-context" id="composer-context" type="button" aria-label="${t('desktop.contextUsage')}"><span class="composer-context-ring" aria-hidden="true"></span></button><button class="composer-slant-tab reasoning-tab" id="reasoning-tab" title="${t('desktop.reasoningStrength')}" aria-haspopup="menu" aria-expanded="false"><span>${t('desktop.reasoning')}</span><strong id="reasoning-name">${t('common.loading')}</strong>${icon('chevronDown')}</button><button class="model-pill" id="model-pill" aria-haspopup="menu" aria-expanded="false"><span class="model-pill-icon" id="model-icon" aria-hidden="true"></span><span id="model-name">${t('desktop.loadingModel')}</span>${icon('chevronDown')}</button><button class="run-button" id="run-button" type="button" data-action="send" title="${t('desktop.sendTask')}" aria-label="${t('desktop.sendTask')}" disabled>${icon('sendUp')}</button></div>
@@ -73,7 +72,6 @@ export function workbenchShellMarkup(INSPECTOR_UTILITY_NAVIGATION: ReadonlyArray
                 <button class="composer-start-workspace" id="composer-start-workspace" title="${t('desktop.chooseWorkspace')}">${icon('folder')}<span id="composer-start-workspace-name">${t('desktop.chooseWorkspace')}</span><small id="composer-start-workspace-action">${t('desktop.choose')}</small>${icon('chevronDown')}</button>
               </div>
             </section>
-            ${homeTaskStartersMarkup()}
             <div class="composer-menu" id="composer-menu" aria-hidden="true"></div>
             <div class="capability-menu" id="capability-menu" aria-hidden="true"></div>
             <div class="approval-menu" id="approval-menu" aria-hidden="true"></div>

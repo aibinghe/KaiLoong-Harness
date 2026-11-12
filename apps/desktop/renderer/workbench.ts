@@ -4,7 +4,6 @@ import type { FileEditorPanel } from './fileEditor'
 import type { RetrievalFileTarget } from '@fluxagent/renderer/retrievalView'
 import { createChildAgentPanel } from './childAgentPanel'
 import { workbenchShellMarkup } from './workbenchShell'
-import { mountHomeTaskStarters } from './workbenchHome'
 import { RenderLifetime } from '@fluxagent/renderer'
 import { TranscriptIndex } from '@fluxos/presentation'
 import {
@@ -54,6 +53,8 @@ import { createProfileMenu } from './profileMenu'
 import { readUiPreferences } from './desktopUiPreferences'
 import type { AccountSnapshot } from '../accountTypes'
 import { profileAvatarMarkup, profileColor } from './profileIdentity'
+import { planCreditsLabel } from './accountCredits'
+
 import { reasoningBudgetLabel, reasoningEffortLabel, reasoningTone } from './reasoningPresentation'
 import { createCommandPalette } from './commandPalette'
 import { createComputerControls } from './computerControls'
@@ -125,6 +126,8 @@ import {
 } from './conversationNavigator'
 import { icon, approvalPolicyIcon } from './workbenchIcons'
 import { composerInputSize } from './composerInputSizing'
+// Run states during which managed calls may still be settling on the account service.
+const ACTIVE_RUN_STATUSES = new Set(['running', 'paused', 'awaiting-action'])
 
 type InspectorTab = 'activity' | 'outputs' | 'browser' | 'context' | 'git' | 'agents'
 type InspectorPanelTab = {
@@ -193,8 +196,6 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   const mainScroll = app.querySelector<HTMLDivElement>('#main-scroll')!
   const newTaskButton = app.querySelector<HTMLButtonElement>('#new-task')!
   const taskInput = app.querySelector<HTMLTextAreaElement>('#task-input')!
-  const homeTaskStarters = mountHomeTaskStarters(app.querySelector<HTMLElement>('#home-task-starters')!, taskInput, { bridge, toggle: app.querySelector<HTMLButtonElement>('#fluxbot-toggle')!, onError: message => showToast(message) })
-  lifetime.add(() => homeTaskStarters.dispose())
   const transcript = app.querySelector<HTMLElement>('#transcript')!
   const conversationNavigator = app.querySelector<HTMLElement>('#conversation-navigator')!
   const conversationNavigatorMarkers = app.querySelector<HTMLElement>('#conversation-navigator-markers')!
@@ -1202,6 +1203,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   }) : null
 
   let activeProfileIdentity: AccountSnapshot['user'] = null
+  let profileIdentityRevision = 0
   const userProfile = bridge ? createUserProfile(app, bridge, {
     showToast,
     onIdentityChanged: renderProfileIdentity,
@@ -1220,6 +1222,8 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   }) : null
 
   function renderProfileIdentity(snapshot: AccountSnapshot): void {
+    if (lifetime.disposed) return
+    profileIdentityRevision++
     profileMenu?.update(snapshot)
     if (!snapshot.user) settingsCenter?.close(true)
     const active = snapshot.user || { displayName: t('workbench.account.signIn'), avatarDataUrl: undefined }
@@ -1235,14 +1239,34 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       avatar.innerHTML = profileAvatarMarkup(active)
       avatar.style.setProperty('--profile-color', profileColor(active))
     }
-    if (state) state.textContent = snapshot.user ? snapshot.user.email : t('workbench.account.loginMethods')
+    if (state) state.textContent = snapshot.user ? (snapshot.credits ? planCreditsLabel(snapshot.credits, 'workbench.account.planCredits') : snapshot.user.email) : t('workbench.account.loginMethods')
+  }
+
+  // Managed calls settle on the server when a run ends; pull the new balance shortly after, at most every 15 seconds.
+  let accountRefreshedAt = 0
+  let accountRefreshTimer: number | null = null
+  function scheduleAccountRefresh(): void {
+    if (!bridge || lifetime.disposed || accountRefreshTimer !== null || !activeProfileIdentity) return
+    const revision = profileIdentityRevision
+    const accountId = activeProfileIdentity.id
+    accountRefreshTimer = lifetime.timeout(() => {
+      accountRefreshTimer = null
+      if (!bridge || revision !== profileIdentityRevision) return
+      accountRefreshedAt = Date.now()
+      void bridge.getAccount().then(snapshot => {
+        if (!lifetime.disposed && revision === profileIdentityRevision && snapshot.user?.id === accountId) renderProfileIdentity(snapshot)
+      }).catch(() => undefined)
+    }, Math.max(1_500, 15_000 - (Date.now() - accountRefreshedAt)))
   }
 
   async function refreshSidebarProfileIdentity(): Promise<void> {
     if (!bridge) return
+    const revision = profileIdentityRevision
     try {
-      renderProfileIdentity(await bridge.getLocalAccount())
+      const snapshot = await bridge.getLocalAccount()
+      if (!lifetime.disposed && revision === profileIdentityRevision) renderProfileIdentity(snapshot)
     } catch {
+      if (lifetime.disposed || revision !== profileIdentityRevision) return
       const state = app.querySelector<HTMLElement>('#sidebar-profile-state')
       if (state) state.textContent = t('workbench.account.unavailable')
     }
@@ -1602,7 +1626,6 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   }
 
   function resizeTaskInput() {
-    homeTaskStarters.refresh()
     const maximumHeight = 220
     taskInput.style.height = 'auto'
     const size = composerInputSize(
@@ -1614,6 +1637,9 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     taskInput.style.overflowY = size.overflowY
     syncComposerMenuPlacement()
     modelPicker?.repositionComposerPicker()
+    // height:auto 的临时测量会扩大消息视口并触发浏览器夹紧 scrollTop。
+    // 最终高度可能没变，ResizeObserver 不一定再回调，必须在同次调整中恢复位置。
+    transcriptViewport.commit()
   }
 
   function scheduleTaskInputResize() {
@@ -2498,6 +2524,13 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       dismissedConversationFailures.add(conversationFailureKey(snapshot))
       row.remove()
     })
+    if (failure.action === 'subscription') {
+      const manage = document.createElement('button')
+      manage.type = 'button'
+      manage.textContent = t('workbench.error.manageCredits')
+      manage.addEventListener('click', () => { void bridge?.openAccountPage('subscription').catch(error => showToast(presentDesktopError(error))) })
+      actions.append(manage)
+    }
     actions.append(retry, dismiss)
     row.append(copy, actions)
     return row
@@ -3682,6 +3715,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       reconcileOptimisticUserTurn(turn)
     }
     transcriptIndex.setWorkProjection(snapshot.work.projection)
+    if (currentSnapshot && ACTIVE_RUN_STATUSES.has(currentSnapshot.runtime.status) && !ACTIVE_RUN_STATUSES.has(nextView.status)) scheduleAccountRefresh()
     currentSnapshot = snapshot
     childPanel?.update(snapshot.conversation.id, snapshot.activity.childSessions || [])
     conversationView = nextView
@@ -3704,10 +3738,6 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   function paintSnapshot(snapshot: WorkbenchSnapshot, flags: { conversationChanged: boolean; firstSnapshot: boolean; renderConversation: boolean }) {
     const { conversationChanged, firstSnapshot, renderConversation } = flags
     const hasWorkspace = workspaceSpecified(snapshot)
-    homeTaskStarters.update({ workspacePath: snapshot.workspace.path, specified: hasWorkspace, model: snapshot.runtime.model,
-      revision: JSON.stringify(snapshot.conversations.filter(item => item.turnCount > 0).map(item => [item.id, item.updatedAt])),
-      visible: snapshot.conversation.turns.length === 0,
-    })
     app.querySelector('#composer-start-workspace-name')!.textContent = hasWorkspace ? snapshot.workspace.name : t('workbench.composer.chooseWorkspace')
     app.querySelector('#composer-start-workspace-action')!.textContent = hasWorkspace ? t('workbench.composer.change') : t('workbench.composer.choose')
     renderBreadcrumb()
@@ -4814,7 +4844,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   })
   lifetime.listen(window, 'resize', () => {
     if (shell.classList.contains('inspector-open')) applyInspectorWidthForCurrentTab()
-    scheduleTaskInputResize()
+    resizeTaskInput()
     syncComposerMenuPlacement()
     modelPicker?.repositionComposerPicker()
   })

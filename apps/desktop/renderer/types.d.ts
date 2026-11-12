@@ -1,5 +1,4 @@
 /// <reference types="vite/client" />
-import type { HomeTaskTemplates } from '../homeTaskTypes'
 import type { AccountSnapshot } from '../accountTypes'
 import type {
   WorkbenchCommandDefinition,
@@ -173,9 +172,6 @@ declare global {
   interface FluxAgentDesktopBridge {
     setInterfaceLocale(locale: 'zh-CN' | 'en'): Promise<'zh-CN' | 'en'>
     getSnapshot(): Promise<DesktopWorkbenchSnapshot>
-    getFluxBotPreference(): Promise<{ workspacePath: string; enabled: boolean }>
-    setFluxBotEnabled(workspacePath: string, enabled: boolean): Promise<{ workspacePath: string; enabled: boolean }>
-    getHomeTaskTemplates(workspacePath: string, force?: boolean): Promise<HomeTaskTemplates>
     readChildSession(conversationId: string, agentId: string, cursor?: number): Promise<import('@fluxos/contracts/childAgentTypes').ChildAgentDetail>
     controlChildSession(input: { conversationId: string; agentId: string; action: 'message' | 'followup' | 'interrupt' | 'close' | 'respond'; message?: string; requestId?: string }): Promise<import('@fluxos/contracts/childAgentTypes').ChildAgentSnapshot>
     listLocalProfiles(): Promise<DesktopLocalProfilesSnapshot>
@@ -185,8 +181,8 @@ declare global {
     pollBrowserLogin(): Promise<{ pending: boolean; snapshot?: AccountSnapshot }>
     cancelBrowserLogin(): Promise<void>
     openAccountResetPage(): Promise<void>
-    setAccountWindowMode(mode: 'welcome' | 'workbench', theme: 'light' | 'dark'): Promise<void>
-    closeAccountWelcome(): Promise<void>
+    openAccountPage(page: 'subscription' | 'credits' | 'usage' | 'rates'): Promise<void>
+    setWindowTheme(theme: 'light' | 'dark'): Promise<void>
     updateAccount(input: { displayName: string }): Promise<AccountSnapshot>
     chooseAccountAvatar(): Promise<AccountSnapshot | null>
     signOutAllAccounts(): Promise<AccountSnapshot>

@@ -1,13 +1,42 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AtomicJsonStore } from '@fluxos/platform/atomicJsonStore'
 import { ProjectService } from './projectService'
 
 const directories: string[] = []
-afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }) })
+afterEach(() => { vi.restoreAllMocks(); for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }) })
 
 describe('ProjectService', () => {
+  it('keeps the durable project state visible when adding, updating or removing cannot be saved', () => {
+    const root = mkdtempSync(join(tmpdir(), 'fluxagent-projects-'))
+    directories.push(root)
+    const first = join(root, 'first'), second = join(root, 'second')
+    mkdirSync(first); mkdirSync(second)
+    const store = join(root, 'projects.json')
+    const service = new ProjectService(store)
+    const original = service.add(first, { name: 'Original', tags: ['saved'], pinned: true }).projects[0]!
+    const savedContents = readFileSync(store, 'utf8')
+    vi.spyOn(AtomicJsonStore.prototype, 'save').mockImplementation(() => { throw new Error('Storage write failed') })
+
+    for (const mutate of [
+      () => service.add(second),
+      () => service.add(first, { name: 'Unsaved', tags: ['unsaved'], pinned: false }),
+      () => service.update(original.id, { name: 'Unsaved', tags: ['unsaved'], pinned: false }),
+      () => service.remove(original.id),
+    ]) {
+      expect(mutate).toThrow('Storage write failed')
+      expect(service.list().projects).toEqual([original])
+      expect(service.get(original.id)).toEqual(original)
+      expect(readFileSync(store, 'utf8')).toBe(savedContents)
+    }
+
+    vi.restoreAllMocks()
+    service.recordOpened(first)
+    expect(new ProjectService(store).get(original.id)).toMatchObject({ name: 'Original', pinned: true, tags: ['saved'] })
+  })
+
   it('deduplicates normalized paths and survives restart', () => {
     const root = mkdtempSync(join(tmpdir(), 'fluxagent-projects-'))
     directories.push(root)

@@ -34,6 +34,7 @@ export class TranscriptViewport {
   private focusIntentUntil = 0
   private pointerId: number | null = null
   private touchY: number | null = null
+  private followAfterCollapse: { element: HTMLElement } | null = null
 
   constructor(private readonly host: HTMLElement, private readonly onLayout: () => void) {
     this.reserve = document.createElement('div')
@@ -91,9 +92,11 @@ export class TranscriptViewport {
     host.addEventListener('scroll', () => this.handleScroll(), { passive: true, signal })
     host.addEventListener('scrollend', () => {
       if (this.pointerId !== null || this.touchY !== null) return
+      const userScroll = this.intent !== null && Date.now() < this.intentUntil
       this.intent = null
       this.intentUntil = 0
-      if (this.mode === 'reading') this.anchor = this.capture()
+      // 自己的滚动恢复同样会派发 scrollend，不能因此把导航锚点换成首个可见段落。
+      if (this.mode === 'reading' && userScroll) this.anchor = this.capture()
       this.commit()
     }, { passive: true, signal })
   }
@@ -110,6 +113,7 @@ export class TranscriptViewport {
     this.focusIntentUntil = 0
     this.pointerId = null
     this.touchY = null
+    this.followAfterCollapse = null
     this.setReserve(0)
   }
 
@@ -131,6 +135,7 @@ export class TranscriptViewport {
     if (!anchor) { this.followTail(); return }
     this.mode = 'hold-turn'
     this.anchor = null
+    this.followAfterCollapse = null
     this.clearUserIntent()
     this.turnHold = { turnId, element: this.findTurn(turnId), offset: anchor.offset, initialAfter: null }
     this.commit()
@@ -149,6 +154,7 @@ export class TranscriptViewport {
     this.mode = 'follow-tail'
     this.turnHold = null
     this.anchor = null
+    this.followAfterCollapse = null
     this.clearUserIntent()
     this.commit()
   }
@@ -157,21 +163,35 @@ export class TranscriptViewport {
     this.mode = 'reading'
     this.turnHold = null
     this.anchor = this.capture(element)
+    this.followAfterCollapse = null
   }
 
-  restore(anchor: TranscriptViewportAnchor | null): void {
+  restore(anchor: TranscriptViewportAnchor | null, followAfterCollapse: HTMLElement | null = null): void {
     this.mode = 'reading'
     this.turnHold = null
     this.anchor = anchor
+    this.followAfterCollapse = followAfterCollapse ? { element: followAfterCollapse } : null
     this.clearUserIntent()
     this.commit()
+    const collapse = this.followAfterCollapse
+    if (collapse) void Promise.allSettled(collapse.element.getAnimations().map(animation => animation.finished)).then(() => {
+      if (this.followAfterCollapse !== collapse || this.disposed) return
+      this.commit()
+      this.followAfterCollapse = null
+    })
   }
 
   preserveElement(element: HTMLElement, apply: () => void): void {
+    const naturalEnd = Math.max(0, this.host.scrollHeight - this.reserve.getBoundingClientRect().height - this.host.clientHeight)
+    const atTail = this.mode !== 'hold-turn' && naturalEnd - this.host.scrollTop <= TRANSCRIPT_BOTTOM_TOLERANCE
     const anchor = this.capture(element)
     this.hold(element)
     apply()
-    this.restore(anchor)
+    // 展开内容时保留触发器供用户阅读；在尾部收起内容则继续跟随，
+    // 不能把点击产生的 focusin 当作永久离开尾部的滚动意图。
+    const collapsed = element.getAttribute('aria-expanded') === 'false'
+    if (atTail && collapsed) this.followTail()
+    else this.restore(anchor, collapsed ? this.host.ownerDocument.getElementById(element.getAttribute('aria-controls') || '') : null)
   }
 
   navigate(element: HTMLElement, inset = 12): void {
@@ -232,6 +252,7 @@ export class TranscriptViewport {
       const contentBottom = this.reserve.getBoundingClientRect().top - viewport.top + this.host.scrollTop + paddingBottom
       let top = this.host.scrollTop
       let reserve = 0
+      let clampedReadingAnchor = false
       const pendingUserScroll = this.mode === 'reading' && this.intent !== null
         && (Date.now() < this.intentUntil || this.pointerId !== null || this.touchY !== null)
       if (this.mode === 'hold-turn' && this.turnHold) {
@@ -263,12 +284,25 @@ export class TranscriptViewport {
           top = element && this.anchor
             ? element.getBoundingClientRect().top - viewport.top + this.host.scrollTop - this.anchor.offset
             : Math.min(this.host.scrollTop, Math.max(0, contentBottom - this.host.clientHeight))
-          top = Math.max(0, top)
-          reserve = Math.max(0, top + this.host.clientHeight - contentBottom)
+          const naturalEnd = Math.max(0, contentBottom - this.host.clientHeight)
+          // 普通阅读只在真实内容范围内保持锚点；只有编辑重发可以补尾部空间。
+          // 收起过程后回到自然尾部才恢复跟随，导航或字体重排不会抢走阅读权。
+          if (this.followAfterCollapse && top >= naturalEnd - TRANSCRIPT_BOTTOM_TOLERANCE) {
+            this.mode = 'follow-tail'
+            this.anchor = null
+            this.followAfterCollapse = null
+            top = naturalEnd
+          }
+          const clamped = Math.max(0, Math.min(top, naturalEnd))
+          clampedReadingAnchor = Math.abs(top - clamped) > 0.5
+          top = clamped
+          // 授权仅属于这次收起；动画结束后不能影响后续字体或窗口重排。
+          if (this.followAfterCollapse && !this.followAfterCollapse.element.getAnimations().some(animation => animation.playState === 'running')) this.followAfterCollapse = null
         }
       }
       this.setReserve(reserve)
       if (!pendingUserScroll) this.writeScroll(top)
+      if (clampedReadingAnchor && this.mode === 'reading') this.anchor = this.capture(this.resolveAnchor() || undefined)
       this.host.dataset.viewportMode = this.mode
       this.onLayout()
     } finally { this.committing = false }
@@ -340,8 +374,9 @@ export class TranscriptViewport {
       } else this.hold()
       // 保留同一手势的方向；触摸惯性继续滚动时不能恢复到前一次段落锚点。
       this.intentUntil = Date.now() + 200
-      this.commit()
     }
+    // 浏览器也可能因聚焦控件或临时布局调整滚动；没有用户手势时恢复当前锚点。
+    this.commit()
     this.onLayout()
   }
 

@@ -6,7 +6,8 @@ import { currentThemePreference, setThemePreference, type ThemePreference } from
 import { escapeSettings as escape, settingsIcon as glyph } from './settingsUi'
 import type { SettingsSection } from './settingsCatalog'
 import { presentDesktopError } from './conversationRendering'
-import { formatNumber, getLocale, t } from '@fluxagent/i18n'
+import { t } from '@fluxagent/i18n'
+import { planCreditsLabel } from './accountCredits'
 
 interface ProfileMenuOptions {
   openSettings(section: SettingsSection): void
@@ -40,8 +41,7 @@ export function createProfileMenu(app: HTMLElement, bridge: FluxAgentDesktopBrid
     const user = account?.user
     const restoreTheme = menu.classList.contains('has-theme-menu')
     menu.classList.remove('has-theme-menu')
-    const balance = account?.credits?.enabled
-      ? t('profileMenu.credits', { amount: new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 2 }).format(account.credits.balanceMicros / account.credits.unitScale) }) : ''
+    const balance = user && account?.credits ? planCreditsLabel(account.credits, 'profileMenu.credits') : ''
     const fallbackUser = { displayName: t('profileMenu.you') }
     menu.innerHTML = `<div class="account-menu-identity"><button type="button" role="menuitem" data-menu-action="account" class="account-menu-profile"><span class="account-menu-avatar" style="--profile-color:${profileColor(user || fallbackUser)}">${profileAvatarMarkup(user || fallbackUser)}</span><span><strong>${escape(user?.displayName || t('profileMenu.signIn'))}</strong><small>${escape(balance || user?.email || t('profileMenu.openProfile'))}</small></span></button>${user ? `<button class="account-menu-copy" type="button" role="menuitem" data-menu-action="copy" aria-label="${t('profileMenu.copyEmail')}">${glyph('copy')}</button>` : ''}</div>
       <div class="account-menu-group">${row('general', t('profileMenu.settings'), 'settings', '<kbd>⌘ ,</kbd>')}${row('theme', t('profileMenu.appearance'), 'palette', `<small>${names[currentThemePreference()]}</small>${glyph('chevron')}`)}${row('personalization', t('profileMenu.personalization'), 'spark')}</div>

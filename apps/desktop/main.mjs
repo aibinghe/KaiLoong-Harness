@@ -947,18 +947,14 @@ function normalizeCapabilities(value) {
 }
 
 function createWindow() {
-  accountWindowMode = 'welcome'
   destroyAllConversationSystems()
   computerActivityOverlay?.destroy()
   mainWindow = new BrowserWindow({
     show: false,
-    width: 760,
-    height: 500,
-    minWidth: 760,
-    minHeight: 500,
-    resizable: false,
-    maximizable: false,
-    fullscreenable: false,
+    width: 1480,
+    height: 940,
+    minWidth: 1120,
+    minHeight: 720,
     title: 'FluxAgent',
     icon: productIconPath,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#181818' : '#f4f5f4',
@@ -976,7 +972,6 @@ function createWindow() {
       preload: join(desktopDirectory, 'preload.cjs'),
     },
   })
-  if (process.platform === 'darwin') mainWindow.setWindowButtonVisibility(false)
   mainWindow.once('ready-to-show', () => {
     if (!hiddenQaWindow && mainWindow && !mainWindow.isDestroyed()) mainWindow.show()
   })
@@ -1200,15 +1195,6 @@ ipcMain.handle('desktop:child-session-control', async (_event, input) => {
 })
 
 ipcMain.handle('desktop:get-snapshot', async () => (await getRuntimeHost()).getSnapshot())
-ipcMain.handle('desktop:fluxbot-preference', async () => (await getRuntimeHost()).getFluxBotPreference())
-ipcMain.handle('desktop:fluxbot-set-enabled', async (_event, path, enabled) => {
-  if (typeof path !== 'string' || typeof enabled !== 'boolean') throw new Error(mainT('desktop.main.error.fluxbotSettingsInvalid'))
-  return (await getRuntimeHost()).setFluxBotEnabled(path, enabled)
-})
-ipcMain.handle('desktop:home-task-templates', async (_event, path, force) => {
-  if (typeof path !== 'string') throw new Error(mainT('desktop.main.error.workspacePathInvalid'))
-  return (await getRuntimeHost()).getHomeTaskTemplates(path, force === true)
-})
 ipcMain.handle('desktop:profiles-list', async () => {
   requireProfileFeature('profileCenterV2')
   return {
@@ -1227,7 +1213,7 @@ ipcMain.handle('desktop:account-browser-start', async (_event, mode) => {
 })
 ipcMain.handle('desktop:account-browser-poll', async () => {
   const result = await getDesktopAccountClient().pollBrowser()
-  await desktopProductModelsPromise?.then(models => models.invalidate())
+  if (!result.pending && result.snapshot?.user) await desktopProductModelsPromise?.then(models => models.invalidate())
   return result
 })
 ipcMain.handle('desktop:account-browser-cancel', async () => getDesktopAccountClient().cancelBrowser())
@@ -1236,33 +1222,17 @@ ipcMain.handle('desktop:account-reset-page', async () => {
   if (!origin) throw new Error(mainT('desktop.main.error.accountServiceUnavailable'))
   await shell.openExternal(`${origin}/reset`)
 })
-let accountWindowMode = 'welcome'
-let accountWorkbenchBounds = null
-ipcMain.handle('desktop:account-window-mode', async (_event, mode, theme) => {
-  if (mainWindow && !mainWindow.isDestroyed() && ['light', 'dark'].includes(theme)) mainWindow.setBackgroundColor(theme === 'dark' ? '#181818' : '#fbfcfd')
-  if (!mainWindow || mainWindow.isDestroyed() || !['welcome', 'workbench'].includes(mode) || mode === accountWindowMode) return
-  if (mode === 'workbench' && !(await getDesktopAccountClient().localSnapshot()).user) throw new Error(mainT('desktop.main.error.loginRequired'))
-  if (mode === 'welcome') {
-    if (process.platform === 'darwin') mainWindow.setWindowButtonVisibility(false)
-    accountWorkbenchBounds = mainWindow.getNormalBounds()
-    if (mainWindow.isFullScreen()) await new Promise(resolve => { mainWindow.once('leave-full-screen', resolve); mainWindow.setFullScreen(false) })
-    if (mainWindow.isMaximized()) mainWindow.unmaximize()
-    mainWindow.setMinimumSize(760, 500)
-    mainWindow.setBounds({ width: 760, height: 500 }); mainWindow.center()
-    mainWindow.setResizable(false); mainWindow.setMaximizable(false); mainWindow.setFullScreenable(false)
-  } else {
-    if (process.platform === 'darwin') mainWindow.setWindowButtonVisibility(true)
-    mainWindow.setResizable(true); mainWindow.setMaximizable(true); mainWindow.setFullScreenable(true)
-    mainWindow.setMinimumSize(1120, 720)
-    mainWindow.setBounds(accountWorkbenchBounds || { width: 1480, height: 940 })
-    if (!accountWorkbenchBounds) mainWindow.center()
-  }
-  accountWindowMode = mode
+// Account-center pages the desktop links to; the page name is checked, never used as a path.
+const ACCOUNT_PAGES = { subscription: '/account/subscription', credits: '/account/credits', usage: '/account/usage', rates: '/account/rates' }
+ipcMain.handle('desktop:account-page', async (_event, page) => {
+  const origin = getDesktopAccountClient().origin
+  if (!origin) throw new Error(mainT('desktop.main.error.accountServiceUnavailable'))
+  if (!Object.hasOwn(ACCOUNT_PAGES, page)) throw new Error('账号中心页面无效')
+  await shell.openExternal(`${origin}${ACCOUNT_PAGES[page]}`)
 })
-ipcMain.handle('desktop:account-welcome-close', () => {
-  if (accountWindowMode !== 'welcome' || !mainWindow || mainWindow.isDestroyed()) return
-  getDesktopAccountClient().cancelBrowser()
-  mainWindow.close()
+// The welcome page and the workbench share one window size; only the native background follows the app theme.
+ipcMain.handle('desktop:window-theme', (_event, theme) => {
+  if (mainWindow && !mainWindow.isDestroyed() && ['light', 'dark'].includes(theme)) mainWindow.setBackgroundColor(theme === 'dark' ? '#181818' : '#f4f5f4')
 })
 ipcMain.handle('desktop:account-update', async (_event, patch) => getDesktopAccountClient().update({ displayName: patch?.displayName }))
 ipcMain.handle('desktop:account-signout-all', async () => {
