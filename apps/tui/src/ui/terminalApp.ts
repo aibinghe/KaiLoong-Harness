@@ -9,13 +9,14 @@ import { fittingHint, pairedLine, screenGeometry } from './chrome'
 import { editInput } from './editorInput'
 import { backspace, cursorPosition, emptyEditor, insert, layout, moveVertical, type EditorState } from './editorModel'
 import { insertMention, mentionAt, rankFiles } from './fileMentions'
-import { BashesForm, ModelForm, ResumeForm, SetupForm, type NativeForm } from './forms'
+import { BashesForm, ModelForm, ResumeForm, RewindForm, SetupForm, type NativeForm } from './forms'
 import { InputDecoder, type InputKey } from './input'
 import { theme } from './markdown'
 import { permissionBadge, reasoningLabel, startupHeader, workspaceLabel } from './startup'
 import { createTranscriptPresentation, type TranscriptRow } from './screenPresentation'
 import { appendBlock, blocksFromTurns, createTranscript, reduceAgentEvent, settleTranscript, shellBlock, type Block } from './transcript'
 import { proposedDiff, toolTitle } from './toolPresentation'
+import { initialVim, vimKey } from './vim'
 
 export type StartupAction = 'new' | 'continue' | 'resume'
 type Tone = Extract<Block, { kind: 'notice' }>['tone']
@@ -44,6 +45,8 @@ const POLICIES: Record<string, ApprovalPolicy> = { ask: 'ask', agent: 'agent', f
 const policyLabel = (policy: ApprovalPolicy) => t(policy === 'full' ? 'identity.approval.full' : policy === 'agent' ? 'identity.approval.agent' : 'identity.approval.ask')
 const FILE_REFRESH_MS = 10_000
 const ACTIVE_BACKGROUND = new Set(['starting', 'running', 'stopping'])
+const DOUBLE_ESCAPE_MS = 600
+const STATUS_REFRESH_MS = 10_000
 
 interface SubagentView {
   label: string
@@ -104,6 +107,12 @@ export class TerminalApp {
   private backgroundRunning = 0
   private readonly images = new Map<string, AgentAttachment>()
   private imageCount = 0
+  private vim = initialVim()
+  private lastEscapeAt = 0
+  private customStatus = ''
+  private statusRunning = false
+  private statusQueued = false
+  private statusTimer?: ReturnType<typeof setInterval>
   private files: string[] | null = null
   private filesAt = 0
   private filesLoading = false
@@ -132,6 +141,8 @@ export class TerminalApp {
 
   start(): void {
     this.unsubscribe = this.options.host.subscribe(event => this.onHostEvent(event))
+    this.refreshStatus()
+    this.statusTimer = setInterval(() => { if (!this.busy) this.refreshStatus() }, STATUS_REFRESH_MS)
     if (!isModelConfigured(this.options.host.config)) this.openForm('setup')
     else if (this.options.startup === 'resume') this.openForm('resume')
     else if (this.options.startup === 'continue') {
@@ -153,6 +164,7 @@ export class TerminalApp {
     clearTimeout(this.drawTimer)
     clearTimeout(this.exitTimer)
     clearInterval(this.animation)
+    clearInterval(this.statusTimer)
   }
 
   private invalidate(): void {
@@ -208,20 +220,42 @@ export class TerminalApp {
       case 'conversation':
         // A session switch replaces the view. It never appends another session's history.
         this.transcript = blocksFromTurns(event.turns)
-        this.title = event.title ?? ''
+        if (event.reason !== 'rewound') this.title = event.title ?? ''
         this.tasks = this.options.host.tasks()
         this.countBackground()
         this.request = null
         this.expanded.clear()
         this.selectedBlockId = undefined
         this.viewport.followTail()
-        this.notice('info', event.reason === 'new' ? t('conversation.new') : t('conversation.switched', { title: event.title || t('resume.untitled') }))
+        this.notice(event.reason === 'rewound' ? 'warning' : 'info', event.reason === 'new' ? t('conversation.new')
+          : event.reason === 'rewound' ? t('rewind.done') : t('conversation.switched', { title: event.title || t('resume.untitled') }))
         break
       case 'persistence': if (event.error) this.notice('error', t('error.persistence', { message: event.error })); break
       case 'config': break
       case 'compaction': this.onCompaction(event); break
     }
+    if (event.type !== 'agent' && event.type !== 'input' && event.type !== 'persistence') this.refreshStatus()
     this.invalidate()
+  }
+
+  /** One status-line command at a time; a request made meanwhile reruns it once afterwards. */
+  private refreshStatus(): void {
+    const host = this.options.host
+    if (!host.settings.statusLine?.command) { this.customStatus = ''; return }
+    if (this.statusRunning) { this.statusQueued = true; return }
+    this.statusRunning = true
+    const status = host.status()
+    const percent = status.contextWindow > 0 ? Math.min(100, Math.round(status.contextTokens / status.contextWindow * 100)) : null
+    host.statusLine({
+      model: status.model, provider: status.provider, mode: status.mode, approvalPolicy: status.approvalPolicy,
+      workspace: host.workspacePath, conversationId: host.conversationId, title: this.title, busy: this.busy,
+      context: { tokens: status.contextTokens, window: status.contextWindow, percent },
+      usage: host.usage(),
+      git: status.git.enabled && status.git.snapshot ? { branch: status.git.snapshot.branch, clean: status.git.snapshot.clean } : null,
+    }).then(text => { if (!this.destroyed) { this.customStatus = text; this.invalidate() } }).finally(() => {
+      this.statusRunning = false
+      if (this.statusQueued && !this.destroyed) { this.statusQueued = false; this.refreshStatus() }
+    })
   }
 
   private onSubagentProgress(id: string, event: Extract<Extract<HostEvent, { type: 'agent' }>['event'], { type: 'subagent:progress' }>['event']): void {
@@ -265,7 +299,7 @@ export class TerminalApp {
     else this.notice('error', t('compact.failed', { message: event.error ?? '' }))
   }
 
-  private openForm(kind: 'setup' | 'resume' | 'model' | 'bashes'): void {
+  private openForm(kind: 'setup' | 'resume' | 'model' | 'bashes' | 'rewind'): void {
     this.form?.dispose()
     const callbacks = {
       onChange: () => this.invalidate(),
@@ -273,10 +307,12 @@ export class TerminalApp {
       onNotice: (text: string) => this.notice('success', text),
       onSetup: () => this.openForm('setup'),
       onDetail: (title: string, text: string) => this.detail(title, text),
+      onRewind: (turnId: string) => this.rewind(turnId),
     }
     this.form = kind === 'setup' ? new SetupForm(this.options.host, callbacks)
       : kind === 'resume' ? new ResumeForm(this.options.host, callbacks)
-        : kind === 'model' ? new ModelForm(this.options.host, callbacks) : new BashesForm(this.options.host, callbacks)
+        : kind === 'model' ? new ModelForm(this.options.host, callbacks)
+          : kind === 'bashes' ? new BashesForm(this.options.host, callbacks) : new RewindForm(this.options.host, callbacks)
     this.invalidate()
   }
 
@@ -299,7 +335,16 @@ export class TerminalApp {
       if (this.history.at(-1) !== this.editor.value) this.history = [...this.history, this.editor.value].slice(-200)
       this.historyIndex = null
       this.editor = emptyEditor()
+      this.vim = initialVim()
     }
+  }
+
+  private rewind(turnId: string): void {
+    try {
+      this.editor = emptyEditor(this.options.host.rewindTo(turnId))
+      this.vim = initialVim()
+      this.images.clear()
+    } catch (error) { this.report(error) }
   }
 
   private send(prompt: string, options: SubmitOptions = {}): void {
@@ -398,6 +443,31 @@ export class TerminalApp {
         return true
       }
       case 'bashes': this.openForm('bashes'); return true
+      case 'rewind':
+        if (this.busy || this.shellCommand) { this.notice('warning', t('shell.busy')); return false }
+        this.openForm('rewind')
+        return true
+      case 'vim': {
+        const enabled = !this.options.host.settings.vim
+        this.options.host.updateSettings({ vim: enabled })
+        this.vim = initialVim()
+        this.notice('info', t(enabled ? 'vim.on' : 'vim.off'))
+        return true
+      }
+      case 'statusline': {
+        const host = this.options.host
+        if (!args) {
+          const current = host.settings.statusLine?.command
+          this.notice('info', current ? t('statusline.current', { command: clean(current) }) : t('statusline.none'))
+        } else if (args.toLowerCase() === 'off') {
+          host.updateSettings({ statusLine: null })
+          this.notice('success', t('statusline.off'))
+        } else {
+          host.updateSettings({ statusLine: { command: args } })
+          this.notice('success', t('statusline.saved'))
+        }
+        return true
+      }
       case 'memory': {
         if (args) { this.notice('success', t('memory.saved', { path: this.options.host.remember(args) })); return true }
         const files = this.options.host.memoryFiles()
@@ -521,6 +591,17 @@ export class TerminalApp {
       }
       if (key.name === 'escape') { this.commandMenuClosed = true; this.invalidate(); return }
     }
+    if (this.options.host.settings.vim && !this.request) {
+      const result = vimKey(this.editor, this.vim, key, this.inputWidth)
+      this.vim = result.vim
+      if (!result.passthrough) {
+        if (result.history) this.browseHistory(result.history)
+        else this.editor = result.editor
+        if (result.submit) this.submit()
+        this.invalidate()
+        return
+      }
+    }
     const files = commands.length ? [] : this.fileSuggestions()
     if (files.length && !key.ctrl && !key.alt && !key.shift && !key.paste) {
       const clicked = key.name === 'click' && key.row !== undefined ? this.commandMenuRows.get(key.row) : undefined
@@ -558,6 +639,11 @@ export class TerminalApp {
       if (!this.viewport.following) { this.viewport.followTail(); this.selectedBlockId = undefined }
       else if (this.busy) this.options.host.stop()
       else if (this.shellCommand) this.options.host.stopShell()
+      else if (!this.editor.value) {
+        const now = Date.now()
+        if (now - this.lastEscapeAt < DOUBLE_ESCAPE_MS) { this.lastEscapeAt = 0; this.openForm('rewind') }
+        else this.lastEscapeAt = now
+      }
     } else if (key.name === 'enter' && !key.alt && !key.shift) {
       if (this.editor.value.slice(0, this.editor.cursor).endsWith('\\')) this.editor = insert(backspace(this.editor), '\n')
       else this.submit()
@@ -724,6 +810,8 @@ export class TerminalApp {
 
   private statusLine(width: number, hint = ''): string {
     if (this.exitArmed) return theme.warning(t('input.exitAgain'))
+    if (this.options.host.settings.vim) hint = [t(this.vim.mode === 'normal' ? 'vim.normal' : 'vim.insert'), hint].filter(Boolean).join('  ')
+    if (this.customStatus) return pairedLine(truncateAnsi(this.customStatus, Math.max(1, width - displayWidth(hint) - 3), '…'), theme.muted(hint), width)
     const status = this.options.host.status()
     const percent = status.contextWindow > 0 && status.contextTokens > 0 ? Math.min(100, Math.round(status.contextTokens / status.contextWindow * 100)) : null
     const mode = t(status.mode === 'plan' ? 'status.mode.plan' : 'status.mode.vibe')

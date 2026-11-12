@@ -2,6 +2,7 @@ import type { ConversationMeta } from '@fluxos/conversations/conversations/types
 import type { RuntimeTask } from '@fluxos/contracts/runtimeTaskTypes'
 import type { FluxAgentProvider, ModelPreset } from '@fluxos/models/config'
 import type { ModelChoices, TerminalHost } from '../host/terminalHost'
+import { splitShellContext } from '../host/shellContext'
 import { getLocale, t } from '../i18n'
 import { truncateAnsi, wrapAnsi } from '../terminal/index'
 import { editInput } from './editorInput'
@@ -27,6 +28,7 @@ interface FormCallbacks {
   onNotice?: (text: string) => void
   onSetup?: () => void
   onDetail?: (title: string, text: string) => void
+  onRewind?: (turnId: string) => void
 }
 
 const PROVIDERS: ReadonlyArray<{ id: FluxAgentProvider; label: string; baseUrl: string }> = [
@@ -588,4 +590,51 @@ export class BashesForm implements NativeForm {
   dispose(): void { this.disposed = true }
 
   private changed(): void { if (!this.disposed) this.callbacks.onChange() }
+}
+
+
+/** User messages, newest first; choosing one rewinds the conversation to just before it. */
+export class RewindForm implements NativeForm {
+  editor: EditorState | null = null
+  readonly masked = false
+  readonly editorLabel = ''
+  private readonly messages: Array<{ id: string; text: string }>
+  private selected = 0
+  private disposed = false
+
+  constructor(host: TerminalHost, private readonly callbacks: FormCallbacks) {
+    this.messages = host.turns()
+      .filter(turn => turn.role === 'user' && !turn.metadata?.internal)
+      .map(turn => ({ id: turn.id, text: plain(splitShellContext(turn.content).text) }))
+      .reverse()
+  }
+
+  get footerHint(): string { return t('rewind.hint') }
+
+  rows(width: number, height: number): string[] {
+    const head = [theme.heading(t('rewind.title')), theme.warning(t('rewind.note')), '']
+    if (!this.messages.length) return clip([head[0]!, '', theme.muted(t('rewind.empty'))].slice(0, Math.max(0, height)), width)
+    const choices = this.messages.map((message, index) => {
+      const label = `${index === this.selected ? '\u276f' : ' '} ${truncateAnsi(message.text || '\u2026', Math.max(1, width - 14), '\u2026')}`
+      const meta = index === 0 ? t('rewind.latest') : t('rewind.ago', { count: index })
+      return pairedLine(index === this.selected ? theme.accent(label) : label, theme.muted(meta), width)
+    })
+    return clip(choiceRows(head, choices, this.selected, [], height), width)
+  }
+
+  handle(key: InputKey): void {
+    if (this.disposed || key.paste) return
+    if (key.name === 'escape') { this.callbacks.onClose(); return }
+    if (key.name === 'up' || key.name === 'wheelup') this.selected = Math.max(0, this.selected - 1)
+    else if (key.name === 'down' || key.name === 'wheeldown') this.selected = Math.min(Math.max(0, this.messages.length - 1), this.selected + 1)
+    else if (key.name === 'enter') {
+      const message = this.messages[this.selected]
+      this.callbacks.onClose()
+      if (message) this.callbacks.onRewind?.(message.id)
+      return
+    }
+    this.callbacks.onChange()
+  }
+
+  dispose(): void { this.disposed = true }
 }

@@ -37,6 +37,8 @@ Markdown 保留稳定块的排版缓存，只更新可变尾部；表格按可�
 | 引用文件 | 输入 `@` 和文件名片段，↑↓ 选择、Tab/Enter 插入；发送时工作区内的文件作为附件 |
 | 切换审批模式 | Shift+Tab：逐项确认 → 智能确认 → 规划；只对本次运行生效，不进入完全放行 |
 | 执行命令 | 以 `!` 开头：Enter 在工作区执行，输出显示在对话里并附在下一条消息；Esc 终止 |
+| 撤回对话 | 空闲且输入框为空时连按两次 Esc，或 `/rewind`：选一条用户消息，回到它之前，原文放回输入框。只撤回对话，不撤销文件改动 |
+| vim 模式 | `/vim` 开关；Esc 进入普通模式，支持 `h l 0 ^ $ w b e j k x X D C dd dw d$ cc cw c$ i a I A o O`，Enter 发送 |
 | 粘贴图片 | Ctrl+V 读取剪贴板图片，拖入图片文件同样可以；输入框里显示 `[Image #n]`，删掉即取消 |
 | 审批 / 查看完整审批详情 | ↑↓ 或数字选择，Enter 确认 / Ctrl+PageUp/PageDown |
 | 复制文本 | Shift+拖动，使用终端自身复制功能 |
@@ -45,7 +47,11 @@ Markdown 保留稳定块的排版缓存，只更新可变尾部；表格按可�
 
 粘贴是一笔草稿编辑；其中的换行不会自动发送，粘贴数字也不会批准工具。硬件光标始终跟随实际插入点，便于输入法候选窗定位。
 
-命令：`fluxagent` 新建，`fluxagent -c` 继续当前目录最近会话，`fluxagent -r` 浏览历史；会话内 `/new`、`/resume`、`/rename`、`/plan`、`/vibe`、`/model`、`/permissions`、`/compact`、`/todos`、`/bashes`、`/memory`、`/init`、`/mcp`、`/cost`、`/help`、`/exit`，以及每个技能的同名命令（`/技能名 参数` 发送参数并点名该技能）。`/model` 无参数时打开可筛选的模型与连接列表；`/permissions ask|agent|full` 切换并保存默认审批策略；`/compact` 压缩较早的对话，期间输入的内容在压缩结束后发送。任务运行中，内核任务列表停靠在输入区上方；`/todos` 随时查看完整列表；子代理的轮次和最近活动也停靠在那里。`/bashes` 列出智能体的后台命令，可查看输出或按 k 停止；`/memory` 列出内核实际加载的项目说明，`/memory 内容` 追加到 `FLUXAGENT.md`；`/cost` 只报 token 用量，不估算金额。历史列表支持搜索、重命名和删除确认。审批菜单替换停用输入区，命令只显示一次；回答后输入区返回原位置。
+命令：`fluxagent` 新建，`fluxagent -c` 继续当前目录最近会话，`fluxagent -r` 浏览历史；会话内 `/new`、`/resume`、`/rename`、`/plan`、`/vibe`、`/model`、`/permissions`、`/compact`、`/todos`、`/bashes`、`/memory`、`/init`、`/mcp`、`/cost`、`/rewind`、`/vim`、`/statusline`、`/help`、`/exit`，以及每个技能的同名命令（`/技能名 参数` 发送参数并点名该技能）。`/model` 无参数时打开可筛选的模型与连接列表；`/permissions ask|agent|full` 切换并保存默认审批策略；`/compact` 压缩较早的对话，期间输入的内容在压缩结束后发送。任务运行中，内核任务列表停靠在输入区上方；`/todos` 随时查看完整列表；子代理的轮次和最近活动也停靠在那里。`/bashes` 列出智能体的后台命令，可查看输出或按 k 停止；`/memory` 列出内核实际加载的项目说明，`/memory 内容` 追加到 `FLUXAGENT.md`；`/cost` 只报 token 用量，不估算金额。历史列表支持搜索、重命名和删除确认。审批菜单替换停用输入区，命令只显示一次；回答后输入区返回原位置。
+
+## 自定义状态行
+
+`/statusline <命令>` 设置，`/statusline off` 关闭。命令在工作区执行，stdin 收到一行 JSON（model、provider、mode、approvalPolicy、workspace、conversationId、title、busy、context、usage、git）；stdout 第一行替换默认状态行左侧，可带颜色。超时 2 秒或失败时用默认状态行。详见 [第三批规格](../../docs/features/tui-batch-3.md)。
 
 ## 无交互模式
 
@@ -61,7 +67,7 @@ fluxagent -p "..." --approval agent|full     # 本次运行的审批策略
 
 ## 数据
 
-数据目录默认是 `~/.fluxagent/terminal`，可用 `FLUXAGENT_TUI_DATA_DIR` 覆盖。它使用独立的 FluxOs 资料注册表，不与桌面版共用资料。多个终端可共用目录，但同一个会话同一时间只能被一个终端打开；没有其他终端运行时才执行中断恢复。
+数据目录默认是 `~/.fluxagent/terminal`，可用 `FLUXAGENT_TUI_DATA_DIR` 覆盖。终端偏好（vim、状态行命令）保存在该目录的 `terminal-settings.json`。它使用独立的 FluxOs 资料注册表，不与桌面版共用资料。多个终端可共用目录，但同一个会话同一时间只能被一个终端打开；没有其他终端运行时才执行中断恢复。
 
 首次配置模型设置 `approvalPolicy: ask` 与 `capabilityProfile: danger-full-access`，shell 和文件修改经审批执行。密钥只保存在本机，仅发送到配置的服务地址。
 

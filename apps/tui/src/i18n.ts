@@ -20,16 +20,17 @@ const zh = {
   'identity.effort.xhigh': '很高',
   'identity.effort.max': '最高',
   'app.help': `命令
-/new  /resume  /rename <标题>      会话
-/model [模型]  /plan  /vibe        模型与模式
-/permissions [ask|agent|full]      审批策略
-/compact  /todos  /bashes  /cost   上下文 / 任务 / 后台 / 用量
-/memory [内容]  /init  /mcp        项目说明 / MCP
-/help  /exit                       帮助 / 退出
+/new  /resume  /rename <标题>       会话
+/model [模型]  /plan  /vibe         模型与模式
+/permissions [ask|agent|full]       审批策略
+/compact  /todos  /bashes  /cost    上下文 / 任务 / 后台 / 用量
+/memory [内容]  /init  /mcp         项目说明 / MCP
+/rewind  /vim  /statusline [命令]   撤回 / vim / 状态行
+/help  /exit                        帮助 / 退出
 
 按键
 Enter 发送 · Ctrl+J 换行 · ↑↓ 历史 · @ 文件 · ! 命令 · Ctrl+V 粘贴图片
-Shift+Tab 切换审批模式 · Esc 停止 · Ctrl+C 停止 / 清空 / 连按两次退出
+Shift+Tab 审批模式 · Esc 停止 · Esc Esc 撤回 · Ctrl+C 清空 / 连按两次退出
 Ctrl+O 工具输出 · Ctrl+T 思考内容 · Alt+↑↓ 选择 · 点击标题展开 / 收起
 PageUp / PageDown 或滚轮浏览 · Ctrl+End 回到最新 · Ctrl+D 退出
 Ctrl+PageUp / PageDown 浏览审批详情 · Shift+拖动选择文本`,
@@ -107,6 +108,24 @@ Ctrl+PageUp / PageDown 浏览审批详情 · Shift+拖动选择文本`,
   'command.compact': '压缩较早的对话',
   'command.todos': '显示当前任务列表',
   'mode.changed': '已切换到{mode}模式',
+  'command.rewind': '撤回到之前的某条消息',
+  'command.vim': '切换 vim 编辑模式',
+  'command.statusline': '设置自定义状态行命令',
+  'rewind.title': '回到哪条消息之前？',
+  'rewind.note': '只撤回对话，文件改动不会撤销',
+  'rewind.empty': '还没有可以撤回的消息',
+  'rewind.hint': '↑↓ 选择 · Enter 撤回到这条消息之前 · Esc 关闭',
+  'rewind.latest': '最近',
+  'rewind.ago': '往前 {count} 条',
+  'rewind.done': '已撤回，原消息放回输入框（文件改动没有撤销）',
+  'vim.on': '已开启 vim 模式，Esc 进入普通模式',
+  'vim.off': '已关闭 vim 模式',
+  'vim.normal': '-- 普通 --',
+  'vim.insert': '-- 插入 --',
+  'statusline.current': '状态行命令：{command}',
+  'statusline.none': '没有设置状态行命令。用法：/statusline <命令>；命令从 stdin 读取 JSON，输出的第一行显示在状态行',
+  'statusline.saved': '已设置状态行命令',
+  'statusline.off': '已恢复默认状态行',
   'command.bashes': '查看或停止后台命令',
   'command.memory': '查看项目说明，或追加一条',
   'command.init': '分析项目并生成 FLUXAGENT.md',
@@ -221,16 +240,17 @@ const en: Record<MessageKey, string> = {
   'identity.effort.xhigh': 'xhigh',
   'identity.effort.max': 'max',
   'app.help': `Commands
-/new  /resume  /rename <title>     Conversations
-/model [model]  /plan  /vibe       Model and mode
-/permissions [ask|agent|full]      Approval policy
-/compact  /todos  /bashes  /cost   Context / tasks / background / usage
-/memory [note]  /init  /mcp        Project instructions / MCP
-/help  /exit                       Help / quit
+/new  /resume  /rename <title>         Conversations
+/model [model]  /plan  /vibe           Model and mode
+/permissions [ask|agent|full]          Approval policy
+/compact  /todos  /bashes  /cost       Context / tasks / background / usage
+/memory [note]  /init  /mcp            Project instructions / MCP
+/rewind  /vim  /statusline [command]   Rewind / vim / status line
+/help  /exit                           Help / quit
 
 Keys
 Enter send · Ctrl+J new line · ↑↓ history · @ file · ! shell · Ctrl+V image
-Shift+Tab approval mode · Esc stop · Ctrl+C stop / clear / twice to quit
+Shift+Tab approval · Esc stop · Esc Esc rewind · Ctrl+C clear / twice to quit
 Ctrl+O tool output · Ctrl+T thinking · Alt+↑↓ select · click a heading
 PageUp / PageDown or wheel to browse · Ctrl+End follow latest · Ctrl+D quit
 Ctrl+PageUp / PageDown approval details · Shift+drag select text`,
@@ -308,6 +328,24 @@ Ctrl+PageUp / PageDown approval details · Shift+drag select text`,
   'command.compact': 'Summarize older turns',
   'command.todos': 'Show the current task list',
   'mode.changed': 'Switched to {mode} mode',
+  'command.rewind': 'Go back to an earlier message',
+  'command.vim': 'Toggle vim editing',
+  'command.statusline': 'Set a custom status-line command',
+  'rewind.title': 'Go back to before which message?',
+  'rewind.note': 'Only the conversation is rewound; file changes stay',
+  'rewind.empty': 'No messages to rewind yet',
+  'rewind.hint': '↑↓ select · Enter rewind to before it · Esc close',
+  'rewind.latest': 'latest',
+  'rewind.ago': '{count} back',
+  'rewind.done': 'Rewound; the message is back in the input (file changes were not undone)',
+  'vim.on': 'Vim mode on; Esc enters normal mode',
+  'vim.off': 'Vim mode off',
+  'vim.normal': '-- NORMAL --',
+  'vim.insert': '-- INSERT --',
+  'statusline.current': 'Status-line command: {command}',
+  'statusline.none': 'No status-line command. Usage: /statusline <command>; it reads JSON on stdin and its first output line fills the status line',
+  'statusline.saved': 'Status-line command saved',
+  'statusline.off': 'Default status line restored',
   'command.bashes': 'View or stop background commands',
   'command.memory': 'Show project instructions or add one',
   'command.init': 'Analyze the project and write FLUXAGENT.md',

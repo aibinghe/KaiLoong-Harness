@@ -23,6 +23,7 @@ class LayoutHost {
   subscribe(listener: (event: HostEvent) => void) { this.listeners.add(listener); return () => this.listeners.delete(listener) }
   tasks(): TaskItem[] { return [] }
   listFiles(): Promise<string[]> { return Promise.resolve([]) }
+  readonly settings = {}
   skills(): [] { return [] }
   backgroundTasks(): [] { return [] }
   emit(event: HostEvent) {

@@ -23,6 +23,9 @@ const BUILTIN: ReadonlyArray<{ name: string; description: MessageKey }> = [
   { name: 'init', description: 'command.init' },
   { name: 'mcp', description: 'command.mcp' },
   { name: 'cost', description: 'command.cost' },
+  { name: 'rewind', description: 'command.rewind' },
+  { name: 'vim', description: 'command.vim' },
+  { name: 'statusline', description: 'command.statusline' },
   { name: 'help', description: 'command.help' },
   { name: 'exit', description: 'command.exit' },
 ]

@@ -149,6 +149,51 @@ export class ConversationSession {
     return running
   }
 
+  /** Drops the user turn `turnId` and everything after it. Files on disk are not touched. */
+  rewind(turnId: string): AgentTurn {
+    if (this.isBusy()) throw new Error('This conversation has a running task')
+    const turns = this.turns()
+    const index = turns.findIndex(turn => turn.id === turnId && turn.role === 'user')
+    if (index < 0) throw new Error('The message is no longer in this conversation')
+    const retained = turns.slice(0, index)
+    const engine = this.engine
+    const previous = {
+      events: [...this.log.getEvents()],
+      generation: this.generation,
+      segments: engine.getContextSegments(),
+      reservoir: engine.getContextReservoir(),
+      compaction: engine.getContextCompactionState(),
+    }
+    const apply = (history: AgentTurn[], events?: readonly AnyConversationEvent[]) => {
+      const id = this.id
+      this.normalizer.activate(id, id)
+      this.log.activate(id, id)
+      if (events) this.log.replay(events)
+      else {
+        this.generation += 1
+        this.log.replay([])
+        this.append(this.normalizer.restoreTurns(history))
+      }
+      this.conversations.replaceCanonicalEvents(this.log.getEvents())
+      engine.restoreFromTurns(history, { emitRunState: false, emitRuntimeEvents: false })
+    }
+    try {
+      apply(retained)
+      engine.setContextSegments([])
+      engine.setContextReservoir([])
+      engine.setContextCompactionState(null)
+      this.conversations.rewriteCurrentSnapshot()
+    } catch (error) {
+      this.generation = previous.generation
+      apply(turns, previous.events)
+      engine.setContextSegments(previous.segments)
+      engine.setContextReservoir(previous.reservoir)
+      engine.setContextCompactionState(previous.compaction)
+      throw error
+    }
+    return turns[index]!
+  }
+
   steer(text: string): boolean {
     return this.engine.submitSteeringMessage(text, inputId())
   }

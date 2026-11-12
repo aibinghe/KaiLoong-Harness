@@ -28,12 +28,13 @@ import {
   type WorkspaceBindingRecord,
 } from '@fluxos/profiles'
 import { ConversationSession, type RunSettlement } from './conversationSession'
-import { formatShellContext, type ShellResult } from './shellContext'
+import { formatShellContext, splitShellContext, type ShellResult } from './shellContext'
+import { loadTerminalSettings, runStatusLine, saveTerminalSettings, type TerminalSettings } from './terminalSettings'
 import { InstanceLeases } from './instanceLease'
 
 export type HostEvent =
   | { type: 'agent'; event: AgentEventType }
-  | { type: 'conversation'; reason: 'new' | 'switched'; conversationId: string; title?: string; turns: AgentTurn[] }
+  | { type: 'conversation'; reason: 'new' | 'switched' | 'rewound'; conversationId: string; title?: string; turns: AgentTurn[] }
   | { type: 'run'; status: 'started' | 'settled'; settlement?: RunSettlement }
   | { type: 'input'; status: 'queued' | 'steering'; text: string }
   | { type: 'persistence'; error: string | null }
@@ -67,6 +68,14 @@ const FILE_INDEX_LIMIT = 10_000
 const SHELL_OUTPUT_LIMIT = 64 * 1024
 const SHELL_TIMEOUT_MS = 10 * 60_000
 const TASK_OUTPUT_TAIL = 4_000
+
+function loadSettings(path: string): TerminalSettings {
+  try {
+    return loadTerminalSettings(path)
+  } catch (error) {
+    throw new Error(`Cannot read terminal settings ${path}: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+  }
+}
 
 /** macOS osascript, then Wayland and X11 clipboard tools. */
 function readSystemClipboardImage(target: string): Promise<boolean> {
@@ -184,6 +193,8 @@ export class TerminalHost {
     private configuration: FluxAgentConfig,
     private readonly connectMcp: boolean,
     private readonly readClipboardImage: (target: string) => Promise<boolean>,
+    private readonly settingsPath: string,
+    private preferences: TerminalSettings,
   ) {}
 
   static async open(options: TerminalHostOptions): Promise<TerminalHost> {
@@ -213,6 +224,7 @@ export class TerminalHost {
       const host = new TerminalHost(
         workspacePath, profile, binding, bindings.overlayRoot(binding.id), leases,
         await loadConfig(), options.connectMcp ?? true, options.readClipboardImage ?? readSystemClipboardImage,
+        join(dataRoot, 'terminal-settings.json'), loadSettings(join(dataRoot, 'terminal-settings.json')),
       )
       host.session = await host.openSession()
       return host
@@ -467,6 +479,38 @@ export class TerminalHost {
       cursor = page.data.nextCursor
     } while (cursor && files.length < FILE_INDEX_LIMIT)
     return files
+  }
+
+  get settings(): Readonly<TerminalSettings> {
+    return this.preferences
+  }
+
+  /** `statusLine: null` removes the command. */
+  updateSettings(patch: { vim?: boolean; statusLine?: TerminalSettings['statusLine'] | null }): void {
+    const next: TerminalSettings = { ...this.preferences }
+    if (patch.vim !== undefined) next.vim = patch.vim
+    if (patch.statusLine === null) delete next.statusLine
+    else if (patch.statusLine) next.statusLine = patch.statusLine
+    saveTerminalSettings(this.settingsPath, next)
+    this.preferences = next
+    this.emit({ type: 'config' })
+  }
+
+  /** The configured status-line command's first output line, or '' when none is set or it fails. */
+  statusLine(input: unknown): Promise<string> {
+    const command = this.preferences.statusLine?.command
+    return command ? runStatusLine(command, this.workspacePath, input) : Promise.resolve('')
+  }
+
+  /** Returns to just before a user message; returns the text the user typed in it. */
+  rewindTo(turnId: string): string {
+    this.assertIdle()
+    if (this.shell) throw new Error('A shell command is still running')
+    const removed = this.session.rewind(turnId)
+    this.queue.length = 0
+    this.shellResults = []
+    this.emit({ type: 'conversation', reason: 'rewound', conversationId: this.session.id, turns: this.session.turns() })
+    return splitShellContext(removed.content).text
   }
 
   /** Skills that declare a slash command, in load order. */
