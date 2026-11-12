@@ -13,6 +13,7 @@ import {
   type FluxAgentConfig, type FluxAgentProvider,
 } from '@fluxos/models/config'
 import { discoverModelPresets, type ModelDiscoveryResult } from '@fluxos/models/modelDiscovery'
+import { loadMcpSettings, type UntrustedMcpServer } from '@fluxos/extensions/mcp/settings'
 import { FLUXAGENT_RULE_FILES, loadAllMemoryGroups } from '@fluxos/tools/memory/loaders'
 import { WorkspaceSearch } from '@fluxos/tools/workspaceSearch'
 import { normalizeNativeReasoningConfig } from '@fluxos/models/modelRegistry'
@@ -134,6 +135,12 @@ export interface MemoryFile {
   items: number
 }
 
+export interface ProjectMcpTrust {
+  untrusted: UntrustedMcpServer[]
+  digest: string | null
+  errors: string[]
+}
+
 export interface McpServerStatus {
   name: string
   status: 'connecting' | 'connected' | 'error' | 'closed'
@@ -188,6 +195,7 @@ export class TerminalHost {
     readonly workspacePath: string,
     private readonly profile: ProfileContext,
     private readonly binding: WorkspaceBindingRecord,
+    private readonly bindings: WorkspaceBindingService,
     private readonly overlayRoot: string,
     private readonly leases: InstanceLeases,
     private configuration: FluxAgentConfig,
@@ -222,7 +230,7 @@ export class TerminalHost {
       const bindings = new WorkspaceBindingService(profile.storage)
       const binding = bindings.ensureBound(workspacePath)
       const host = new TerminalHost(
-        workspacePath, profile, binding, bindings.overlayRoot(binding.id), leases,
+        workspacePath, profile, binding, bindings, bindings.overlayRoot(binding.id), leases,
         await loadConfig(), options.connectMcp ?? true, options.readClipboardImage ?? readSystemClipboardImage,
         join(dataRoot, 'terminal-settings.json'), loadSettings(join(dataRoot, 'terminal-settings.json')),
       )
@@ -599,6 +607,34 @@ export class TerminalHost {
       .map(connection => ({ name: connection.name, status: connection.status, tools: connection.tools.length, ...(connection.error ? { error: connection.error } : {}) }))
   }
 
+  /** Repository-defined MCP servers that are not running because their content is not trusted. */
+  projectMcp(): ProjectMcpTrust {
+    const loaded = loadMcpSettings(this.workspacePath, this.trustedProjectMcpDigest())
+    return { untrusted: loaded.untrustedProjectServers, digest: loaded.untrustedProjectServers.length ? loaded.projectDigest : null, errors: loaded.errors }
+  }
+
+  /** Trusts the reviewed content (identified by digest or its prefix) and connects the servers. */
+  trustProjectMcp(digest: string): string[] {
+    this.assertOpen()
+    const current = this.projectMcp()
+    if (!current.digest) throw new Error('This project has no untrusted MCP servers')
+    if (digest.length < 8 || !current.digest.startsWith(digest.toLowerCase())) throw new Error('The project MCP settings changed after you reviewed them; run /mcp again')
+    this.bindings.trustProjectSettings(this.binding.id, current.digest)
+    const loaded = loadMcpSettings(this.workspacePath, current.digest)
+    if (this.connectMcp) {
+      const client = this.session.runtime.mcpClient
+      for (const server of current.untrusted) {
+        const config = loaded.mcpServers[server.name]
+        if (config?.enabled && !client.getConnection(server.name)) void client.connect(server.name, config).catch(() => {})
+      }
+    }
+    return current.untrusted.map(server => server.name)
+  }
+
+  private trustedProjectMcpDigest(): string | null {
+    return this.bindings.get(this.binding.id)?.projectSettingsTrust?.digest ?? null
+  }
+
   get mcpSettingsPath(): string {
     return this.profile.storage.settingsPath
   }
@@ -787,6 +823,7 @@ export class TerminalHost {
         conversationId,
         mode,
         connectMcp: this.connectMcp,
+        trustedProjectMcpDigest: this.trustedProjectMcpDigest(),
         onAgentEvent: event => { if (opened && this.session === opened && !this.disposed) this.emit({ type: 'agent', event }) },
         onPersistenceError: error => { if (opened && this.session === opened && !this.disposed) this.emit({ type: 'persistence', error: error?.message ?? null }) },
       })

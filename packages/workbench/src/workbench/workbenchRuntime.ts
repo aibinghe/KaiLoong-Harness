@@ -94,6 +94,7 @@ import type {
   WorkbenchMemoryUpdateInput,
   WorkbenchMcpServerSummary,
   WorkbenchSettingsSaveResult,
+  WorkbenchProjectMcpTrust,
   WorkbenchSettingsSnapshot,
   WorkbenchSettingsUpdate,
   WorkbenchSnapshot,
@@ -1194,6 +1195,7 @@ export class WorkbenchRuntime {
       profile: productPersonalization(loadProfile()),
       skills: this.getSnapshot().skills,
       mcpServers: this.getMcpServerSummaries(),
+      projectMcp: this.projectMcpTrust(),
       plugins: this.plugins.list(),
     }
   }
@@ -1315,9 +1317,13 @@ export class WorkbenchRuntime {
     const nextMcpSettings = update.mcpServers ? this.validateMcpSettings(update.mcpServers) : undefined
     const mcpChanged = nextMcpSettings && !isDeepStrictEqual(
       nextMcpSettings,
-      this.validateMcpSettings(Object.entries(loadMcpSettings(this.options.workspacePath).mcpServers)
+      this.validateMcpSettings(Object.entries(this.loadMcp().mcpServers)
         .map(([name, config]) => ({ ...config, name }))),
     )
+    if (mcpChanged && this.loadMcp().untrustedProjectServers.length) {
+      // Saving writes the project file from the visible list and would drop the repository's entries.
+      throw new Error('这个项目自带尚未信任的 MCP 服务，请先在设置里决定是否信任，再修改 MCP 连接')
+    }
     if (mcpChanged && [...this.conversationRuntimes.values()].some(slot => this.conversationConfigurationBusy(slot))) {
       throw new Error('MCP 连接仍被任务使用，请在任务结束后更新连接设置')
     }
@@ -1342,7 +1348,8 @@ export class WorkbenchRuntime {
     })
     const savedProfile = saveProfile(productPersonalization({ ...loadProfile(), ...update.profile }))
     if (mcpChanged && nextMcpSettings) {
-      saveProjectMcpSettings(this.options.workspacePath, nextMcpSettings)
+      const digest = saveProjectMcpSettings(this.options.workspacePath, nextMcpSettings)
+      if (digest) this.recordProjectMcpTrust(digest)
       await this.applyMcpSettings(nextMcpSettings)
     }
     this.options.config = savedConfig
@@ -1857,9 +1864,44 @@ export class WorkbenchRuntime {
     return snapshot
   }
 
+  /** Trusts the repository's MCP servers the user reviewed (by digest) and connects them. */
+  async trustProjectMcp(digest: string): Promise<WorkbenchSettingsSnapshot> {
+    this.assertAvailable()
+    const current = this.loadMcp()
+    if (!current.untrustedProjectServers.length) return this.getSettings(false)
+    if (current.projectDigest !== digest) throw new Error('项目的 MCP 设置在你查看后又变了，请重新查看再决定是否信任')
+    if ([...this.conversationRuntimes.values()].some(slot => this.conversationConfigurationBusy(slot))) {
+      throw new Error('MCP 连接仍被任务使用，请在任务结束后再信任项目 MCP 服务')
+    }
+    this.recordProjectMcpTrust(digest)
+    await this.applyMcpSettings(this.loadMcp())
+    this.emitSnapshot()
+    return this.getSettings(false)
+  }
+
+  private trustedProjectMcpDigest(): string | null {
+    const binding = this.workspaceBinding && this.workspaceBindingService?.get(this.workspaceBinding.id)
+    return binding?.projectSettingsTrust?.digest ?? null
+  }
+
+  private recordProjectMcpTrust(digest: string): void {
+    if (!this.workspaceBinding || !this.workspaceBindingService) throw new Error('This workspace has no binding to record trust in')
+    this.workspaceBindingService.trustProjectSettings(this.workspaceBinding.id, digest)
+  }
+
+  /** Project MCP servers load only when they match the digest trusted for this workspace. */
+  private loadMcp() {
+    return loadMcpSettings(this.options.workspacePath, this.trustedProjectMcpDigest())
+  }
+
+  private projectMcpTrust(): WorkbenchProjectMcpTrust {
+    const loaded = this.loadMcp()
+    return { untrusted: loaded.untrustedProjectServers, digest: loaded.untrustedProjectServers.length ? loaded.projectDigest : null, errors: loaded.errors }
+  }
+
   async reconnectMcp(name: string): Promise<WorkbenchSettingsSnapshot> {
     this.assertAvailable()
-    const settings = loadMcpSettings(this.options.workspacePath)
+    const settings = this.loadMcp()
     const config = settings.mcpServers[name]
     if (!config) throw new Error(`MCP server not found: ${name}`)
     if (!config.enabled) throw new Error(`MCP server is disabled: ${name}`)
@@ -2393,7 +2435,7 @@ export class WorkbenchRuntime {
   }
 
   private getMcpServerSummaries(slot = this.activeConversationRuntime): WorkbenchMcpServerSummary[] {
-    const settings = loadMcpSettings(this.options.workspacePath)
+    const settings = this.loadMcp()
     const connections = new Map(slot.runtime.mcpClient.getAllConnections().map(connection => [connection.name, connection]))
     const systemNames = new Set([...connections.values()].filter(connection => connection.system).map(connection => connection.name))
     const summaries: WorkbenchMcpServerSummary[] = Object.entries(settings.mcpServers)
@@ -2454,7 +2496,7 @@ export class WorkbenchRuntime {
 
   private validateMcpSettings(inputs: NonNullable<WorkbenchSettingsUpdate['mcpServers']>): McpSettings {
     if (inputs.length > 32) throw new Error('Too many MCP servers')
-    const existing = loadMcpSettings(this.options.workspacePath).mcpServers
+    const existing = this.loadMcp().mcpServers
     const names = new Set<string>()
     const mcpServers: Record<string, McpServerConfig> = {}
     for (const input of inputs) {
@@ -2519,6 +2561,7 @@ export class WorkbenchRuntime {
       capabilityProfile: this.options.config.capabilityProfile,
       connectMcp: this.options.connectMcp === true,
       mcpServers: this.options.connectMcp === true ? ['all'] : undefined,
+      trustedProjectMcpDigest: this.trustedProjectMcpDigest(),
       profile: productPersonalization(loadProfile()),
       surfaceSystemPrompt: this.options.surfaceSystemPrompt,
       registerChildSystemPlugins: this.options.registerSystemPlugins ? (client, context) => this.options.registerSystemPlugins?.(client, { ...context, workspaceOverlayRoot: this.workspaceOverlayRoot }) : undefined,

@@ -10,6 +10,7 @@ import type { ModelReasoningCapabilities } from '@fluxos/models/modelRegistry'
 import type { FluxAgentProfile } from '@fluxos/models/profile'
 import type { GitDiffScope, GitIntegrationState, GitOperationResult } from '@fluxos/tools/gitService'
 import type { ActiveTaskContext, TaskTreeNode } from '@fluxos/agent-runtime/taskManager'
+import type { UntrustedMcpServer } from '@fluxos/extensions/mcp/settings'
 import type { McpServerConfig, McpToolInfo } from '@fluxos/extensions/mcp/types'
 import type { ContextCompactionState, ContextSegment } from '@fluxos/contracts/stateTypes'
 import type { RuntimeTask } from '@fluxos/contracts/runtimeTaskTypes'
@@ -390,7 +391,16 @@ export interface WorkbenchSettingsSnapshot {
   profile: FluxAgentProfile
   skills: WorkbenchSkillSummary[]
   mcpServers: WorkbenchMcpServerSummary[]
+  projectMcp: WorkbenchProjectMcpTrust
   plugins: PluginSnapshot
+}
+
+/** MCP servers defined by the repository start only after the user trusts this exact content. */
+export interface WorkbenchProjectMcpTrust {
+  untrusted: UntrustedMcpServer[]
+  /** Digest of the reviewed content; trusting requires the same digest. */
+  digest: string | null
+  errors: string[]
 }
 
 export interface WorkbenchApiConfigInput {

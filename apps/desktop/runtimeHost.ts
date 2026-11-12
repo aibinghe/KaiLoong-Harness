@@ -696,6 +696,10 @@ export class DesktopRuntimeHost {
     return this.requireRuntime().reconnectMcp(name)
   }
 
+  trustProjectMcp(digest: string) {
+    return this.requireRuntime().trustProjectMcp(digest)
+  }
+
   acknowledgeNotification(notificationId: string) {
     return this.requireRuntime().acknowledgeNotification(notificationId)
   }

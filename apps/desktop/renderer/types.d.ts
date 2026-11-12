@@ -315,6 +315,7 @@ declare global {
     setWorkPackEnabled(workPackId: string, enabled: boolean): Promise<WorkbenchWorkPackSnapshot>
     uninstallWorkPack(workPackId: string): Promise<WorkbenchWorkPackSnapshot>
     reconnectMcp(name: string): Promise<WorkbenchSettingsSnapshot>
+    trustProjectMcp(digest: string): Promise<WorkbenchSettingsSnapshot>
     acknowledgeNotification(id: string): Promise<boolean>
     listMemories(filters?: WorkbenchMemoryFilters, forceReload?: boolean): Promise<WorkbenchMemorySnapshot>
     rememberMemory(input: WorkbenchMemoryCreateInput): Promise<WorkbenchMemorySnapshot>

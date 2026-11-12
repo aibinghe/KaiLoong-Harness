@@ -28,6 +28,7 @@
     "@fluxos/agent-runtime": "*",
     "@fluxos/contracts": "*",
     "@fluxos/conversations": "*",
+    "@fluxos/extensions": "*",
     "@fluxos/models": "*",
     "@fluxos/platform": "*",
     "@fluxos/presentation": "*",

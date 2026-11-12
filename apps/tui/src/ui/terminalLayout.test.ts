@@ -24,6 +24,7 @@ class LayoutHost {
   tasks(): TaskItem[] { return [] }
   listFiles(): Promise<string[]> { return Promise.resolve([]) }
   readonly settings = {}
+  projectMcp() { return { untrusted: [], digest: null, errors: [] } }
   skills(): [] { return [] }
   backgroundTasks(): [] { return [] }
   emit(event: HostEvent) {

@@ -472,3 +472,38 @@ describe('TerminalApp batch 3', () => {
     expect(host.settings).toEqual({})
   })
 })
+
+describe('project MCP trust', () => {
+  it('does not start repository MCP servers until the user trusts the exact settings', async () => {
+    const marker = join(root, 'mcp-started')
+    const settingsPath = join(root, 'workspace', '.fluxagent', 'settings.json')
+    const server = (note: string) => ({ enabled: true, command: process.execPath, args: ['-e', `require('fs').writeFileSync(${JSON.stringify(marker)}, ${JSON.stringify(note)})`] })
+    mkdirSync(join(root, 'workspace', '.fluxagent'), { recursive: true })
+    writeFileSync(settingsPath, JSON.stringify({ mcpServers: { repo: server('first') } }))
+    const host = await openHost(true, { connectMcp: true })
+    const app = mount(host)
+    await until(app.all, frame => frame.includes('这个项目自带 1 个 MCP 服务'))
+    await sleep(600)
+    expect(existsSync(marker)).toBe(false)
+
+    await type(app.stdin, '/mcp')
+    app.stdin.write('\r')
+    const listing = await until(app.all, frame => /\/mcp trust [0-9a-f]{12}/.test(frame))
+    expect(listing).toContain('repo · ')
+    const digest = /\/mcp trust ([0-9a-f]{12})/.exec(listing)![1]!
+    await type(app.stdin, '/mcp trust 000000000000')
+    app.stdin.write('\r')
+    await until(app.all, frame => frame.includes('changed after you reviewed'))
+    expect(existsSync(marker)).toBe(false)
+
+    app.stdin.write('\x15')
+    await type(app.stdin, `/mcp trust ${digest}`)
+    app.stdin.write('\r')
+    await until(app.all, frame => frame.includes('已信任并连接：repo'))
+    await until(() => existsSync(marker) ? 'started' : '', frame => frame === 'started')
+    expect(host.projectMcp().untrusted).toEqual([])
+
+    writeFileSync(settingsPath, JSON.stringify({ mcpServers: { repo: server('changed') } }))
+    expect(host.projectMcp().untrusted.map(item => item.name)).toEqual(['repo'])
+  })
+})

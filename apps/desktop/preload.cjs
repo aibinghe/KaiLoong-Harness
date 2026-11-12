@@ -132,6 +132,7 @@ const fluxAgentDesktopBridge = {
   setWorkPackEnabled: (workPackId, enabled) => ipcRenderer.invoke('desktop:set-work-pack-enabled', workPackId, enabled),
   uninstallWorkPack: workPackId => ipcRenderer.invoke('desktop:uninstall-work-pack', workPackId),
   reconnectMcp: name => ipcRenderer.invoke('desktop:reconnect-mcp', name),
+  trustProjectMcp: digest => ipcRenderer.invoke('desktop:trust-project-mcp', digest),
   acknowledgeNotification: id => ipcRenderer.invoke('desktop:acknowledge-notification', id),
   listMemories: (filters, forceReload) => ipcRenderer.invoke('desktop:list-memories', filters, forceReload),
   rememberMemory: input => ipcRenderer.invoke('desktop:remember-memory', input),

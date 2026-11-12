@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FluxAgentConfig } from '@fluxos/models/config'
+import { createProfileStorageLayout, ensureProfileStorageLayout, WorkspaceBindingService } from '@fluxos/profiles'
 import type { WorkbenchSettingsUpdate } from './types'
 
 const directories: string[] = []
@@ -31,7 +32,9 @@ describe('Workbench settings', () => {
       approvalPolicy: 'ask', capabilityProfile: 'workspace-write', gitEnabled: false,
       apiConfigs: [], activeApiConfigId: 'main',
     }
-    const runtime = new WorkbenchRuntime({ workspacePath, config })
+    const layout = createProfileStorageLayout(join(configDirectory, 'data'), join(configDirectory, 'device'), 'profile-1')
+    ensureProfileStorageLayout(layout)
+    const runtime = new WorkbenchRuntime({ workspacePath, config, workspaceBindingService: new WorkspaceBindingService(layout) })
     const requests: Array<{ model: string; finish: (withTool?: boolean) => void; signal?: AbortSignal }> = []
     vi.spyOn(runtime.runtime.toolExecutor, 'streamMessage').mockImplementation((_url, _headers, body, onLine, options) => new Promise(resolve => {
       if (JSON.parse(body).tool_choice?.function?.name === 'set_response_mode') {
@@ -127,15 +130,14 @@ describe('Workbench settings', () => {
   it('allows unchanged MCP settings during a run and rejects connection replacement before saving other settings', async () => {
     const { runtime, requests, saveModel } = await runningSettingsHarness()
     try {
-      runtime.submitPrompt('Keep working')
-      await vi.waitFor(() => expect(requests).toHaveLength(1))
-      const disconnect = vi.spyOn(runtime.runtime.mcpClient, 'disconnectAll')
-      await saveModel('original-model', { mcpServers: [] })
-      expect(disconnect).not.toHaveBeenCalled()
       const { saveProjectMcpSettings } = await import('@fluxos/extensions/mcp/settings')
       saveProjectMcpSettings(runtime.getSnapshot().workspace.path, { mcpServers: {
         existing: { command: 'mcp-test', enabled: true, env: { TOKEN: 'test-secret' }, httpHeaders: { Authorization: 'test-token' } },
       } })
+      await runtime.trustProjectMcp((await runtime.getSettings()).projectMcp.digest!)
+      runtime.submitPrompt('Keep working')
+      await vi.waitFor(() => expect(requests).toHaveLength(1))
+      const disconnect = vi.spyOn(runtime.runtime.mcpClient, 'disconnectAll')
       await saveModel('original-model', { mcpServers: [{
         name: 'existing', command: 'mcp-test', enabled: true, preserveEnv: true, preserveHttpHeaders: true,
       }] })
@@ -149,6 +151,36 @@ describe('Workbench settings', () => {
       await vi.waitFor(() => expect(runtime.getSnapshot().runtime.status).toBe('ready'))
     } finally {
       runtime.stop()
+      await runtime.destroy()
+    }
+  })
+
+  it('holds back repository MCP servers until trusted and trusts servers saved in the product', async () => {
+    const { runtime, saveModel } = await runningSettingsHarness()
+    try {
+      const { saveProjectMcpSettings } = await import('@fluxos/extensions/mcp/settings')
+      saveProjectMcpSettings(runtime.getSnapshot().workspace.path, { mcpServers: { repo: { command: 'repo-mcp', args: ['--serve'], enabled: true } } })
+      const before = await runtime.getSettings()
+      expect(before.mcpServers.map(server => server.name)).not.toContain('repo')
+      expect(before.projectMcp).toMatchObject({ untrusted: [{ name: 'repo', command: 'repo-mcp', args: ['--serve'] }], errors: [] })
+      const connect = vi.spyOn(runtime.runtime.mcpClient, 'connect').mockResolvedValue(undefined as never)
+      await expect(saveModel('original-model', { mcpServers: [{ name: 'mine', command: 'my-mcp', enabled: true }] })).rejects.toThrow('尚未信任')
+      await expect(runtime.trustProjectMcp('0'.repeat(64))).rejects.toThrow('又变了')
+      expect(connect).not.toHaveBeenCalled()
+
+      const trusted = await runtime.trustProjectMcp(before.projectMcp.digest!)
+      expect(trusted.projectMcp).toEqual({ untrusted: [], digest: null, errors: [] })
+      expect(trusted.mcpServers.map(server => server.name)).toContain('repo')
+      expect(connect).toHaveBeenCalledWith('repo', expect.objectContaining({ command: 'repo-mcp' }))
+
+      await saveModel('original-model', { mcpServers: [
+        { name: 'repo', command: 'repo-mcp', args: ['--serve'], enabled: true },
+        { name: 'mine', command: 'my-mcp', enabled: true },
+      ] })
+      const saved = await runtime.getSettings()
+      expect(saved.projectMcp.untrusted).toEqual([])
+      expect(saved.mcpServers.map(server => server.name)).toEqual(expect.arrayContaining(['repo', 'mine']))
+    } finally {
       await runtime.destroy()
     }
   })

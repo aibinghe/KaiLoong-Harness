@@ -26,6 +26,7 @@ export interface ConversationSessionOptions {
   conversationId?: string
   mode?: AgentMode
   connectMcp: boolean
+  trustedProjectMcpDigest: string | null
   onAgentEvent: (event: AgentEventType) => void
   onPersistenceError: (error: Error | null) => void
 }
@@ -78,6 +79,7 @@ export class ConversationSession {
       capabilityProfile: options.config.capabilityProfile,
       connectMcp: options.connectMcp,
       mcpServers: options.connectMcp ? ['all'] : undefined,
+      trustedProjectMcpDigest: options.trustedProjectMcpDigest,
       profile: loadProfile(),
       surfaceSystemPrompt: TERMINAL_SURFACE_PROMPT,
     })

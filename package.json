@@ -130,5 +130,5 @@
     "@fluxos/profiles": "file:../FluxOs/packages/profiles",
     "@fluxos/tools": "file:../FluxOs/packages/tools"
   },
-  "fluxOsRevision": "8f0af68aefc41f4f43d8622d301e0b004c01e29e"
+  "fluxOsRevision": "15952e0ad03fd61f8b642f7adf4f066e58826ead"
 }

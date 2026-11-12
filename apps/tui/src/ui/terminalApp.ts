@@ -142,6 +142,8 @@ export class TerminalApp {
   start(): void {
     this.unsubscribe = this.options.host.subscribe(event => this.onHostEvent(event))
     this.refreshStatus()
+    const project = this.options.host.projectMcp()
+    if (project.untrusted.length) this.notice('warning', t('mcp.untrustedNotice', { count: project.untrusted.length }))
     this.statusTimer = setInterval(() => { if (!this.busy) this.refreshStatus() }, STATUS_REFRESH_MS)
     if (!isModelConfigured(this.options.host.config)) this.openForm('setup')
     else if (this.options.startup === 'resume') this.openForm('resume')
@@ -479,9 +481,21 @@ export class TerminalApp {
         this.send(t('init.prompt'))
         return true
       case 'mcp': {
-        const servers = this.options.host.mcpServers()
-        if (!servers.length) { this.notice('info', t('mcp.none', { path: this.options.host.mcpSettingsPath })); return true }
-        this.detail(t('mcp.title'), servers.map(server => t('mcp.row', { name: server.name, status: server.status, tools: server.tools }) + (server.error ? `\n  ${server.error}` : '')).join('\n'))
+        const host = this.options.host
+        if (/^trust(\s|$)/i.test(args)) {
+          this.notice('success', t('mcp.trusted', { names: host.trustProjectMcp(args.slice(5).trim()).join(', ') }))
+          return true
+        }
+        const project = host.projectMcp()
+        const lines = host.mcpServers().map(server => t('mcp.row', { name: server.name, status: server.status, tools: server.tools }) + (server.error ? `\n  ${server.error}` : ''))
+        if (project.digest) {
+          lines.push('', t('mcp.untrustedTitle'))
+          for (const server of project.untrusted) lines.push(`  ${server.name} \u00b7 ${server.url || [server.command, ...(server.args ?? [])].filter(Boolean).join(' ')}`)
+          lines.push(t('mcp.trustHint', { digest: project.digest.slice(0, 12) }))
+        }
+        for (const error of project.errors) lines.push(t('mcp.settingsError', { error }))
+        if (!lines.length) { this.notice('info', t('mcp.none', { path: host.mcpSettingsPath })); return true }
+        this.detail(t('mcp.title'), lines.join('\n').replace(/^\n+/, ''))
         return true
       }
       case 'cost': {

@@ -1965,6 +1965,9 @@ ipcMain.handle('desktop:uninstall-work-pack', async (_event, workPackId) => (
 ipcMain.handle('desktop:reconnect-mcp', async (_event, name) => (
   (await getRuntimeHost()).reconnectMcp(requireText(name, 'serverName'))
 ))
+ipcMain.handle('desktop:trust-project-mcp', async (_event, digest) => (
+  (await getRuntimeHost()).trustProjectMcp(requireText(digest, 'digest'))
+))
 ipcMain.handle('desktop:acknowledge-notification', async (_event, id) => (
   (await getRuntimeHost()).acknowledgeNotification(requireText(id, 'notificationId'))
 ))
