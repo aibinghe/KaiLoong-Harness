@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs'
+import type { ApprovalPolicy } from '@fluxos/contracts/agentTypes'
 import { t } from './i18n'
+import { runHeadless, type OutputFormat } from './headless'
 import { TerminalHost } from './host/terminalHost'
 import { NativeTerminalRenderer, TerminalSession } from './terminal'
 import { TerminalApp, type StartupAction } from './ui/terminalApp'
@@ -12,16 +14,72 @@ function version(): string {
   }
 }
 
-export function parseArguments(argv: readonly string[]): { action: StartupAction } | { exit: string; code: number } {
+interface PrintOptions {
+  prompt: string
+  format: OutputFormat
+  approval?: ApprovalPolicy
+}
+
+const FORMATS: ReadonlySet<string> = new Set<OutputFormat>(['text', 'json'])
+const POLICIES: ReadonlySet<string> = new Set<ApprovalPolicy>(['ask', 'agent', 'full'])
+
+export function parseArguments(argv: readonly string[]): { action: StartupAction; print?: PrintOptions } | { exit: string; code: number } {
   let action: StartupAction = 'new'
-  for (const argument of argv) {
-    if (argument === '-c' || argument === '--continue') action = 'continue'
-    else if (argument === '-r' || argument === '--resume') action = 'resume'
-    else if (argument === '-h' || argument === '--help') return { exit: t('cli.usage'), code: 0 }
-    else if (argument === '-v' || argument === '--version') return { exit: `FluxAgent ${version()}`, code: 0 }
-    else return { exit: `${t('cli.unknownOption', { option: argument })}\n\n${t('cli.usage')}`, code: 2 }
+  let print: { prompt: string } | undefined
+  let format: string | undefined
+  let approval: string | undefined
+  const usageError = (message: string) => ({ exit: `${message}\n\n${t('cli.usage')}`, code: 2 })
+  for (let index = 0; index < argv.length; index++) {
+    const argument = argv[index]!
+    const [flag, inline] = argument.startsWith('--') && argument.includes('=') ? [argument.slice(0, argument.indexOf('=')), argument.slice(argument.indexOf('=') + 1)] : [argument, undefined]
+    const value = () => inline ?? (argv[index + 1] !== undefined && !argv[index + 1]!.startsWith('-') ? argv[++index] : undefined)
+    if (flag === '-c' || flag === '--continue') action = 'continue'
+    else if (flag === '-r' || flag === '--resume') action = 'resume'
+    else if (flag === '-p' || flag === '--print') print = { prompt: value() ?? '' }
+    else if (flag === '--output-format') format = value() ?? ''
+    else if (flag === '--approval') approval = value() ?? ''
+    else if (flag === '-h' || flag === '--help') return { exit: t('cli.usage'), code: 0 }
+    else if (flag === '-v' || flag === '--version') return { exit: `FluxAgent ${version()}`, code: 0 }
+    else return usageError(t('cli.unknownOption', { option: argument }))
   }
-  return { action }
+  if (!print) {
+    if (format !== undefined) return usageError(t('cli.printOnly', { option: '--output-format' }))
+    if (approval !== undefined) return usageError(t('cli.printOnly', { option: '--approval' }))
+    return { action }
+  }
+  if (format !== undefined && !FORMATS.has(format)) return usageError(t('cli.invalidValue', { option: '--output-format', value: format }))
+  if (approval !== undefined && !POLICIES.has(approval)) return usageError(t('cli.invalidValue', { option: '--approval', value: approval }))
+  return { action, print: { prompt: print.prompt, format: (format ?? 'text') as OutputFormat, ...(approval ? { approval: approval as ApprovalPolicy } : {}) } }
+}
+
+async function readStdin(): Promise<string> {
+  if (process.stdin.isTTY) return ''
+  let text = ''
+  process.stdin.setEncoding('utf8')
+  for await (const chunk of process.stdin) text += chunk
+  return text
+}
+
+async function printMode(action: StartupAction, options: PrintOptions): Promise<number> {
+  const piped = (await readStdin()).trim()
+  const prompt = [options.prompt.trim(), piped].filter(Boolean).join('\n\n')
+  if (!prompt) {
+    process.stderr.write(`${t('print.noPrompt')}\n`)
+    return 2
+  }
+  const host = await TerminalHost.open({ workspacePath: process.cwd() })
+  let interrupt!: () => void
+  const interrupted = new Promise<void>(resolve => { interrupt = resolve })
+  process.once('SIGINT', interrupt)
+  try {
+    return await runHeadless({
+      host, prompt, format: options.format, continueLatest: action === 'continue', approval: options.approval,
+      stdout: process.stdout, stderr: process.stderr, interrupted,
+    })
+  } finally {
+    process.removeListener('SIGINT', interrupt)
+    await host.dispose()
+  }
 }
 
 async function main(): Promise<number> {
@@ -30,6 +88,7 @@ async function main(): Promise<number> {
     ;(parsed.code === 0 ? process.stdout : process.stderr).write(`${parsed.exit}\n`)
     return parsed.code
   }
+  if (parsed.print) return printMode(parsed.action, parsed.print)
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     process.stderr.write(`${t('error.notTty')}\n`)
     return 2

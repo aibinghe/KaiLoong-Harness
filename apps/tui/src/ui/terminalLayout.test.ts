@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events'
 import stripAnsi from 'strip-ansi'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLocale } from '../i18n'
-import type { HostEvent, HostStatus, TerminalHost } from '../host/terminalHost'
+import type { HostEvent, TaskItem, HostStatus, TerminalHost } from '../host/terminalHost'
 import { displayWidth, NativeTerminalRenderer, type TerminalFrame } from '../terminal'
 import { TerminalApp } from './terminalApp'
 
@@ -21,6 +21,8 @@ class LayoutHost {
   private listeners = new Set<(event: HostEvent) => void>()
 
   subscribe(listener: (event: HostEvent) => void) { this.listeners.add(listener); return () => this.listeners.delete(listener) }
+  tasks(): TaskItem[] { return [] }
+  listFiles(): Promise<string[]> { return Promise.resolve([]) }
   emit(event: HostEvent) {
     if (event.type === 'run') this.busy = event.status === 'started'
     for (const listener of this.listeners) listener(event)

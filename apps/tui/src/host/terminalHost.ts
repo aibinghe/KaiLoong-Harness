@@ -1,9 +1,17 @@
-import { join, resolve } from 'node:path'
+import { createHash } from 'node:crypto'
+import { statSync } from 'node:fs'
+import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import type { AgentEventType } from '@fluxos/agent-runtime/agentEngine'
-import type { AgentMode, AgentTurn, ApprovalPolicy, CapabilityProfile, NativeReasoningConfig } from '@fluxos/contracts/agentTypes'
+import type { TaskTreeNode } from '@fluxos/agent-runtime/taskManager'
+import type { AgentAttachment, AgentMode, AgentTurn, ApprovalPolicy, CapabilityProfile, NativeReasoningConfig, TaskStatus } from '@fluxos/contracts/agentTypes'
 import type { GitIntegrationState } from '@fluxos/contracts/gitTypes'
-import { createApiConfigProfile, loadConfig, saveApiConfigProfile, saveConfig, type FluxAgentConfig, type FluxAgentProvider } from '@fluxos/models/config'
+import type { ModelPreset } from '@fluxos/contracts/modelConfigTypes'
+import {
+  createApiConfigProfile, getActiveApiConfigProfile, getApiConfigProfiles, loadConfig, saveApiConfigProfile, saveConfig, switchActiveApiConfig,
+  type FluxAgentConfig, type FluxAgentProvider,
+} from '@fluxos/models/config'
 import { discoverModelPresets, type ModelDiscoveryResult } from '@fluxos/models/modelDiscovery'
+import { WorkspaceSearch } from '@fluxos/tools/workspaceSearch'
 import { normalizeNativeReasoningConfig } from '@fluxos/models/modelRegistry'
 import { ConversationRepositoryV2 } from '@fluxos/conversations/conversations/conversationRepositoryV2'
 import type { ConversationMeta } from '@fluxos/conversations/conversations/types'
@@ -26,8 +34,36 @@ export type HostEvent =
   | { type: 'input'; status: 'queued' | 'steering'; text: string }
   | { type: 'persistence'; error: string | null }
   | { type: 'config' }
+  | { type: 'compaction'; status: 'started' | 'completed' | 'unchanged' | 'interrupted' | 'failed'; before?: number; after?: number; window?: number; error?: string }
 
 export type SubmitResult = 'started' | 'steering' | 'queued'
+
+export interface TaskItem {
+  id: string
+  title: string
+  status: TaskStatus
+  depth: number
+}
+
+export interface ModelChoices {
+  models: ModelPreset[]
+  connections: Array<{ id: string; name: string; model: string; active: boolean }>
+  error?: string
+}
+
+interface PendingPrompt {
+  text: string
+  attachments: AgentAttachment[]
+}
+
+const IMAGE_MIMES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
+const FILE_INDEX_TTL_MS = 10_000
+const FILE_INDEX_LIMIT = 10_000
+
+/** `@path` and `@"path with spaces"` mentions, each preceded by the start or whitespace. */
+export function fileMentions(prompt: string): string[] {
+  return [...prompt.matchAll(/(?:^|\s)@(?:"([^"\n]+)"|(\S+))/g)].map(match => match[1] ?? match[2]!)
+}
 
 export interface TerminalHostOptions {
   workspacePath: string
@@ -68,9 +104,13 @@ export function isModelConfigured(config: FluxAgentConfig): boolean {
 export class TerminalHost {
   private readonly listeners = new Set<(event: HostEvent) => void>()
   private session!: ConversationSession
-  private readonly queue: string[] = []
+  private readonly queue: PendingPrompt[] = []
   private disposed = false
   private sessionChange: Promise<void> | null = null
+  private compacting: Promise<void> | null = null
+  /** A session-scoped policy (Shift+Tab) that outlives conversation switches but is never saved. */
+  private approvalOverride?: ApprovalPolicy
+  private fileIndex?: { at: number; files: Promise<string[]> }
 
   private constructor(
     readonly workspacePath: string,
@@ -159,22 +199,44 @@ export class TerminalHost {
   }
 
   submit(prompt: string): SubmitResult {
-    if (this.disposed) throw new Error('The terminal session is closed')
-    if (this.sessionChange) throw new Error('The conversation is changing; try again when it opens')
+    this.assertOpen()
     const text = prompt.trim()
     if (!text) throw new Error('Prompt cannot be empty')
     if (!isModelConfigured(this.configuration)) throw new Error('No model is configured')
-    if (this.session.isBusy()) {
-      if (this.queue.length === 0 && this.session.steer(text)) {
+    const pending = { text, attachments: this.attachmentsFor(text) }
+    if (this.compacting || this.session.isBusy()) {
+      if (!this.compacting && this.queue.length === 0 && this.session.steer(text)) {
         this.emit({ type: 'input', status: 'steering', text })
         return 'steering'
       }
-      this.queue.push(text)
+      this.queue.push(pending)
       this.emit({ type: 'input', status: 'queued', text })
       return 'queued'
     }
-    this.start(text)
+    this.start(pending)
     return 'started'
+  }
+
+  /** Existing workspace files named by `@` mentions travel with the user turn. */
+  private attachmentsFor(prompt: string): AgentAttachment[] {
+    const attachments = new Map<string, AgentAttachment>()
+    for (const mention of fileMentions(prompt)) {
+      const path = resolve(this.workspacePath, mention)
+      const inside = relative(this.workspacePath, path)
+      if (!inside || inside.startsWith('..') || isAbsolute(inside) || attachments.has(path)) continue
+      let size: number
+      try {
+        const stat = statSync(path)
+        if (!stat.isFile()) continue
+        size = stat.size
+      } catch {
+        continue
+      }
+      const image = IMAGE_MIMES[extname(path).toLowerCase()]
+      const id = `mention-${createHash('sha256').update(path).digest('hex').slice(0, 16)}`
+      attachments.set(path, { id, type: image ? 'image' : 'file', path, mime: image ?? 'text/plain', filename: basename(path), size })
+    }
+    return [...attachments.values()]
   }
 
   respond(requestId: string, response: string): boolean {
@@ -194,9 +256,143 @@ export class TerminalHost {
   }
 
   setMode(mode: AgentMode): void {
-    if (this.disposed) throw new Error('The terminal session is closed')
-    if (this.sessionChange) throw new Error('The conversation is changing; try again when it opens')
+    this.assertOpen()
     this.session.engine.setMode(mode)
+  }
+
+  /** Applies to the open and later conversations; `persist` also makes it the saved default. */
+  setApprovalPolicy(policy: ApprovalPolicy, persist = false): void {
+    this.assertOpen()
+    if (persist) {
+      this.configuration = saveConfig({ ...this.configuration, approvalPolicy: policy })
+      this.approvalOverride = undefined
+    } else this.approvalOverride = policy
+    this.session.engine.setApprovalPolicy(policy)
+    this.emit({ type: 'config' })
+  }
+
+  /** Shift+Tab: confirm each → agent approval → plan → confirm each. Full auto is never entered by cycling. */
+  cyclePermissionMode(): void {
+    const engine = this.session.engine
+    if (engine.getMode() === 'plan') {
+      this.setMode('vibe')
+      this.setApprovalPolicy('ask')
+    } else if (engine.getApprovalPolicy() === 'ask') this.setApprovalPolicy('agent')
+    else {
+      this.setMode('plan')
+      this.emit({ type: 'config' })
+    }
+  }
+
+  usage(): { input: number; output: number } {
+    return this.session.engine.getTokenUsage()
+  }
+
+  /** Summarizes older turns now. Input submitted meanwhile waits and is sent afterwards. */
+  compact(): void {
+    this.assertOpen()
+    if (this.compacting || this.session.isBusy()) throw new Error('A task is still running')
+    const session = this.session
+    const before = this.status().contextTokens
+    const window = this.status().contextWindow
+    const segments = session.engine.getContextSegments().length
+    this.emit({ type: 'compaction', status: 'started', before, window })
+    const running = session.engine.compactContext().then(() => {
+      if (this.disposed || session !== this.session) return
+      session.conversations.persist(true)
+      const state = session.engine.getContextCompactionState()
+      const status = state?.phase === 'interrupted' ? 'interrupted'
+        : session.engine.getContextSegments().length === segments ? 'unchanged' : 'completed'
+      this.emit({ type: 'compaction', status, before, after: this.status().contextTokens, window })
+    }, error => {
+      if (this.disposed || session !== this.session) return
+      this.emit({ type: 'compaction', status: 'failed', before, window, error: error instanceof Error ? error.message : String(error) })
+    }).finally(() => {
+      if (this.compacting === running) this.compacting = null
+      if (this.disposed || session !== this.session) return
+      const next = this.queue.shift()
+      if (next) this.start(next)
+    })
+    this.compacting = running
+  }
+
+  async modelChoices(): Promise<ModelChoices> {
+    const discovery = await discoverModelPresets(this.configuration)
+    const active = this.configuration.activeApiConfigId
+    return {
+      models: discovery.models.filter(model => model.model?.trim()),
+      connections: getApiConfigProfiles(this.configuration).map(profile => ({ id: profile.id, name: profile.name, model: profile.model, active: profile.id === active })),
+      ...(discovery.error ? { error: discovery.error } : {}),
+    }
+  }
+
+  /** Switches the active connection's model; preset metadata replaces the previous model's limits. */
+  selectModel(model: string, preset?: ModelPreset): void {
+    this.assertIdle()
+    const active = getActiveApiConfigProfile(this.configuration)
+    if (!active) throw new Error('No model connection is configured')
+    const profile = createApiConfigProfile({
+      ...active,
+      model,
+      ...(preset ? {
+        contextWindow: preset.contextWindow,
+        maxTokens: preset.maxTokens,
+        maxOutputTokens: preset.maxOutputTokens,
+        modelCapabilities: {
+          ...preset.capabilities,
+          // Discovery describes the model; the connection keeps its chosen wire protocol.
+          ...(active.modelCapabilities?.supportedEndpoints?.length ? { supportedEndpoints: [...active.modelCapabilities.supportedEndpoints] } : {}),
+        },
+        modelMetadataSources: preset.metadataSources,
+        reasoning: preset.reasoning,
+      } : {}),
+    })
+    this.commitConfiguration(saveApiConfigProfile(this.configuration, profile))
+  }
+
+  switchConnection(id: string): void {
+    this.assertIdle()
+    this.commitConfiguration(switchActiveApiConfig(this.configuration, id))
+  }
+
+  /** The current work run's tasks, depth-first in display order. */
+  tasks(): TaskItem[] {
+    const engine = this.session.engine
+    const manager = engine.getTaskManager()
+    const runId = engine.getWorkExecutionSnapshot().currentRunId
+    const scoped = runId ? new Set(manager.getTasksForWorkRun(runId).map(task => task.id)) : null
+    const items: TaskItem[] = []
+    const walk = (nodes: readonly TaskTreeNode[], depth: number) => {
+      for (const node of [...nodes].sort((left, right) => left.order - right.order)) {
+        const included = !scoped || scoped.has(node.id)
+        if (included) items.push({ id: node.id, title: node.title, status: node.status, depth })
+        walk(node.children, included ? depth + 1 : depth)
+      }
+    }
+    walk(manager.getFullTree(), 0)
+    return items
+  }
+
+  /** Workspace-relative files that ripgrep would search, refreshed at most every few seconds. */
+  listFiles(): Promise<string[]> {
+    const now = Date.now()
+    if (!this.fileIndex || now - this.fileIndex.at > FILE_INDEX_TTL_MS) {
+      this.fileIndex = { at: now, files: this.indexFiles() }
+    }
+    return this.fileIndex.files
+  }
+
+  private async indexFiles(): Promise<string[]> {
+    const search = new WorkspaceSearch()
+    const files: string[] = []
+    let cursor: string | undefined
+    do {
+      const page = await search.files('**/*', this.workspacePath, cursor ? { cursor, limit: 500 } : { limit: 500 })
+      if (!page.success || !page.data) break
+      for (const path of page.data.matches) files.push(relative(this.workspacePath, path))
+      cursor = page.data.nextCursor
+    } while (cursor && files.length < FILE_INDEX_LIMIT)
+    return files
   }
 
   async listConversations(): Promise<ConversationMeta[]> {
@@ -256,8 +452,29 @@ export class TerminalHost {
     this.configuration = saveConfig(firstConnection
       ? { ...next, approvalPolicy: 'ask', capabilityProfile: 'danger-full-access' }
       : next)
-    if (!this.session.isBusy()) this.session.applyConfiguration(this.configuration)
+    if (!this.session.isBusy()) this.applyConfiguration(this.session)
     this.emit({ type: 'config' })
+  }
+
+  private commitConfiguration(config: FluxAgentConfig): void {
+    this.configuration = saveConfig(config)
+    this.applyConfiguration(this.session)
+    this.emit({ type: 'config' })
+  }
+
+  private applyConfiguration(session: ConversationSession): void {
+    session.applyConfiguration(this.configuration)
+    if (this.approvalOverride) session.engine.setApprovalPolicy(this.approvalOverride)
+  }
+
+  private assertOpen(): void {
+    if (this.disposed) throw new Error('The terminal session is closed')
+    if (this.sessionChange) throw new Error('The conversation is changing; try again when it opens')
+  }
+
+  private assertIdle(): void {
+    this.assertOpen()
+    if (this.compacting || this.session.isBusy()) throw new Error('A task is still running')
   }
 
   async dispose(): Promise<void> {
@@ -273,10 +490,10 @@ export class TerminalHost {
     }
   }
 
-  private start(prompt: string): void {
+  private start(prompt: PendingPrompt): void {
     const session = this.session
     this.emit({ type: 'run', status: 'started' })
-    session.run(prompt).then(
+    session.run(prompt.text, prompt.attachments).then(
       settlement => this.settle(session, settlement),
       error => this.settle(session, { outcome: 'failed', error: error instanceof Error ? error.message : String(error) }),
     )
@@ -337,6 +554,7 @@ export class TerminalHost {
       })
       opened = session
       this.leases.acquire(session.id)
+      if (this.approvalOverride) session.engine.setApprovalPolicy(this.approvalOverride)
       return session
     } catch (error) {
       if (conversationId) this.leases.release(conversationId)

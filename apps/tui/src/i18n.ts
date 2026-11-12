@@ -20,19 +20,18 @@ const zh = {
   'identity.effort.xhigh': '很高',
   'identity.effort.max': '最高',
   'app.help': `命令
-/new              新建会话
-/resume           打开历史会话列表
-/rename <标题>    重命名当前会话
-/plan  /vibe      切换规划 / 执行模式
-/help             显示帮助
-/exit             退出
+/new  /resume  /rename <标题>   会话
+/plan  /vibe                    规划 / 执行模式
+/model [模型]                   切换模型或连接
+/permissions [ask|agent|full]   审批策略
+/compact  /todos                压缩上下文 / 任务列表
+/help  /exit                    帮助 / 退出
 
 按键
-Enter 发送 · Ctrl+J 或行尾 \\ 换行 · ↑↓ 输入历史
-Esc 停止当前任务 · Ctrl+C 停止 / 清空 / 连按两次退出 · Ctrl+D 退出
-Ctrl+O 展开 / 收起工具输出 · Ctrl+T 展开 / 收起思考内容
-PageUp / PageDown 或鼠标滚轮浏览 · Ctrl+End 回到最新
-Alt+↑↓ 选择工具 / 思考 · 点击标题展开 / 收起
+Enter 发送 · Ctrl+J 或行尾 \\ 换行 · ↑↓ 输入历史 · @ 引用文件
+Shift+Tab 切换审批模式 · Esc 停止 · Ctrl+C 停止 / 清空 / 连按两次退出
+Ctrl+O 工具输出 · Ctrl+T 思考内容 · Alt+↑↓ 选择 · 点击标题展开 / 收起
+PageUp / PageDown 或滚轮浏览 · Ctrl+End 回到最新 · Ctrl+D 退出
 Ctrl+PageUp / PageDown 浏览审批详情 · Shift+拖动选择文本`,
   'status.help': '/help',
   'status.mode.vibe': '执行',
@@ -103,7 +102,36 @@ Ctrl+PageUp / PageDown 浏览审批详情 · Shift+拖动选择文本`,
   'command.vibe': '切换到执行模式',
   'command.help': '显示帮助',
   'command.exit': '退出',
+  'command.model': '切换模型或连接',
+  'command.permissions': '查看或设置审批策略',
+  'command.compact': '压缩较早的对话',
+  'command.todos': '显示当前任务列表',
   'mode.changed': '已切换到{mode}模式',
+  'permission.current': '当前审批策略：{policy}。用法：/permissions ask | agent | full',
+  'permission.saved': '审批策略已改为：{policy}，并保存为默认',
+  'permission.fullWarning': '完全放行后，命令和文件修改都不再询问。只在可信的目录里使用。',
+  'permission.invalid': '未知策略：{value}。可选 ask、agent、full',
+  'compact.running': '正在压缩上下文…',
+  'compact.busy': '任务运行中不能压缩，先按 Esc 停止',
+  'compact.done': '已压缩上下文：ctx {before}% → {after}%',
+  'compact.doneUnknown': '已压缩上下文',
+  'compact.unchanged': '对话还很短，没有可压缩的内容',
+  'compact.interrupted': '已停止压缩',
+  'compact.failed': '压缩失败：{message}',
+  'model.title': '选择模型',
+  'model.filter': '筛选模型：',
+  'model.connection': '连接：{name} · {model}',
+  'model.newConnection': '配置新连接…',
+  'model.loading': '正在获取可用模型…',
+  'model.empty': '没有匹配的模型',
+  'model.hint': '↑↓ 选择 · Enter 切换 · 输入文字筛选 · Esc 关闭',
+  'model.current': '当前',
+  'model.changed': '已切换到 {model}',
+  'model.connectionChanged': '已切换到连接 {name}（{model}）',
+  'model.busy': '任务运行中不能切换模型，先按 Esc 停止',
+  'todos.title': '任务 {done}/{total}',
+  'todos.more': '… 还有 {count} 项',
+  'todos.empty': '当前没有任务列表',
   'setup.title': '配置模型服务',
   'setup.intro': 'FluxAgent 社区版使用你自己的 API。密钥只保存在本机，只发送到你填写的服务地址。',
   'setup.provider': '选择服务商',
@@ -122,13 +150,22 @@ Ctrl+PageUp / PageDown 浏览审批详情 · Shift+拖动选择文本`,
   'error.persistence': '会话暂时无法保存：{message}',
   'error.notTty': 'FluxAgent 终端版需要在交互式终端中运行。',
   'cli.usage': `用法：fluxagent [选项]
+      fluxagent -p "问题" [--output-format text|json] [--approval ask|agent|full]
 
 选项
-  -c, --continue    接着当前目录最近的会话
-  -r, --resume      打开历史会话列表
-  -h, --help        显示帮助
-  -v, --version     显示版本`,
+  -c, --continue          接着当前目录最近的会话
+  -r, --resume            打开历史会话列表
+  -p, --print [问题]      无交互运行一次，只输出最终回答；stdin 内容会拼在问题后
+  --output-format <格式>  text（默认）或 json，仅用于 -p
+  --approval <策略>       本次运行的审批策略，仅用于 -p；默认拒绝所有需要批准的操作
+  -h, --help              显示帮助
+  -v, --version           显示版本`,
   'cli.unknownOption': '未知选项：{option}',
+  'cli.invalidValue': '{option} 的取值无效：{value}',
+  'cli.printOnly': '{option} 只能和 -p 一起使用',
+  'print.noPrompt': '没有提示内容：用 -p "问题" 或通过 stdin 传入',
+  'print.notConfigured': '还没有配置模型。先运行 fluxagent 完成配置。',
+  'print.denied': '已拒绝：{subject}（无交互模式；可用 --approval agent 或 full 放行）',
 } as const
 
 export type MessageKey = keyof typeof zh
@@ -151,20 +188,19 @@ const en: Record<MessageKey, string> = {
   'identity.effort.xhigh': 'xhigh',
   'identity.effort.max': 'max',
   'app.help': `Commands
-/new              Start a new conversation
-/resume           Open conversation history
-/rename <title>   Rename the current conversation
-/plan  /vibe      Switch to planning / execution mode
-/help             Show help
-/exit             Quit
+/new  /resume  /rename <title>   Conversations
+/plan  /vibe                     Planning / execution mode
+/model [model]                   Switch model or connection
+/permissions [ask|agent|full]    Approval policy
+/compact  /todos                 Compact context / show tasks
+/help  /exit                     Help / quit
 
 Keys
-Enter send · Ctrl+J or a trailing \\ for a new line · ↑↓ input history
-Esc stop the task · Ctrl+C stop / clear / press twice to quit · Ctrl+D quit
-Ctrl+O toggle tool output · Ctrl+T toggle thinking
-PageUp / PageDown or mouse wheel to browse · Ctrl+End follow latest
-Alt+↑↓ select tool / thinking · click a heading to toggle
-Ctrl+PageUp / PageDown browse approval details · Shift+drag select text`,
+Enter send · Ctrl+J or a trailing \\ new line · ↑↓ history · @ mention a file
+Shift+Tab approval mode · Esc stop · Ctrl+C stop / clear / twice to quit
+Ctrl+O tool output · Ctrl+T thinking · Alt+↑↓ select · click a heading
+PageUp / PageDown or wheel to browse · Ctrl+End follow latest · Ctrl+D quit
+Ctrl+PageUp / PageDown approval details · Shift+drag select text`,
   'status.help': '/help',
   'status.mode.vibe': 'execute',
   'status.mode.plan': 'plan',
@@ -234,7 +270,36 @@ Ctrl+PageUp / PageDown browse approval details · Shift+drag select text`,
   'command.vibe': 'Switch to execution mode',
   'command.help': 'Show help',
   'command.exit': 'Quit',
+  'command.model': 'Switch model or connection',
+  'command.permissions': 'Show or set the approval policy',
+  'command.compact': 'Summarize older turns',
+  'command.todos': 'Show the current task list',
   'mode.changed': 'Switched to {mode} mode',
+  'permission.current': 'Approval policy: {policy}. Usage: /permissions ask | agent | full',
+  'permission.saved': 'Approval policy set to {policy} and saved as the default',
+  'permission.fullWarning': 'Full auto runs commands and edits files without asking. Use it only in trusted directories.',
+  'permission.invalid': 'Unknown policy: {value}. Choose ask, agent or full',
+  'compact.running': 'Compacting context…',
+  'compact.busy': 'A task is running. Press Esc to stop it before compacting',
+  'compact.done': 'Context compacted: ctx {before}% → {after}%',
+  'compact.doneUnknown': 'Context compacted',
+  'compact.unchanged': 'The conversation is still short; nothing to compact',
+  'compact.interrupted': 'Compaction stopped',
+  'compact.failed': 'Compaction failed: {message}',
+  'model.title': 'Choose a model',
+  'model.filter': 'Filter models: ',
+  'model.connection': 'Connection: {name} · {model}',
+  'model.newConnection': 'Configure a new connection…',
+  'model.loading': 'Fetching available models…',
+  'model.empty': 'No matching models',
+  'model.hint': '↑↓ select · Enter switch · type to filter · Esc close',
+  'model.current': 'current',
+  'model.changed': 'Switched to {model}',
+  'model.connectionChanged': 'Switched to connection {name} ({model})',
+  'model.busy': 'A task is running. Press Esc to stop it before switching models',
+  'todos.title': 'Tasks {done}/{total}',
+  'todos.more': '… {count} more',
+  'todos.empty': 'No task list yet',
   'setup.title': 'Configure a model service',
   'setup.intro': 'FluxAgent Community uses your own API. The key stays on this machine and is only sent to the address you enter.',
   'setup.provider': 'Choose a provider',
@@ -253,13 +318,22 @@ Ctrl+PageUp / PageDown browse approval details · Shift+drag select text`,
   'error.persistence': 'The conversation cannot be saved right now: {message}',
   'error.notTty': 'The FluxAgent terminal client must run in an interactive terminal.',
   'cli.usage': `Usage: fluxagent [options]
+       fluxagent -p "prompt" [--output-format text|json] [--approval ask|agent|full]
 
 Options
-  -c, --continue    Continue the latest conversation in this directory
-  -r, --resume      Open conversation history
-  -h, --help        Show help
-  -v, --version     Show version`,
+  -c, --continue            Continue the latest conversation in this directory
+  -r, --resume              Open conversation history
+  -p, --print [prompt]      Run once without interaction and print only the final answer; stdin is appended
+  --output-format <format>  text (default) or json; -p only
+  --approval <policy>       Approval policy for this run; -p only. By default every approval request is denied
+  -h, --help                Show help
+  -v, --version             Show version`,
   'cli.unknownOption': 'Unknown option: {option}',
+  'cli.invalidValue': 'Invalid value for {option}: {value}',
+  'cli.printOnly': '{option} can only be used with -p',
+  'print.noPrompt': 'No prompt: pass -p "prompt" or pipe it through stdin',
+  'print.notConfigured': 'No model is configured. Run fluxagent once to set one up.',
+  'print.denied': 'Denied: {subject} (non-interactive; allow with --approval agent or full)',
 }
 
 function macOSLanguage(): string {

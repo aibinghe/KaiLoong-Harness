@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import stripAnsi from 'strip-ansi'
@@ -172,5 +172,119 @@ describe('TerminalApp', () => {
     await until(app.all, frame => frame.includes('已停止'))
     await until(app.lastFrame, frame => frame.includes('输入问题开始'))
     expect(host.status().busy).toBe(false)
+  })
+})
+
+async function exchange(host: TerminalHost, prompt: string): Promise<void> {
+  provider.enqueue({ text: `${prompt}的回答。` })
+  const done = new Promise<void>(resolve => { const off = host.subscribe(event => { if (event.type === 'run' && event.status === 'settled') { off(); resolve() } }) })
+  host.submit(prompt)
+  await done
+}
+
+const task = (title: string) => ({ title, description: title, priority: 'medium', ref: null, parent_id: null, dependencies: null, order: null, metadata: null })
+
+describe('TerminalApp batch 1', () => {
+  it('cycles approval and plan modes with Shift+Tab without saving them', async () => {
+    const host = await openHost()
+    const app = mount(host)
+    await until(app.lastFrame, frame => frame.includes('输入问题开始'))
+    app.stdin.write('\x1b[Z')
+    expect(host.status()).toMatchObject({ mode: 'vibe', approvalPolicy: 'agent' })
+    await until(app.lastFrame, frame => frame.includes('智能确认'))
+    app.stdin.write('\x1b[Z')
+    expect(host.status().mode).toBe('plan')
+    app.stdin.write('\x1b[Z')
+    expect(host.status()).toMatchObject({ mode: 'vibe', approvalPolicy: 'ask' })
+    app.stdin.write('\x1b[Z')
+    await host.newConversation()
+    expect(host.status().approvalPolicy).toBe('agent')
+    expect(host.config.approvalPolicy).toBe('ask')
+  })
+
+  it('saves an approval policy with /permissions', async () => {
+    const host = await openHost()
+    const app = mount(host)
+    await until(app.lastFrame, frame => frame.includes('输入问题开始'))
+    await type(app.stdin, '/permissions full')
+    app.stdin.write('\r')
+    await until(app.lastFrame, frame => frame.includes('审批策略已改为：完全放行'))
+    expect(host.config.approvalPolicy).toBe('full')
+    expect(host.status().approvalPolicy).toBe('full')
+  })
+
+  it('switches the model from the /model picker', async () => {
+    const host = await openHost()
+    const app = mount(host)
+    await until(app.lastFrame, frame => frame.includes('输入问题开始'))
+    await type(app.stdin, '/model')
+    app.stdin.write('\r')
+    await until(app.lastFrame, frame => frame.includes('选择模型') && frame.includes('fake-model-large'))
+    await type(app.stdin, 'large')
+    app.stdin.write('\r')
+    await until(app.all, frame => frame.includes('已切换到 fake-model-large'))
+    expect(host.config.model).toBe('fake-model-large')
+    expect(host.status().model).toBe('fake-model-large')
+  })
+
+  it('docks the task list above the composer while a task runs', async () => {
+    const host = await openHost()
+    provider.enqueue(
+      { toolCalls: [{ name: 'create_tasks', arguments: { tasks: [task('读取配置'), task('修改解析')] } }] },
+      { text: '这是一段会持续输出很久的回答，'.repeat(20), delayMs: 30 },
+    )
+    const app = mount(host)
+    await until(app.lastFrame, frame => frame.includes('输入问题开始'))
+    await type(app.stdin, '做两件事')
+    app.stdin.write('\r')
+    const frame = await until(app.lastFrame, frame => frame.includes('任务 0/2'))
+    expect(frame).toMatch(/◼ 读取配置[\s\S]*☐ 修改解析/)
+    app.stdin.write('\x1b')
+    await until(app.lastFrame, frame => frame.includes('输入问题开始') && !frame.includes('任务 0/2'))
+    await type(app.stdin, '/todos')
+    app.stdin.write('\r')
+    await until(app.all, frame => frame.includes('── 任务 0/2 ──'))
+  })
+
+  it('completes an @ mention from workspace files and attaches the file', async () => {
+    writeFileSync(join(root, 'workspace', 'notes-alpha.md'), '# alpha')
+    const host = await openHost()
+    provider.enqueue({ text: '看到了。' })
+    const app = mount(host)
+    await until(app.lastFrame, frame => frame.includes('输入问题开始'))
+    await type(app.stdin, '看看 @notes-al')
+    await until(app.lastFrame, frame => frame.includes('› @notes-alpha.md'))
+    app.stdin.write('\t')
+    await until(app.lastFrame, frame => frame.includes('看看 @notes-alpha.md'))
+    app.stdin.write('\r')
+    await until(app.all, frame => frame.includes('看到了。'))
+    const request = JSON.stringify(provider.requests.at(-1))
+    expect(request).toContain('notes-alpha.md')
+    expect(request).toContain('workspace_path')
+  })
+
+  it('reports a conversation too short to compact', async () => {
+    const host = await openHost()
+    await exchange(host, '你好')
+    const app = mount(host)
+    await until(app.lastFrame, frame => frame.includes('输入问题开始'))
+    await type(app.stdin, '/compact')
+    app.stdin.write('\r')
+    await until(app.all, frame => frame.includes('对话还很短，没有可压缩的内容'))
+  })
+
+  it('compacts older turns on /compact and keeps the conversation usable', async () => {
+    const host = await openHost()
+    for (let index = 0; index < 6; index++) await exchange(host, `问题 ${index}`)
+    const app = mount(host)
+    await until(app.lastFrame, frame => frame.includes('输入问题开始'))
+    await type(app.stdin, '/compact')
+    app.stdin.write('\r')
+    await until(app.all, frame => frame.includes('已压缩上下文'))
+    expect(host.status().busy).toBe(false)
+    provider.enqueue({ text: '压缩后的回答。' })
+    await type(app.stdin, '继续')
+    app.stdin.write('\r')
+    await until(app.all, frame => frame.includes('压缩后的回答。'))
   })
 })

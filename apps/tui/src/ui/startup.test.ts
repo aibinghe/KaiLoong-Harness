@@ -2,7 +2,7 @@ import type { AgentEventType } from '@fluxos/agent-runtime/agentEngine'
 import chalk from 'chalk'
 import stripAnsi from 'strip-ansi'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { HostEvent, HostStatus, TerminalHost } from '../host/terminalHost'
+import type { HostEvent, TaskItem, HostStatus, TerminalHost } from '../host/terminalHost'
 import { setLocale, t } from '../i18n'
 import { displayWidth, type TerminalFrame } from '../terminal'
 import { FLUX_MARK_COMPACT } from './brandMark'
@@ -28,6 +28,8 @@ class StartupHost {
   constructor(private readonly identity: HostStatus) {}
   status(): HostStatus { return { ...this.identity, busy: this.busy } }
   subscribe(listener: (event: HostEvent) => void) { this.listeners.add(listener); return () => this.listeners.delete(listener) }
+  tasks(): TaskItem[] { return [] }
+  listFiles(): Promise<string[]> { return Promise.resolve([]) }
   emit(event: HostEvent) {
     if (event.type === 'run') this.busy = event.status === 'started'
     this.listeners.forEach(listener => listener(event))

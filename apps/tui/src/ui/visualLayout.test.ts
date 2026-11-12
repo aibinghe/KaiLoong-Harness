@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import chalk from 'chalk'
 import stripAnsi from 'strip-ansi'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { HostEvent, HostStatus, TerminalHost } from '../host/terminalHost'
+import type { HostEvent, TaskItem, HostStatus, TerminalHost } from '../host/terminalHost'
 import { setLocale } from '../i18n'
 import { displayWidth, NativeTerminalRenderer, type TerminalFrame } from '../terminal'
 import { TerminalApp } from './terminalApp'
@@ -16,6 +16,8 @@ class VisualHost {
   private readonly listeners = new Set<(event: HostEvent) => void>()
   private busy = false
   subscribe(listener: (event: HostEvent) => void) { this.listeners.add(listener); return () => this.listeners.delete(listener) }
+  tasks(): TaskItem[] { return [] }
+  listFiles(): Promise<string[]> { return Promise.resolve([]) }
   emit(event: HostEvent) {
     if (event.type === 'run') this.busy = event.status === 'started'
     this.listeners.forEach(listener => listener(event))

@@ -1,6 +1,6 @@
 import type { ConversationMeta } from '@fluxos/conversations/conversations/types'
 import type { FluxAgentProvider, ModelPreset } from '@fluxos/models/config'
-import type { TerminalHost } from '../host/terminalHost'
+import type { ModelChoices, TerminalHost } from '../host/terminalHost'
 import { getLocale, t } from '../i18n'
 import { truncateAnsi, wrapAnsi } from '../terminal/index'
 import { editInput } from './editorInput'
@@ -22,6 +22,9 @@ export interface NativeForm {
 interface FormCallbacks {
   onChange: () => void
   onClose: () => void
+  /** A completed action reported in the transcript after the form closes. */
+  onNotice?: (text: string) => void
+  onSetup?: () => void
 }
 
 const PROVIDERS: ReadonlyArray<{ id: FluxAgentProvider; label: string; baseUrl: string }> = [
@@ -415,5 +418,109 @@ export class ResumeForm implements NativeForm {
       this.message = plain(caught instanceof Error ? caught.message : String(caught))
       this.changed()
     })
+  }
+}
+
+type ModelEntry =
+  | { kind: 'model'; preset: ModelPreset }
+  | { kind: 'connection'; id: string; name: string; model: string }
+  | { kind: 'setup' }
+
+export class ModelForm implements NativeForm {
+  editor: EditorState | null = emptyEditor()
+  readonly masked = false
+  private choices: ModelChoices | null = null
+  private selected = 0
+  private message: string | null = null
+  private width = 80
+  private disposed = false
+
+  constructor(private readonly host: TerminalHost, private readonly callbacks: FormCallbacks) {
+    void Promise.resolve().then(() => this.host.modelChoices()).then(choices => {
+      if (this.disposed) return
+      this.choices = choices
+      if (choices.error && !choices.models.length) this.message = plain(choices.error)
+      this.selected = Math.max(0, this.entries().findIndex(entry => entry.kind === 'model' && entry.preset.model === this.host.config.model))
+      this.changed()
+    }, caught => {
+      if (this.disposed) return
+      this.choices = { models: [], connections: [] }
+      this.message = plain(caught instanceof Error ? caught.message : String(caught))
+      this.changed()
+    })
+  }
+
+  get editorLabel(): string { return t('model.filter') }
+  get footerHint(): string { return t('model.hint') }
+
+  rows(width: number, height: number): string[] {
+    this.width = Math.max(1, width - 2)
+    const head = [theme.heading(t('model.title')), '']
+    const tail = this.message ? [theme.error(this.message)] : []
+    if (!this.choices) return clip([...head, theme.muted(t('model.loading'))].slice(0, Math.max(0, height)), width)
+    const entries = this.entries()
+    if (!entries.length) return clip([...head, theme.muted(t('model.empty')), ...tail].slice(0, Math.max(0, height)), width)
+    const current = this.host.config.model
+    const rows = entries.map((entry, index) => {
+      const marker = index === this.selected ? '❯' : ' '
+      const label = entry.kind === 'model' ? plain(entry.preset.model)
+        : entry.kind === 'connection' ? t('model.connection', { name: plain(entry.name), model: plain(entry.model) })
+          : t('model.newConnection')
+      const meta = entry.kind === 'model' && entry.preset.model === current ? theme.muted(t('model.current')) : ''
+      const text = `${marker} ${truncateAnsi(label, Math.max(1, width - 12), '…')}`
+      return pairedLine(index === this.selected ? theme.accent(text) : text, meta, width)
+    })
+    return clip(choiceRows(head, rows, this.selected, tail, height), width)
+  }
+
+  handle(key: InputKey): void {
+    if (this.disposed) return
+    if (key.name === 'escape' && !key.paste) { this.callbacks.onClose(); return }
+    const count = this.entries().length
+    const move = { up: -1, wheelup: -1, down: 1, wheeldown: 1, pageup: -8, pagedown: 8 }[key.name as 'up']
+    if (move !== undefined && !key.paste) {
+      if (count) this.selected = Math.max(0, Math.min(count - 1, this.selected + move))
+    } else if (key.name === 'enter' && !key.paste) {
+      const entry = this.entries()[this.selected]
+      if (entry) this.choose(entry)
+    } else if (this.editor) {
+      const query = this.editor.value
+      this.editor = editInput(this.editor, key, this.width, false)
+      if (this.editor.value !== query) this.selected = 0
+    }
+    this.changed()
+  }
+
+  dispose(): void { this.disposed = true; this.editor = null }
+
+  private changed(): void { if (!this.disposed) this.callbacks.onChange() }
+
+  private entries(): ModelEntry[] {
+    const needle = (this.editor?.value ?? '').trim().toLocaleLowerCase()
+    const matches = (text: string) => !needle || text.toLocaleLowerCase().includes(needle)
+    const choices = this.choices ?? { models: [], connections: [] }
+    return [
+      ...choices.models.filter(preset => matches(preset.model)).map(preset => ({ kind: 'model', preset }) as const),
+      ...choices.connections.filter(item => !item.active && (matches(item.name) || matches(item.model)))
+        .map(item => ({ kind: 'connection', id: item.id, name: item.name, model: item.model }) as const),
+      ...(needle ? [] : [{ kind: 'setup' } as const]),
+    ]
+  }
+
+  private choose(entry: ModelEntry): void {
+    if (entry.kind === 'setup') { this.callbacks.onSetup?.(); return }
+    if (this.host.status().busy) { this.message = t('model.busy'); return }
+    try {
+      if (entry.kind === 'model') {
+        this.host.selectModel(entry.preset.model, entry.preset)
+        this.callbacks.onNotice?.(t('model.changed', { model: plain(entry.preset.model) }))
+      } else {
+        this.host.switchConnection(entry.id)
+        this.callbacks.onNotice?.(t('model.connectionChanged', { name: plain(entry.name), model: plain(entry.model) }))
+      }
+      this.callbacks.onClose()
+    } catch (caught) {
+      this.message = plain(caught instanceof Error ? caught.message : String(caught))
+    }
   }
 }

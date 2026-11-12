@@ -34,6 +34,8 @@ Markdown 保留稳定块的排版缓存，只更新可变尾部；表格按可�
 | 工具展开收起 / 思考展开收起 | Ctrl+O / Ctrl+T；也可点击标题 |
 | 选择较早的工具或思考 | Alt+↑↓ |
 | 命令菜单 | 输入 `/`，↑↓ 选择、Tab 补全、Enter 执行，Esc 关闭 |
+| 引用文件 | 输入 `@` 和文件名片段，↑↓ 选择、Tab/Enter 插入；发送时工作区内的文件作为附件 |
+| 切换审批模式 | Shift+Tab：逐项确认 → 智能确认 → 规划；只对本次运行生效，不进入完全放行 |
 | 审批 / 查看完整审批详情 | ↑↓ 或数字选择，Enter 确认 / Ctrl+PageUp/PageDown |
 | 复制文本 | Shift+拖动，使用终端自身复制功能 |
 | 停止 / 清空 / 退出 | Esc 停止；Ctrl+C 停止、清空、连按两次退出；Ctrl+D 退出 |
@@ -41,7 +43,19 @@ Markdown 保留稳定块的排版缓存，只更新可变尾部；表格按可�
 
 粘贴是一笔草稿编辑；其中的换行不会自动发送，粘贴数字也不会批准工具。硬件光标始终跟随实际插入点，便于输入法候选窗定位。
 
-命令：`fluxagent` 新建，`fluxagent -c` 继续当前目录最近会话，`fluxagent -r` 浏览历史；会话内 `/new`、`/resume`、`/rename`、`/plan`、`/vibe`、`/help`、`/exit`。历史列表支持搜索、重命名和删除确认。审批菜单替换停用输入区，命令只显示一次；回答后输入区返回原位置。
+命令：`fluxagent` 新建，`fluxagent -c` 继续当前目录最近会话，`fluxagent -r` 浏览历史；会话内 `/new`、`/resume`、`/rename`、`/plan`、`/vibe`、`/model`、`/permissions`、`/compact`、`/todos`、`/help`、`/exit`。`/model` 无参数时打开可筛选的模型与连接列表；`/permissions ask|agent|full` 切换并保存默认审批策略；`/compact` 压缩较早的对话，期间输入的内容在压缩结束后发送。任务运行中，内核任务列表停靠在输入区上方；`/todos` 随时查看完整列表。历史列表支持搜索、重命名和删除确认。审批菜单替换停用输入区，命令只显示一次；回答后输入区返回原位置。
+
+## 无交互模式
+
+```bash
+fluxagent -p "问题"                          # 只输出最终回答
+cat build.log | fluxagent -p "解释报错"      # stdin 拼在问题后
+fluxagent -p "..." --output-format json      # 一行 JSON：outcome、result、conversationId、model、usage、durationMs
+fluxagent -c -p "继续"                        # 接着本目录最近会话
+fluxagent -p "..." --approval agent|full     # 本次运行的审批策略
+```
+
+默认拒绝所有需要批准的操作并把原因写到 stderr；`--approval` 不修改已保存的配置。退出码：完成 0，失败、中断或未配置模型 1，参数错误 2。
 
 ## 数据
 

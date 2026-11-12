@@ -362,7 +362,7 @@ try {
   check('help title starts at the transcript left edge', helpTitle?.indexOf('── FluxAgent') === 1)
   const helpSection = visibleLines().find(line => line.trim() === helpHeading)
   check('help section starts at the transcript left edge', helpSection?.indexOf(helpHeading) === 1)
-  for (const label of ['/new', 'Enter', 'Esc', 'Ctrl+O', 'PageUp', 'Alt+']) {
+  for (const label of ['/new', '/model', 'Enter', 'Shift+Tab', 'Ctrl+O', 'PageUp']) {
     const line = visibleLines().find(line => line.trimStart().startsWith(label))
     check(`help ${label} begins at physical column one`, line?.indexOf(label) === 1)
   }

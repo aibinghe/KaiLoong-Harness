@@ -1,7 +1,7 @@
 import { basename } from 'node:path'
 import type { AgentEventType } from '@fluxos/agent-runtime/agentEngine'
 import { createAgentRuntime, type AgentRuntime } from '@fluxos/agent-runtime/runtime/agentRuntime'
-import type { AgentMode, AgentTurn } from '@fluxos/contracts/agentTypes'
+import type { AgentAttachment, AgentMode, AgentTurn } from '@fluxos/contracts/agentTypes'
 import type { AnyAppendConversationEventInput, AnyConversationEvent, ConversationRunOutcome } from '@fluxos/contracts/conversationEvent'
 import type { FluxAgentConfig } from '@fluxos/models/config'
 import { loadProfile } from '@fluxos/models/profile'
@@ -132,12 +132,12 @@ export class ConversationSession {
     this.conversations.updateConfig(config)
   }
 
-  run(prompt: string): Promise<RunSettlement> {
+  run(prompt: string, attachments: readonly AgentAttachment[] = []): Promise<RunSettlement> {
     if (this.activeRun) throw new Error('This conversation already has a running task')
     if (!this.conversations.isPersistenceHealthy()) {
       throw new Error(this.conversations.getPersistenceHealth().error || 'Conversation persistence is degraded')
     }
-    const running = this.execute(prompt).finally(() => {
+    const running = this.execute(prompt, attachments).finally(() => {
       if (this.activeRun === running) this.activeRun = null
     })
     this.activeRun = running
@@ -188,13 +188,13 @@ export class ConversationSession {
     return conversation
   }
 
-  private async execute(prompt: string): Promise<RunSettlement> {
+  private async execute(prompt: string, attachments: readonly AgentAttachment[]): Promise<RunSettlement> {
     const runId = inputId()
     this.publish(this.normalizer.startRun({ runId, objective: prompt }))
     let outcome: ConversationRunOutcome = 'completed'
     let error: string | undefined
     try {
-      const turns = await this.engine.run(prompt, { userTurnId: runId })
+      const turns = await this.engine.run(prompt, { userTurnId: runId, ...(attachments.length ? { attachments: [...attachments] } : {}) })
       if (turns.some(turn => turn.role === 'assistant' && turn.metadata?.interrupted)) outcome = 'interrupted'
       await this.engine.waitUntilIdle()
     } catch (caught) {

@@ -11,6 +11,10 @@ const COMMANDS: readonly TerminalCommand[] = [
   { name: 'rename', description: 'command.rename' },
   { name: 'plan', description: 'command.plan' },
   { name: 'vibe', description: 'command.vibe' },
+  { name: 'model', description: 'command.model' },
+  { name: 'permissions', description: 'command.permissions' },
+  { name: 'compact', description: 'command.compact' },
+  { name: 'todos', description: 'command.todos' },
   { name: 'help', description: 'command.help' },
   { name: 'exit', description: 'command.exit' },
 ]
