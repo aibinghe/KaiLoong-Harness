@@ -55,8 +55,11 @@ function visibleLines(): string[] {
 }
 const viewport = () => visibleLines().join('\n')
 function geometry(): { upper: number; lower: number } {
-  const rules = visibleLines().flatMap((line, row) => /^\s*─{8,}\s*$/.test(line) ? [row] : [])
-  return { upper: rules.at(-2) ?? -1, lower: rules.at(-1) ?? -1 }
+  // The composer frame is the rounded box whose first row holds the `›` prompt.
+  const lines = visibleLines().map(line => line.trim())
+  const upper = lines.findIndex((line, row) => /^╭─{8,}╮$/.test(line) && /^│ › /.test(lines[row + 1] ?? ''))
+  const lower = upper < 0 ? -1 : lines.findIndex((line, row) => row > upper && /^╰─{8,}╯$/.test(line))
+  return { upper, lower }
 }
 const activity = () => visibleLines()[geometry().upper - 1]?.trim() ?? ''
 const sameGeometry = (a: ReturnType<typeof geometry>, b: ReturnType<typeof geometry>) => a.upper === b.upper && a.lower === b.lower && a.upper >= 0
@@ -198,7 +201,7 @@ try {
   const prompt = '读一下 notes.txt 然后执行命令'
   await type(prompt)
   const typed = terminal.buffer.active
-  check('hardware cursor matches CJK display cells', typed.cursorX === 3 + stringWidth(prompt) && visibleLines()[typed.cursorY]?.includes(prompt))
+  check('hardware cursor matches CJK display cells', typed.cursorX === 5 + stringWidth(prompt) && visibleLines()[typed.cursorY]?.includes(prompt))
   check('short prompt leaves composer fixed', sameGeometry(geometry(), fixed))
   capture('04-cjk-input')
   await key('\r')
@@ -219,7 +222,7 @@ try {
   }
   await resize(40, 14)
   await key('\x1b[B\x1b[B\x1b[B')
-  check('40x14 approval keeps selected final action visible', /›\s*4\./.test(viewport()) && viewport().includes('拒绝'))
+  check('40x14 approval keeps selected final action visible', /❯\s*4\./.test(viewport()) && viewport().includes('拒绝'))
   capture('matrix-approval-40x14-selected-last')
   await key('\x1b[A\x1b[A\x1b[A')
   await resize(90, 30)
@@ -306,7 +309,7 @@ try {
   const pasted = geometry()
   check('bracketed paste never submits', provider.requests.length === requestCount)
   check('large paste stays within composer', pasted.lower - pasted.upper <= 7 && terminal.buffer.active.cursorY < pasted.lower && terminal.buffer.active.cursorY > pasted.upper)
-  check('pasted terminal controls cannot escape frame', terminal.buffer.active.type === 'alternate' && visibleLines()[0]!.includes('FluxAgent') && terminal.buffer.active.length === rows)
+  check('pasted terminal controls cannot escape frame', terminal.buffer.active.type === 'alternate' && pasted.upper > 0 && pasted.lower > pasted.upper && terminal.buffer.active.length === rows)
   capture('12-paste-clipped')
   await key('\x03')
   await waitFor('paste cleared', text => text.includes(t('input.placeholder')) && !text.includes('PASTE-END'))

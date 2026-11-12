@@ -51,7 +51,8 @@ describe('native transcript presentation', () => {
     const longCall = { ...tool, arguments: { command: 'run-a-very-long-command ' + 'argument '.repeat(30) } }
     const ok = transcript([{ id: 'tool:a', kind: 'tool', call: longCall, result, status: 'completed' }])
     const done = renderTranscript(ok, { width })[0]!
-    expect(stripAnsi(done.text)).toMatch(/(?:exit|退出码) 0/)
+    expect(stripAnsi(done.text)).not.toMatch(/(?:exit|退出码) 0/)
+    expect(stripAnsi(done.text)).toContain('run-a-very-long-command')
     expect(displayWidth(done.text)).toBeLessThanOrEqual(width)
     const failed = transcript([{ id: 'tool:a', kind: 'tool', call: longCall, result: { ...result, output: 'Permission denied while running a long command', isError: true }, status: 'failed' }])
     const error = renderTranscript(failed, { width })[0]!
@@ -106,7 +107,9 @@ describe('native transcript presentation', () => {
         { id: 'tool:a', kind: 'tool', call: tool, result, status: 'completed' },
       ])
       const rows = createTranscriptPresentation().render(state, { width: 80 })
-      const output = rows.map(row => row.text).join('\n')
+      // Only the tool's status bullet is coloured; message text and the tool header text stay in the foreground.
+      const output = rows.map(row => row.text.replace('\x1b[32m●\x1b[39m', '●')).join('\n')
+      expect(rows.find(row => row.id === 'tool:a:header')?.text.startsWith('\x1b[32m●\x1b[39m')).toBe(true)
       expect(output).not.toContain('\x1b[32m')
       expect(output).not.toContain('\x1b[36m')
       expect(rows.find(row => row.blockId === 'u')?.text).not.toContain('\x1b[1m')

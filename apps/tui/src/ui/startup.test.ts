@@ -31,6 +31,7 @@ class StartupHost {
   tasks(): TaskItem[] { return [] }
   listFiles(): Promise<string[]> { return Promise.resolve([]) }
   readonly settings = {}
+  usage() { return { input: 0, output: 0 } }
   projectMcp() { return { untrusted: [], digest: null, errors: [] } }
   skills(): [] { return [] }
   backgroundTasks(): [] { return [] }
@@ -94,7 +95,7 @@ describe('actual startup identity', () => {
     expect(text(frame())).toContain('runtime-model')
     expect(text(frame())).toContain(t('identity.approval.ask'))
     expect(text(frame())).toContain(t('identity.access.workspace'))
-    expect(frame().cursor).toMatchObject({ row: 11, column: 3 })
+    expect(frame().cursor).toMatchObject({ row: 11, column: 5 })
   })
 
   it('abbreviates only the home prefix and retains the active directory when clipping paths', () => {
@@ -124,7 +125,7 @@ describe('actual startup identity', () => {
     const baseline = frame().cursor
     const initial = plain(frame())
     const identity = startupHeader({ width: columns - 3, maxRows: rows - 6, version: '1.2.3-test', workspacePath: host.workspacePath, status: host.status() })
-    const upperRule = initial.findIndex(line => /^─+$/.test(line.trim()))
+    const upperRule = initial.findLastIndex(line => /^╭─+╮$/.test(line.trim()))
     expect(identity.length).toBeGreaterThan(0)
     expect(initial.slice(identity.length, upperRule).every(line => !line.trim())).toBe(true)
     expect(initial.slice(0, identity.length).some(line => line.includes(FLUX_MARK_COMPACT.rows[0]!.trim()))).toBe(true)
@@ -146,7 +147,7 @@ describe('actual startup identity', () => {
     host.agent({ type: 'notification', level: 'error', message: Array.from({ length: 50 }, (_, index) => `STARTUP_NOTICE_${index}`).join('\n') }); tick()
     expect(text(frame())).toContain('STARTUP_NOTICE_49')
     const lastNotice = plain(frame()).findIndex(line => line.includes('STARTUP_NOTICE_49'))
-    const upperRule = plain(frame()).findIndex(line => /^─+$/.test(line.trim()))
+    const upperRule = plain(frame()).findLastIndex(line => /^╭─+╮$/.test(line.trim()))
     expect(lastNotice).toBeLessThan(upperRule)
     expect(frame().cursor?.row).toBe(37)
   })

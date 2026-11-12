@@ -7,6 +7,7 @@ export const theme = {
   accent: chalk.cyan,
   user: (value: string) => value,
   muted: chalk.dim,
+  thinking: chalk.dim.italic,
   ok: chalk.green,
   error: chalk.red,
   warning: chalk.yellow,

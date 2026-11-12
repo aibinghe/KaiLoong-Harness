@@ -24,6 +24,7 @@ class LayoutHost {
   tasks(): TaskItem[] { return [] }
   listFiles(): Promise<string[]> { return Promise.resolve([]) }
   readonly settings = {}
+  usage() { return { input: 0, output: 0 } }
   projectMcp() { return { untrusted: [], digest: null, errors: [] } }
   skills(): [] { return [] }
   backgroundTasks(): [] { return [] }
@@ -54,7 +55,14 @@ class LayoutHost {
 const mounted: TerminalApp[] = []
 const plain = (frame: TerminalFrame) => frame.lines.map(stripAnsi)
 const text = (frame: TerminalFrame) => plain(frame).join('\n')
-const rules = (frame: TerminalFrame) => plain(frame).flatMap((line, index) => /^─+$/.test(line.trim()) ? [index] : [])
+/** The composer frame: a rounded top whose next row holds the `›` prompt, and its matching bottom. */
+const rules = (frame: TerminalFrame) => {
+  const rows = plain(frame).map(line => line.trim())
+  const top = rows.findIndex((line, index) => /^╭─+╮$/.test(line) && /^│ › /.test(rows[index + 1] ?? ''))
+  if (top < 0) return []
+  const bottom = rows.findIndex((line, index) => index > top && /^╰─+╯$/.test(line))
+  return bottom < 0 ? [top] : [top, bottom]
+}
 const tick = () => vi.advanceTimersByTime(35)
 const paste = (app: TerminalApp, value: string) => { app.write(`\x1b[200~${value}\x1b[201~`); tick() }
 
@@ -139,7 +147,7 @@ describe('native screen layout through user input and host events', () => {
     expect(lower! - upper! - 1).toBe(6)
     expect(text(frame())).toContain('ROW_11 中文👩‍💻')
     expect(text(frame())).not.toContain('ROW_0 ')
-    expect(frame().cursor).toMatchObject({ row: lower! - 1, column: 3 + displayWidth('ROW_11 中文👩‍💻') })
+    expect(frame().cursor).toMatchObject({ row: lower! - 1, column: 5 + displayWidth('ROW_11 中文👩‍💻') })
     app.write('\r'); tick()
     expect(host.submitted).toEqual([value])
     expect(rules(frame())[1]! - rules(frame())[0]! - 1).toBe(1)
@@ -231,15 +239,15 @@ describe('native screen layout through user input and host events', () => {
 
   it('uses the drawn Unicode wrap boundary for up and down editing, including the final insertion row', () => {
     const { app, host, frame } = mount(20, 20)
-    // Fifteen cells exactly fill the editable rail at this terminal width.
-    paste(app, '中文👩‍💻abcdefghi')
-    expect(frame().cursor?.column).toBe(3)
+    // Eleven cells exactly fill the editable rail inside the composer frame at this terminal width.
+    paste(app, '中文👩‍💻abcde')
+    expect(frame().cursor?.column).toBe(5)
     const wrappedRow = frame().cursor!.row
     app.write('\x1b[A'); tick()
-    expect(frame().cursor).toMatchObject({ row: wrappedRow - 1, column: 3 })
+    expect(frame().cursor).toMatchObject({ row: wrappedRow - 1, column: 5 })
     app.write('X'); tick()
     app.write('\r'); tick()
-    expect(host.submitted).toEqual(['X中文👩‍💻abcdefghi'])
+    expect(host.submitted).toEqual(['X中文👩‍💻abcde'])
     app.resize(13, 10); tick()
     expect(frame().columns).toBe(13); expect(frame().rows).toBe(10)
     paste(app, '中👩‍💻文界面精确')
@@ -253,15 +261,15 @@ describe('native screen layout through user input and host events', () => {
     const source = Array.from({ length: 100 }, (_, index) => `ROW_${String(index).padStart(3, '0')} ${'中文精确布局'.repeat(3)}`).join('\n')
     host.agent({ type: 'stream:delta', text: source }); tick()
     app.write('\x1b[5~'); tick()
-    const anchor = plain(frame())[2]!.match(/ROW_\d+/)?.[0]
+    const anchor = plain(frame())[1]!.match(/ROW_\d+/)?.[0]
     expect(anchor).toBeTruthy()
     host.agent({ type: 'stream:delta', text: '\nLATEST_AFTER_READING' }); tick()
-    expect(plain(frame())[2]).toContain(anchor!)
+    expect(plain(frame())[1]).toContain(anchor!)
     expect(text(frame())).not.toContain('LATEST_AFTER_READING')
     app.resize(46, 30); tick()
-    expect(plain(frame())[2]).toContain(anchor!)
+    expect(plain(frame())[1]).toContain(anchor!)
     host.agent({ type: 'stream:delta', text: '\nLATEST_AFTER_RESIZE' }); tick()
-    expect(plain(frame())[2]).toContain(anchor!)
+    expect(plain(frame())[1]).toContain(anchor!)
     app.write('\x1b[1;5F'); tick()
     expect(text(frame())).toContain('LATEST_AFTER_RESIZE')
     host.agent({ type: 'stream:delta', text: '\nLATEST_FOLLOWING' }); tick()
@@ -277,14 +285,14 @@ describe('native screen layout through user input and host events', () => {
       { id: 'after', role: 'assistant', content: paragraphs('AFTER'), timestamp: 3 },
     ]); tick()
     app.write('\x1b[1;3A'); tick() // Reveal the tool header at the transcript's first row.
-    expect(plain(frame())[2]).toContain('▸')
+    expect(plain(frame())[1]).toContain('▸')
     app.write('\x1b[5~'); tick()
     app.write('\x1b[<64;2;3M'); tick() // Three more rows puts that header at the upper footer rule.
     const upperRule = rules(frame())[0]!
     app.write(`\x1b[<0;2;${upperRule + 1}M`); tick()
     app.write('\x1b[1;3A'); tick()
-    expect(plain(frame())[2]).toContain('▸')
-    expect(plain(frame())[2]).not.toContain('▾')
+    expect(plain(frame())[1]).toContain('▸')
+    expect(plain(frame())[1]).not.toContain('▾')
   })
 
   it('invalidates the physical screen on Ctrl+L and keeps all geometry stable', () => {

@@ -77,8 +77,12 @@ export function toolResultSummary(call: ToolCall, result: ToolResult): { text: s
   const change = result.changeSummary
   if (change) {
     if (change.operation === 'delete') return { text: english() ? 'deleted' : '已删除', tone: 'muted' }
-    const counts = [change.addedLines === undefined ? '' : `+${change.addedLines}`, change.removedLines === undefined ? '' : `−${change.removedLines}`].filter(Boolean)
-    return { text: counts.join(' ') || (english() ? 'Updated' : '已修改'), tone: 'muted' }
+    const plural = (count: number) => count === 1 ? 'line' : 'lines'
+    const counts = english()
+      ? [change.addedLines ? `added ${change.addedLines} ${plural(change.addedLines)}` : '', change.removedLines ? `removed ${change.removedLines} ${plural(change.removedLines)}` : '']
+      : [change.addedLines ? `新增 ${change.addedLines} 行` : '', change.removedLines ? `删除 ${change.removedLines} 行` : '']
+    const text = counts.filter(Boolean).join(english() ? ', ' : '，')
+    return { text: text ? (english() ? text[0]!.toUpperCase() + text.slice(1) : text) : (english() ? 'Updated' : '已修改'), tone: 'muted' }
   }
   const data = result.data
   if (data?.kind === 'command') {
@@ -117,6 +121,8 @@ export function toolResultSummary(call: ToolCall, result: ToolResult): { text: s
 export interface DiffPreviewLine {
   kind: DiffLine['kind'] | 'gap'
   text: string
+  /** Line number in the file after the change (before it, for removals). */
+  line?: number
 }
 
 /** Small changed-lines preview, without the full hunk context. */
@@ -127,7 +133,8 @@ export function diffPreview(before: string, after: string, maxLines = 8): DiffPr
     if (lines.length) lines.push({ kind: 'gap', text: '…' })
     for (const line of hunk.lines) {
       if (line.kind === 'context') continue
-      lines.push({ kind: line.kind, text: line.text })
+      const number = line.kind === 'remove' ? line.oldLine : line.newLine
+      lines.push({ kind: line.kind, text: line.text, ...(number === undefined ? {} : { line: number }) })
       if (lines.length >= maxLines) return [...lines, { kind: 'gap', text: '…' }]
     }
   }

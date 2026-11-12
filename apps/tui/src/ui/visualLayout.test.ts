@@ -19,6 +19,7 @@ class VisualHost {
   tasks(): TaskItem[] { return [] }
   listFiles(): Promise<string[]> { return Promise.resolve([]) }
   readonly settings = {}
+  usage() { return { input: 0, output: 0 } }
   projectMcp() { return { untrusted: [], digest: null, errors: [] } }
   skills(): [] { return [] }
   backgroundTasks(): [] { return [] }
@@ -46,7 +47,14 @@ const originalColorLevel = chalk.level
 const tick = () => vi.advanceTimersByTime(35)
 const lines = (frame: TerminalFrame) => frame.lines.map(stripAnsi)
 const text = (frame: TerminalFrame) => lines(frame).join('\n')
-const rules = (frame: TerminalFrame) => lines(frame).flatMap((line, index) => /^─+$/.test(line.trim()) ? [index] : [])
+/** The composer frame: a rounded top whose next row holds the `›` prompt, and its matching bottom. */
+const rules = (frame: TerminalFrame) => {
+  const rows = lines(frame).map(line => line.trim())
+  const top = rows.findIndex((line, index) => /^╭─+╮$/.test(line) && /^│ › /.test(rows[index + 1] ?? ''))
+  if (top < 0) return []
+  const bottom = rows.findIndex((line, index) => index > top && /^╰─+╯$/.test(line))
+  return bottom < 0 ? [top] : [top, bottom]
+}
 const tool: ToolCall = { id: 'visual-command', name: 'run_command', arguments: { command: 'printf APPROVAL_REVIEW_ONLY' } }
 const result: ToolResult = { toolCallId: tool.id, name: tool.name, output: 'STDOUT_PLAIN\nnext line', isError: false,
   data: { kind: 'command', command: 'printf APPROVAL_REVIEW_ONLY', stdout: 'STDOUT_PLAIN\nnext line', stderr: '', process: { state: 'exited', exitCode: 0 }, expectedExitCodes: [0] } }
@@ -72,7 +80,7 @@ describe('terminal visual structure', () => {
     const [upper, lower] = rules(frame())
     expect(rules(frame())).toHaveLength(2)
     expect(lower! - upper! - 1).toBe(1)
-    expect(frame().cursor).toMatchObject({ row: lower! - 1, column: 3 })
+    expect(frame().cursor).toMatchObject({ row: lower! - 1, column: 5 })
     expect(lower).toBe(rows - 2)
     expect(lines(frame()).at(-1)).toContain('layout-model')
     expect(lines(frame()).at(-1)?.startsWith('   ')).toBe(true)
@@ -99,13 +107,13 @@ describe('terminal visual structure', () => {
     expect(text(frame()).match(/STDOUT_PLAIN/g)).toHaveLength(1)
   })
 
-  it('retains a clipped conversation title in the narrow header', () => {
+  it('keeps no persistent header once a conversation is open', () => {
     const { host, frame } = scene(40, 14)
     host.emit({ type: 'conversation', reason: 'switched', conversationId: 'long-title', title: 'CONTEXT_TITLE '.repeat(8), turns: [] }); tick()
-    expect(lines(frame())[0]).toContain('FluxAgent')
-    expect(lines(frame())[0]).toContain('CONTEXT_TITLE')
-    expect(lines(frame())[0]).toContain('…')
-    expect(displayWidth(lines(frame())[0]!)).toBeLessThanOrEqual(39)
+    expect(lines(frame())[0]!.trim()).toBe('')
+    expect(text(frame())).not.toContain('FluxAgent v')
+    // The title appears once, in the transcript notice that reports the switch.
+    expect(lines(frame()).find(line => line.includes('CONTEXT_TITLE'))?.trim().startsWith('Opened:')).toBe(true)
   })
 
   it('opens matching slash commands above a fixed composer and executes the selected help action', () => {
@@ -119,7 +127,7 @@ describe('terminal visual structure', () => {
     app.write('\r'); tick()
     expect(text(frame())).toContain('Commands')
     expect(text(frame())).toContain('/new')
-    expect(frame().cursor).toMatchObject({ row: inputRow, column: 3 })
+    expect(frame().cursor).toMatchObject({ row: inputRow, column: 5 })
     expect(rules(frame())).toEqual(baseline)
   })
 
@@ -129,13 +137,13 @@ describe('terminal visual structure', () => {
     expect(text(frame())).toContain('Open conversation history')
     expect(text(frame())).toContain('Rename the current conversation')
     app.write('\x1b[B\t'); tick()
-    expect(lines(frame())[frame().cursor!.row]).toBe(' › /rename ')
-    expect(frame().cursor?.column).toBe(11)
+    expect(lines(frame())[frame().cursor!.row]).toMatch(/^ │ › \/rename +│$/)
+    expect(frame().cursor?.column).toBe(13)
     expect(text(frame())).not.toContain('Rename the current conversation')
     app.write('\x15/r'); tick()
     expect(text(frame())).toContain('Rename the current conversation')
     app.write('\x1b'); vi.advanceTimersByTime(65)
-    expect(lines(frame())[frame().cursor!.row]).toBe(' › /r')
+    expect(lines(frame())[frame().cursor!.row]).toMatch(/^ │ › \/r +│$/)
     expect(text(frame())).not.toContain('Rename the current conversation')
   })
 
@@ -155,7 +163,7 @@ describe('terminal visual structure', () => {
     const commandUnderPointer = lines(frame())[toolY]!.match(/\/(new|resume|rename|plan|vibe|help|exit)\b/)?.[1]
     expect(commandUnderPointer).toBeTruthy()
     app.write(`\x1b[<0;3;${toolY + 1}M`); tick()
-    expect(lines(frame())[frame().cursor!.row]).toBe(` › /${commandUnderPointer} `)
+    expect(lines(frame())[frame().cursor!.row]).toMatch(new RegExp(`^ │ › /${commandUnderPointer} +│$`))
     expect(lines(frame()).find(line => line.includes('APPROVAL_REVIEW_ONLY'))).toContain('▸')
     expect(text(frame())).not.toContain('HIDDEN_OUTPUT_19')
   })

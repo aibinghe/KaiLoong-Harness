@@ -160,7 +160,7 @@ describe('terminal Markdown and tool evidence', () => {
   it('strips cursor controls, hyperlinks and raw SGR from untrusted source', () => {
     expect(sanitizeTerminalText('before\x1b[2J\x1b[31mred\x1b[0m\x1b]8;;https://bad\x07link\x1b]8;;\x07\x00after')).toBe('beforeredlinkafter')
   })
-  it('previews changed lines', () => {
-    expect(diffPreview('a\nb\nc\n', 'a\nB\nc\n')).toEqual([{ kind: 'remove', text: 'b' }, { kind: 'add', text: 'B' }])
+  it('previews changed lines with their line numbers', () => {
+    expect(diffPreview('a\nb\nc\n', 'a\nB\nc\n')).toEqual([{ kind: 'remove', text: 'b', line: 2 }, { kind: 'add', text: 'B', line: 2 }])
   })
 })

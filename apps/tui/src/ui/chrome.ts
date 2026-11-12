@@ -36,6 +36,19 @@ export function pairedLine(left: string, right: string, width: number): string {
   return left + ' '.repeat(gap) + right
 }
 
+/** Pads styled text with spaces to an exact display width, truncating when it is wider. */
+export function fitWidth(text: string, width: number): string {
+  const fitted = truncateAnsi(text, Math.max(0, width), '…')
+  return fitted + ' '.repeat(Math.max(0, width - displayWidth(fitted)))
+}
+
+/** A rounded frame; content rows get one column of padding on each side. */
+export function boxRows(content: readonly string[], width: number, paint: (text: string) => string): string[] {
+  const inner = Math.max(0, width - 4)
+  const rule = '─'.repeat(Math.max(0, width - 2))
+  return [paint(`╭${rule}╮`), ...content.map(line => `${paint('│')} ${fitWidth(line, inner)} ${paint('│')}`), paint(`╰${rule}╯`)]
+}
+
 export function fittingHint(candidates: readonly string[], width: number): string {
   return candidates.find(candidate => displayWidth(candidate) <= width) ?? ''
 }

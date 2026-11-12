@@ -2,7 +2,7 @@ import { Lexer, walkTokens } from 'marked'
 import { getLocale, t } from '../i18n'
 import { displayWidth, truncateAnsi, wrapAnsi } from '../terminal/index.js'
 import { markdownBlockSeparator, renderMarkdown, theme } from './markdown'
-import { isCompactRetrieval, resultDiff, sanitizeTerminalText, toolEvidenceOutput, toolResultSummary, toolTarget, toolTitle } from './toolPresentation'
+import { isCompactRetrieval, resultDiff, sanitizeTerminalText, toolEvidenceOutput, toolResultSummary, toolTarget, toolTitle, type DiffPreviewLine } from './toolPresentation'
 import type { Block, TranscriptState } from './transcript'
 
 export interface TranscriptRow {
@@ -126,6 +126,15 @@ function markdownRows(block: Block, source: string, width: number, streaming: bo
   return { rows, markdown }
 }
 
+/** `  12 + text`: the line number stays dim, the sign and text carry the change colour. */
+function diffText(line: DiffPreviewLine): string {
+  const value = sanitizeTerminalText(line.text)
+  const number = theme.muted((line.line === undefined ? '' : String(line.line)).padStart(4))
+  if (line.kind === 'add') return `${number} ${theme.add(`+ ${value}`)}`
+  if (line.kind === 'remove') return `${number} ${theme.remove(`- ${value}`)}`
+  return `${number} ${theme.muted(`  ${value}`)}`
+}
+
 function toolRows(block: Extract<Block, { kind: 'tool' }>, options: TranscriptPresentationOptions): TranscriptRow[] {
   const { width } = options, selected = options.selectedBlockId === block.id
   const requestedExpanded = options.expanded?.has(block.id) ?? false
@@ -137,10 +146,12 @@ function toolRows(block: Extract<Block, { kind: 'tool' }>, options: TranscriptPr
   const output = result ? sanitizeTerminalText(declined ? result.output : toolEvidenceOutput(block.call, result)) : ''
   const command = result?.data?.kind === 'command' ? result.data : undefined
   const failed = block.status === 'failed' && !declined, interrupted = block.status === 'interrupted'
-  const marker = block.status === 'running' ? theme.muted(SPINNER[(options.spinnerFrame ?? 0) % SPINNER.length]!) : '●'
+  // The bullet carries the outcome; the header text stays neutral.
+  const marker = block.status === 'running' ? theme.muted(SPINNER[(options.spinnerFrame ?? 0) % SPINNER.length]!)
+    : declined || interrupted ? theme.muted('●') : failed ? theme.error('●') : theme.ok('●')
   const exit = command?.process.state === 'exited' ? command.process.exitCode : undefined
   const status = declined ? (en() ? 'Denied' : '已拒绝') : interrupted ? (en() ? 'interrupted' : '已中断') : failed ? `${en() ? 'failed' : '失败'}${typeof exit === 'number' ? ` (${exit})` : ''}`
-    : typeof exit === 'number' ? `${en() ? 'exit' : '退出码'} ${exit}` : command?.process.state === 'running' ? (en() ? 'background' : '后台运行') : ''
+    : command?.process.state === 'running' ? (en() ? 'background' : '后台运行') : ''
   const statusPaint = declined ? theme.muted : failed ? theme.error : interrupted ? theme.warning : theme.muted
   const statusText = status ? statusPaint(status) : ''
   const verb = theme.heading(sanitizeTerminalText(title.verb))
@@ -157,14 +168,18 @@ function toolRows(block: Extract<Block, { kind: 'tool' }>, options: TranscriptPr
     }
     appendEvidence(context.join('\n'), 'metadata', theme.muted)
     appendEvidence(output, 'output', failed ? theme.error : (text: string) => text)
-    for (let index = 0; index < diff.length; index++) {
-      const line = diff[index]!, value = sanitizeTerminalText(line.text)
-      appendEvidence(line.kind === 'add' ? theme.add(`+ ${value}`) : line.kind === 'remove' ? theme.remove(`− ${value}`) : theme.muted(value), `diff:${index}`)
-    }
+    diff.forEach((line, index) => appendEvidence(diffText(line), `diff:${index}`))
     if (result && !rows.length) appendEvidence(en() ? '(No output)' : '（无输出）', 'empty', theme.muted)
     return rows
   }
   let fullRows = buildFullRows(metadata)
+  const changeRows = (limit: number): TranscriptRow[] => {
+    const shown = diff.slice(0, limit)
+    const rows = shown.flatMap((line, index) => linesFor(block, diffText(line), width, '    ', '    ').map(row => ({ ...row, id: `${block.id}:change:${index}:${row.id}` })))
+    if (diff.length > shown.length) rows.push({ id: `${block.id}:change-more`, blockId: block.id, kind: 'tool',
+      text: truncateAnsi(theme.muted(`    … ${diff.length - shown.length} ${en() ? 'more lines' : '行未展开'}`), width), sourceOffset: 0, sourceLine: 0 })
+    return rows
+  }
 
   const compactSummary = Boolean(result && !failed && !interrupted && (isCompactRetrieval(block.call) || result.changeSummary))
   let collapsed: TranscriptRow[] = []
@@ -174,6 +189,8 @@ function toolRows(block: Extract<Block, { kind: 'tool' }>, options: TranscriptPr
   } else if (compactSummary) {
     const label = !output && !diff.length ? (en() ? '(No output)' : '（无输出）') : summary?.text || (en() ? 'Completed' : '已完成')
     collapsed = linesFor(block, theme.muted(label), width, theme.muted('  ⎿ '), '    ').map(row => ({ ...row, id: `${block.id}:summary:${row.id}` }))
+    // Edits show what changed without being opened, like a reviewer's glance at the hunk.
+    if (result?.changeSummary && diff.length) collapsed.push(...changeRows(6))
   } else if (result) {
     // Preview actual command evidence; command/cwd context is available when
     // expanded. Budget is two physical content rows plus one omission hint.
@@ -220,7 +237,7 @@ function renderBlock(block: Block, options: TranscriptPresentationOptions, previ
       const duration = block.active && block.startedAt !== undefined ? (options.now ?? Date.now()) - block.startedAt : block.durationMs
       const label = block.active ? `${en() ? 'Thinking…' : '思考中…'} ${seconds(duration)}s` : block.durationMs === undefined ? (en() ? 'Thought' : '已思考') : t('thinking.done', { seconds: seconds(duration) })
       const interrupted = block.interrupted ? (en() ? ' · interrupted' : ' · 已中断') : ''
-      const rows: TranscriptRow[] = [{ id: `${block.id}:header`, blockId: block.id, kind: 'thinking', text: truncateAnsi(theme.muted(`∴ ${label}${interrupted}`) + (options.selectedBlockId === block.id ? theme.accent(`  ${expanded ? '▾' : '▸'} Ctrl+T`) : ''), width), sourceOffset: -1, sourceLine: -1, toggleable: true, expanded }]
+      const rows: TranscriptRow[] = [{ id: `${block.id}:header`, blockId: block.id, kind: 'thinking', text: truncateAnsi(theme.thinking(`∴ ${label}${interrupted}`) + (options.selectedBlockId === block.id ? theme.accent(`  ${expanded ? '▾' : '▸'} Ctrl+T`) : ''), width), sourceOffset: -1, sourceLine: -1, toggleable: true, expanded }]
       if (!expanded) return { rows }
       const rendered = markdownRows(block, block.text, width, Boolean(block.active), previous, '  ', '  ')
       return { rows: [...rows, ...rendered.rows.map(row => ({ ...row, text: theme.muted(row.text) }))], markdown: rendered.markdown }

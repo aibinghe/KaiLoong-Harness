@@ -5,14 +5,14 @@ import { t } from '../i18n'
 import { isModelConfigured, type HostEvent, type SubmitOptions, type TaskItem, type TerminalHost } from '../host/terminalHost'
 import { createFrame, displayWidth, sanitizeText, TranscriptViewportModel, truncateAnsi, wrapAnsi, type TerminalFrame } from '../terminal'
 import { matchCommands, parseCommand } from './commands'
-import { fittingHint, pairedLine, screenGeometry } from './chrome'
+import { boxRows, fittingHint, fitWidth, pairedLine, screenGeometry } from './chrome'
 import { editInput } from './editorInput'
 import { backspace, cursorPosition, emptyEditor, insert, layout, moveVertical, type EditorState } from './editorModel'
 import { insertMention, mentionAt, rankFiles } from './fileMentions'
 import { BashesForm, ModelForm, ResumeForm, RewindForm, SetupForm, type NativeForm } from './forms'
 import { InputDecoder, type InputKey } from './input'
 import { theme } from './markdown'
-import { permissionBadge, reasoningLabel, startupHeader, workspaceLabel } from './startup'
+import { startupHeader } from './startup'
 import { createTranscriptPresentation, type TranscriptRow } from './screenPresentation'
 import { appendBlock, blocksFromTurns, createTranscript, reduceAgentEvent, settleTranscript, shellBlock, type Block } from './transcript'
 import { proposedDiff, toolTitle } from './toolPresentation'
@@ -37,7 +37,8 @@ interface RequestState {
   editor: EditorState
   scroll: number
 }
-const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
+const SPINNER = ['·', '✢', '✳', '✶', '✻', '✽', '✻', '✶', '✳', '✢']
+const compactCount = (value: number) => value >= 1000 ? `${(value / 1000).toFixed(value >= 10_000 ? 0 : 1)}k` : String(value)
 const permissionKeys = { 'allow-once': 'approval.allowOnce', 'allow-run': 'approval.allowRun', 'allow-session': 'approval.allowSession', deny: 'approval.deny' } as const
 const isPermission = (request: PendingRequest) => request.options.includes('allow-once') && request.options.includes('deny')
 const clean = (text: string) => sanitizeText(text)
@@ -117,6 +118,7 @@ export class TerminalApp {
   private filesAt = 0
   private filesLoading = false
   private runStartedAt = 0
+  private runStartOutput = 0
   private columns: number
   private rows: number
   private title = ''
@@ -131,7 +133,7 @@ export class TerminalApp {
   private contentTop = 2
   private current?: TerminalFrame
   private readonly decoder: InputDecoder
-  private get inputWidth(): number { return Math.max(1, this.columns - 5) }
+  private get inputWidth(): number { return Math.max(1, this.columns - 9) }
 
   constructor(private readonly options: TerminalAppOptions) {
     this.columns = options.columns
@@ -280,6 +282,7 @@ export class TerminalApp {
 
   private startActivity(): void {
     this.runStartedAt = Date.now()
+    this.runStartOutput = this.options.host.usage().output
     clearInterval(this.animation)
     this.animation = setInterval(() => this.invalidate(), 100)
   }
@@ -776,7 +779,7 @@ export class TerminalApp {
     if (request.reason && !['Operation requires approval', 'Request approval mode:'].some(prefix => request.reason!.startsWith(prefix))) body.push(...wrapAnsi(theme.muted(clean(request.reason)), width - 2).map(line => `  ${line}`))
     if (request.queuedCount) body.push(theme.muted(`  ${t('approval.queued', { count: request.queuedCount })}`))
     const choices = state.mode === 'select'
-      ? this.requestOptions(request).map((item, index) => (index === state.selected ? theme.accent : (text: string) => text)(`${index === state.selected ? '›' : ' '} ${index + 1}. ${clean(item.label)}`))
+      ? this.requestOptions(request).map((item, index) => (index === state.selected ? theme.accent : (text: string) => text)(`${index === state.selected ? '❯' : ' '} ${index + 1}. ${clean(item.label)}`))
       : []
     this.visibleRequestActions.clear()
     if (height < (isPermission(request) ? 5 : 3) || width < 24) return height ? [theme.warning(t('approval.resize'))] : []
@@ -822,26 +825,32 @@ export class TerminalApp {
     return [header, ...visible.map(item => todoLine(item, width)), theme.muted(t('todos.more', { count: items.length - visible.length }))]
   }
 
+  /** Left: the non-default mode or a quiet hint. Right: model, branch and context, shortened before they vanish. */
   private statusLine(width: number, hint = ''): string {
     if (this.exitArmed) return theme.warning(t('input.exitAgain'))
-    if (this.options.host.settings.vim) hint = [t(this.vim.mode === 'normal' ? 'vim.normal' : 'vim.insert'), hint].filter(Boolean).join('  ')
-    if (this.customStatus) return pairedLine(truncateAnsi(this.customStatus, Math.max(1, width - displayWidth(hint) - 3), '…'), theme.muted(hint), width)
     const status = this.options.host.status()
+    const cycle = theme.muted(` · ${t('status.cycle')}`)
+    const mode = status.mode === 'plan' ? theme.accent(`⏸ ${t('status.planOn')}`) + cycle
+      : status.approvalPolicy === 'full' ? theme.error(`⏵⏵⏵ ${t('identity.approval.full')}`) + cycle
+        : status.approvalPolicy === 'agent' ? theme.accent(`⏵⏵ ${t('identity.approval.agent')}`) + cycle : ''
+    const extras = [
+      ...(this.options.host.settings.vim ? [t(this.vim.mode === 'normal' ? 'vim.normal' : 'vim.insert')] : []),
+      ...(this.backgroundRunning ? [theme.accent(t('status.background', { count: this.backgroundRunning }))] : []),
+    ]
+    const left = [mode || theme.muted(hint), ...extras.map(item => theme.muted(item))].filter(Boolean).join(theme.muted('  '))
+    if (this.customStatus) return pairedLine(left, this.customStatus, width)
     const percent = status.contextWindow > 0 && status.contextTokens > 0 ? Math.min(100, Math.round(status.contextTokens / status.contextWindow * 100)) : null
-    const mode = t(status.mode === 'plan' ? 'status.mode.plan' : 'status.mode.vibe')
-    const parts = [status.mode === 'plan' ? theme.accent(mode) : theme.muted(mode)]
-    if (width >= 60) parts.push(permissionBadge(status, true))
-    const reasoning = reasoningLabel(status)
-    if (width >= 100 && reasoning) parts.push(theme.accent(reasoning))
-    const git = status.git
-    if (git.enabled && git.snapshot?.branch) parts.push(theme.muted(clean(`${git.snapshot.branch}${git.snapshot.clean ? '' : '*'}`)))
-    if (percent !== null) parts.push((percent >= 80 ? theme.warning : theme.muted)(t('status.ctx', { percent })))
-    if (this.backgroundRunning) parts.push(theme.accent(t('status.background', { count: this.backgroundRunning })))
-    const suffix = parts.join(theme.muted(' · '))
-    const modelWidth = Math.max(6, width - displayWidth(suffix) - 3)
-    const model = theme.heading(truncateAnsi(clean(status.model || t('status.noModel')), modelWidth, '…'))
-    const left = model + theme.muted(' · ') + suffix
-    return pairedLine(left, theme.muted(hint), width)
+    const model = clean(status.model || t('status.noModel'))
+    const git = status.git.enabled && status.git.snapshot?.branch ? clean(`${status.git.snapshot.branch}${status.git.snapshot.clean ? '' : '*'}`) : ''
+    const context = percent === null ? '' : (percent >= 80 ? theme.warning : theme.muted)(t('status.ctx', { percent }))
+    const join = (parts: string[]) => parts.filter(Boolean).join(theme.muted(' · '))
+    const candidates = [join([theme.muted(model), theme.muted(git), context]), join([theme.muted(model), context])]
+    const fits = (start: string, candidate: string) => width - displayWidth(start) - displayWidth(candidate) >= 3
+    const right = candidates.find(candidate => fits(left, candidate))
+    if (right) return pairedLine(left, right, width)
+    // The model outranks the quiet shortcut hint; a mode indicator outranks both.
+    if (!mode && !extras.length) return pairedLine('', candidates.find(candidate => fits('', candidate)) ?? context, width)
+    return pairedLine(left, fits(left, context) ? context : '', width)
   }
 
   private draw(): void {
@@ -853,7 +862,7 @@ export class TerminalApp {
     const value = activeEditor?.value ?? ''
     const shown = masked ? [...new Intl.Segmenter().segment(value)].map(() => '•').join('') : value
     const shownCursor = masked ? [...new Intl.Segmenter().segment(value.slice(0, activeEditor?.cursor ?? 0))].length : activeEditor?.cursor ?? 0
-    const inputLines = layout(shown, Math.max(1, width - 2))
+    const inputLines = layout(shown, Math.max(1, width - 6))
     const position = cursorPosition(inputLines, shownCursor)
     const geometry = screenGeometry(rows, inputLines.length)
     const panel = Boolean(this.request?.mode === 'select' || this.form && !activeEditor)
@@ -861,13 +870,10 @@ export class TerminalApp {
       && !this.transcript.blocks.some(block => !['notice', 'divider'].includes(block.kind))
     const identityRows = showIdentity ? startupHeader({ width, maxRows: Math.max(0, geometry.footerTop - 1),
       workspacePath: this.options.host.workspacePath, status: this.options.host.status(), version: this.options.version }) : []
-    const headerHeight = identityRows.length || geometry.headerHeight
+    // No persistent header: the conversation owns the screen, with one quiet row of margin when there is room.
+    const headerHeight = identityRows.length || Math.min(1, geometry.headerHeight)
     const lines = Array<string>(rows).fill('')
-    const brand = theme.accent('FluxAgent') + (this.options.version ? theme.muted(` v${this.options.version}`) : '')
-    if (identityRows.length) identityRows.forEach((line, index) => { lines[index] = ` ${line}` })
-    else if (headerHeight) lines[0] = ` ${pairedLine(brand, theme.muted(this.title
-      ? truncateAnsi(clean(this.title), Math.max(0, width - displayWidth(brand) - 3), '…')
-      : workspaceLabel(this.options.host.workspacePath, Math.max(0, width - displayWidth(brand) - 3))), width)}`
+    identityRows.forEach((line, index) => { lines[index] = ` ${line}` })
     const now = Date.now()
     const spinnerFrame = Math.floor(now / 100)
     const anchor = !this.viewport.following ? this.renderedRows[this.viewport.offset] : undefined
@@ -880,7 +886,12 @@ export class TerminalApp {
     this.visibleRequestActions.clear()
     this.hiddenRequestDetails = 0
     const baseBodyHeight = Math.max(0, (panel ? rows - 1 : geometry.footerTop) - headerHeight)
-    const requestRows = this.request ? this.requestRows(width, Math.min(14, baseBodyHeight)) : []
+    const requestBudget = Math.min(16, baseBodyHeight)
+    // The approval reads as one framed decision; tiny windows keep the bare layout so the actions stay visible.
+    const framedRequest = Boolean(this.request) && requestBudget >= 8 && width >= 30
+    const requestRows = !this.request ? []
+      : framedRequest ? boxRows(this.requestRows(width - 4, requestBudget - 2), width, theme.accent)
+        : this.requestRows(width, requestBudget)
     const requestStart = (panel ? rows - 1 : geometry.footerTop) - requestRows.length
     // The task list docks above the composer while work runs; approvals take that place.
     const todoRows = this.request || this.form ? [] : this.dockRows(width, Math.min(7, Math.floor(baseBodyHeight / 3)))
@@ -914,34 +925,34 @@ export class TerminalApp {
       if (!this.form && !this.viewport.following) {
         const values = { count: Math.max(0, this.viewport.total - this.viewport.offset - this.viewport.height) }
         activity = theme.muted(fittingHint([t('viewport.follow', values), t('viewport.followCompact', values), '↓ Ctrl+End', '↓'], width))
-      } else if (this.shellCommand) {
-        const suffix = `${Math.floor((now - this.runStartedAt) / 1000)}s  ${t('run.stopHint')}`
-        const label = truncateAnsi(`${SPINNER[spinnerFrame % SPINNER.length]!} ${t('shell.running', { command: clean(this.shellCommand) })}`, Math.max(1, width - displayWidth(suffix) - 2), '…')
-        activity = theme.muted(`${label}  ${suffix}`)
-      } else if (this.busy && !this.request) {
-        const suffix = `${Math.floor((now - this.runStartedAt) / 1000)}s  ${t('run.stopHint')}`
-        const detail = this.compacting ? t('compact.running') : this.transcript.runState?.detail || t('run.working')
-        const label = truncateAnsi(`${SPINNER[spinnerFrame % SPINNER.length]!} ${detail}`, Math.max(1, width - displayWidth(suffix) - 2), '…')
-        activity = theme.muted(`${label}  ${suffix}`)
+      } else if (this.shellCommand || this.busy && !this.request) {
+        const glyph = SPINNER[Math.floor(now / 120) % SPINNER.length]!
+        const produced = this.shellCommand ? 0 : this.options.host.usage().output - this.runStartOutput
+        const meta = [`${Math.floor((now - this.runStartedAt) / 1000)}s`, ...(produced > 0 ? [`↓ ${compactCount(produced)} tokens`] : []), t('run.stopHint')]
+        const suffix = ` (${meta.join(' · ')})`
+        const detail = this.shellCommand ? t('shell.running', { command: clean(this.shellCommand) })
+          : this.compacting ? t('compact.running') : this.transcript.runState?.detail || t('run.working')
+        activity = theme.accent(truncateAnsi(`${glyph} ${clean(detail)}`, Math.max(1, width - displayWidth(suffix)), '…')) + theme.muted(suffix)
       }
       else if (this.form?.editorLabel) activity = theme.muted(this.form.editorLabel)
       else if (this.request) activity = theme.muted(t(this.request.mode === 'deny' ? 'approval.denyReason' : 'question.inputHint'))
-      if (geometry.activityRow !== null) lines[geometry.activityRow] = ` ${truncateAnsi(clean(activity), width)}`
+      if (geometry.activityRow !== null) lines[geometry.activityRow] = ` ${truncateAnsi(activity, width)}`
       const put = (row: number, text: string) => { if (row >= 0 && row < rows - 1) lines[row] = text }
-      put(geometry.topRule, ` ${theme.muted('─'.repeat(width))}`)
+      const rule = '─'.repeat(Math.max(0, width - 2))
+      put(geometry.topRule, ` ${theme.muted(`╭${rule}╮`)}`)
       const editorStart = Math.max(0, position.row - geometry.editorHeight + 1)
       for (let index = 0; index < geometry.editorHeight; index++) {
         const line = inputLines[editorStart + index]
         const placeholder = this.form ? geometry.activityRow === null ? this.form.editorLabel : '' : t(this.request?.mode === 'deny' ? 'approval.reasonPlaceholder' : this.request ? 'question.inputHint' : 'input.placeholder')
         const content = !shown && index === 0 ? theme.muted(placeholder) : clean(line?.text ?? '')
         const marker = !this.form && !this.request && value.startsWith('!') ? theme.warning('› ') : theme.accent('› ')
-        put(geometry.editorTop + index, ` ${index === 0 ? marker : '  '}${content}`)
+        put(geometry.editorTop + index, ` ${theme.muted('│')} ${index === 0 ? marker : '  '}${fitWidth(content, Math.max(0, width - 6))} ${theme.muted('│')}`)
       }
-      put(geometry.bottomRule, ` ${theme.muted('─'.repeat(width))}`)
+      put(geometry.bottomRule, ` ${theme.muted(`╰${rule}╯`)}`)
       const hint = this.form ? t('setup.hint') : this.request ? t('input.answerKeys') : !shown ? t('status.help') : shown.startsWith('!') ? t('shell.hint') : t('input.sendKeys')
       const metadata = this.form || this.request ? theme.muted(truncateAnsi(hint, width - 2, '…')) : this.statusLine(Math.max(1, width - 2), hint)
       lines[geometry.metadataRow] = `   ${metadata}`
-      if (activeEditor) cursor = { row: Math.max(0, Math.min(rows - 2, geometry.editorTop + position.row - editorStart)), column: Math.min(columns - 2, 3 + position.column), visible: true }
+      if (activeEditor) cursor = { row: Math.max(0, Math.min(rows - 2, geometry.editorTop + position.row - editorStart)), column: Math.min(columns - 2, 5 + position.column), visible: true }
     }
     const commands = this.commandSuggestions()
     const menu = commands.length
@@ -957,7 +968,7 @@ export class TerminalApp {
       menu.slice(start, start + count).forEach((item, offset) => {
         const description = item.description && width >= 30 ? `  ${theme.muted(item.description)}` : ''
         const label = truncateAnsi(item.name + ' '.repeat(Math.max(0, (description ? 14 : 0) - displayWidth(item.name))) + description, Math.max(1, width - 2), '…')
-        lines[top + offset + 1] = ` ${start + offset === selected ? theme.accent('› ' + label) : '  ' + label}`
+        lines[top + offset + 1] = ` ${start + offset === selected ? theme.accent('❯ ' + label) : '  ' + label}`
         this.commandMenuRows.set(top + offset + 1, start + offset)
       })
     }

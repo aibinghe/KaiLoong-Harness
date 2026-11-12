@@ -3,6 +3,7 @@ import type { HostStatus } from '../host/terminalHost'
 import { t } from '../i18n'
 import { displayWidth, truncateAnsi } from '../terminal'
 import { FLUX_MARK_COMPACT, FLUX_MARK_TIGHT } from './brandMark'
+import { boxRows } from './chrome'
 import { theme } from './markdown'
 import { sanitizeTerminalText } from './toolPresentation'
 
@@ -61,27 +62,37 @@ export interface StartupHeaderOptions {
   status: HostStatus
 }
 
-/** Actual session context forms the startup identity; there is no welcome copy. */
+/** Actual session context forms the startup identity: a quiet card, no welcome copy. */
 export function startupHeader({ width, maxRows, version, workspacePath, status }: StartupHeaderOptions): string[] {
   if (maxRows < 5 || width < 25) return []
-  const mark = width >= 68 ? FLUX_MARK_COMPACT : width >= 52 ? FLUX_MARK_TIGHT : null
-  const infoWidth = Math.max(1, width - (mark ? mark.width + 3 : 0))
+  const boxed = maxRows >= 7 && width >= 34
+  const inner = boxed ? width - 4 : width
+  const mark = boxed && inner >= 64 ? FLUX_MARK_COMPACT : boxed && inner >= 48 ? FLUX_MARK_TIGHT : null
+  const infoWidth = Math.max(1, inner - (mark ? mark.width + 3 : 0))
+  const keys = { model: t('identity.key.model'), provider: t('identity.key.provider'), cwd: t('identity.key.cwd'), access: t('identity.key.access') }
+  // Labels need the card's width; the bare narrow fallback spends every column on values.
+  const keyWidth = boxed ? Math.max(...Object.values(keys).map(key => displayWidth(key))) + 2 : 0
+  const valueWidth = Math.max(1, infoWidth - keyWidth)
+  const row = (key: string, value: string) => truncateAnsi((keyWidth ? theme.muted(key + ' '.repeat(Math.max(0, keyWidth - displayWidth(key)))) : '') + value, infoWidth, '…')
   const title = theme.heading('FluxAgent') + (version ? theme.muted(` v${plain(version)}`) : '')
-  const model = theme.heading(plain(status.model || t('status.noModel')))
   const reasoning = reasoningLabel(status)
   const effort = reasoning ? `  ${theme.accent(reasoning)}` : ''
-  const modelLine = truncateAnsi(model, Math.max(1, infoWidth - displayWidth(effort)), '…') + effort
+  const model = truncateAnsi(plain(status.model || t('status.noModel')), Math.max(1, valueWidth - displayWidth(effort)), '…') + effort
   const provider = providers[status.provider] ?? (status.provider === 'custom' ? t('identity.provider.custom') : plain(status.provider))
-  const connection = theme.muted(`${provider || t('status.noModel')} · API`)
-  const path = theme.muted(workspaceLabel(workspacePath, infoWidth))
   const permissions = permissionBadge(status)
-  const splitPermissions = displayWidth(permissions) > infoWidth
-  const permissionRows = splitPermissions ? [permissionBadge(status, true), theme.muted(accessLabel(status.capabilityProfile))] : [permissions]
-  // The two permission dimensions remain whole. In a very short window the
-  // provider line yields its slot rather than hiding an access boundary.
-  const info = [title, modelLine, ...(!splitPermissions || maxRows >= 6 ? [connection] : []), path, ...permissionRows]
-    .map(line => truncateAnsi(line, infoWidth, '…'))
-  const top = maxRows >= info.length + 2 ? [''] : []
-  const bottom = maxRows >= info.length + 2 ? [''] : []
-  return [...top, ...info.map((line, index) => mark ? theme.accent((mark.rows[index] ?? '').padEnd(mark.width)) + '   ' + line : line), ...bottom]
+  // The two permission dimensions stay whole; a narrow card gives the access boundary its own row.
+  const permissionRows = displayWidth(permissions) > valueWidth
+    ? [row(keys.access, permissionBadge(status, true)), row('', theme.muted(accessLabel(status.capabilityProfile)))]
+    : [row(keys.access, permissions)]
+  const info = [
+    truncateAnsi(title, infoWidth, '…'),
+    row(keys.model, model),
+    ...(permissionRows.length === 1 || maxRows >= 8 ? [row(keys.provider, `${provider || t('status.noModel')} · API`)] : []),
+    row(keys.cwd, workspaceLabel(workspacePath, valueWidth)),
+    ...permissionRows,
+  ]
+  const content = info.map((line, index) => mark ? theme.accent((mark.rows[index] ?? '').padEnd(mark.width)) + '   ' + line : line)
+  // The card hugs its content; a wide terminal does not stretch it into an empty banner.
+  const card = boxed ? boxRows(content, Math.min(width, Math.max(...content.map(line => displayWidth(line))) + 4), theme.muted) : content
+  return maxRows > card.length ? ['', ...card] : card
 }

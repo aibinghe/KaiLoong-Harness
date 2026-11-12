@@ -94,7 +94,8 @@ describe('TerminalApp', () => {
     expect(card).not.toContain('输入问题开始')
     app.stdin.write('1')
     const history = await until(app.all, frame => frame.includes('完成。'))
-    expect(history).toMatch(/执行 echo card-ok\s+退出码 0/)
+    expect(history).toContain('● 执行 echo card-ok')
+    expect(history).not.toContain('退出码 0')
   })
 
   it('denies with a reason typed on the card', async () => {
@@ -253,7 +254,7 @@ describe('TerminalApp batch 1', () => {
     const app = mount(host)
     await until(app.lastFrame, frame => frame.includes('输入问题开始'))
     await type(app.stdin, '看看 @notes-al')
-    await until(app.lastFrame, frame => frame.includes('› @notes-alpha.md'))
+    await until(app.lastFrame, frame => frame.includes('❯ @notes-alpha.md'))
     app.stdin.write('\t')
     await until(app.lastFrame, frame => frame.includes('看看 @notes-alpha.md'))
     app.stdin.write('\r')
