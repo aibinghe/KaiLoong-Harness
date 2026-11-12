@@ -38,6 +38,15 @@
       "ignoreDependencies": [
         "@vscode/ripgrep"
       ]
+    },
+    "apps/tui": {
+      "entry": [
+        "scripts/*.ts"
+      ],
+      "project": [
+        "**/*.{ts,tsx,mjs}",
+        "!dist/**"
+      ]
     }
   }
 }

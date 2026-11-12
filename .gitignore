@@ -19,6 +19,7 @@ dist-desktop/
 release/
 apps/desktop/generated/
 apps/remote-mobile/generated/
+apps/tui/generated/
 coverage/
 *.tsbuildinfo
 *.log

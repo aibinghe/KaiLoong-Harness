@@ -1,0 +1,52 @@
+{
+  "name": "@fluxagent/tui",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "description": "FluxAgent terminal client powered by the FluxOs kernel",
+  "author": "FluxAgent",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/StarWardAI/FluxAgent.git",
+    "directory": "apps/tui"
+  },
+  "bin": {
+    "fluxagent": "dist/cli.mjs"
+  },
+  "files": [
+    "dist/"
+  ],
+  "scripts": {
+    "dev": "tsx src/cli.ts",
+    "build": "node build.mjs",
+    "type-check": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --config vitest.config.mjs",
+    "smoke:pty": "node build.mjs && tsx scripts/pty-smoke.ts"
+  },
+  "dependencies": {
+    "@fluxos/agent-runtime": "*",
+    "@fluxos/contracts": "*",
+    "@fluxos/conversations": "*",
+    "@fluxos/models": "*",
+    "@fluxos/platform": "*",
+    "@fluxos/presentation": "*",
+    "@fluxos/profiles": "*",
+    "chalk": "^6.0.1",
+    "marked": "^18.0.4",
+    "string-width": "^8.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.9",
+    "@xterm/headless": "6.0.0",
+    "esbuild": "^0.28.2",
+    "node-pty": "^1.1.0",
+    "strip-ansi": "^7.1.0",
+    "tsx": "^4.22.2",
+    "typescript": "^5.7.3",
+    "vitest": "^4.1.7"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

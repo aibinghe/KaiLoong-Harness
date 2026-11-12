@@ -39,8 +39,8 @@
     "monaco-editor": "^0.57.0",
     "node-pty": "^1.1.0",
     "qrcode": "^1.5.4",
-    "react": "19.2.7",
-    "react-dom": "19.2.7",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "tsx": "^4.22.2"
   },
   "devDependencies": {

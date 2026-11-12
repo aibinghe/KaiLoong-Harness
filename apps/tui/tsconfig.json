@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "strict": true
+  },
+  "include": ["src/**/*.ts", "build.mjs"],
+  "exclude": ["node_modules", "dist"]
+}
