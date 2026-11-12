@@ -23,6 +23,8 @@ class LayoutHost {
   subscribe(listener: (event: HostEvent) => void) { this.listeners.add(listener); return () => this.listeners.delete(listener) }
   tasks(): TaskItem[] { return [] }
   listFiles(): Promise<string[]> { return Promise.resolve([]) }
+  skills(): [] { return [] }
+  backgroundTasks(): [] { return [] }
   emit(event: HostEvent) {
     if (event.type === 'run') this.busy = event.status === 'started'
     for (const listener of this.listeners) listener(event)
@@ -291,5 +293,18 @@ describe('native screen layout through user input and host events', () => {
     expect(invalidated).toHaveBeenCalledTimes(1)
     expect(plain(frame())).toEqual(plain(before))
     expect(frame().cursor).toEqual(before.cursor)
+  })
+
+  it('docks running sub-agents above the composer and marks finished ones', () => {
+    const { host, app, frame } = mount(100, 30)
+    app.write('go\r'); tick()
+    host.agent({ type: 'subagent:start', agentId: 'a1', agentType: 'explorer', label: 'scan-repo', objective: 'Scan the repository' })
+    host.agent({ type: 'subagent:progress', agentId: 'a1', agentType: 'explorer', label: 'scan-repo', event: { type: 'turn_start', turn: 2, maxTurns: 8 } })
+    host.agent({ type: 'subagent:progress', agentId: 'a1', agentType: 'explorer', label: 'scan-repo', event: { type: 'tool_call', toolCallId: 't1', tool: 'search_files', args: {}, turn: 2 } }); tick()
+    expect(text(frame())).toMatch(/◇ \S scan-repo · (turn 2|第 2 轮) · search_files/)
+    host.agent({ type: 'subagent:end', agentId: 'a1', agentType: 'explorer', ok: true, elapsedMs: 900 }); tick()
+    expect(text(frame())).toContain('◇ ✓ scan-repo')
+    host.emit({ type: 'run', status: 'settled', settlement: { outcome: 'completed' } }); tick()
+    expect(text(frame())).not.toContain('scan-repo')
   })
 })

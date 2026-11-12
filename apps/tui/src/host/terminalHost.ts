@@ -1,16 +1,19 @@
+import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { statSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import type { AgentEventType } from '@fluxos/agent-runtime/agentEngine'
 import type { TaskTreeNode } from '@fluxos/agent-runtime/taskManager'
 import type { AgentAttachment, AgentMode, AgentTurn, ApprovalPolicy, CapabilityProfile, NativeReasoningConfig, TaskStatus } from '@fluxos/contracts/agentTypes'
 import type { GitIntegrationState } from '@fluxos/contracts/gitTypes'
+import type { RuntimeTask } from '@fluxos/contracts/runtimeTaskTypes'
 import type { ModelPreset } from '@fluxos/contracts/modelConfigTypes'
 import {
   createApiConfigProfile, getActiveApiConfigProfile, getApiConfigProfiles, loadConfig, saveApiConfigProfile, saveConfig, switchActiveApiConfig,
   type FluxAgentConfig, type FluxAgentProvider,
 } from '@fluxos/models/config'
 import { discoverModelPresets, type ModelDiscoveryResult } from '@fluxos/models/modelDiscovery'
+import { FLUXAGENT_RULE_FILES, loadAllMemoryGroups } from '@fluxos/tools/memory/loaders'
 import { WorkspaceSearch } from '@fluxos/tools/workspaceSearch'
 import { normalizeNativeReasoningConfig } from '@fluxos/models/modelRegistry'
 import { ConversationRepositoryV2 } from '@fluxos/conversations/conversations/conversationRepositoryV2'
@@ -25,6 +28,7 @@ import {
   type WorkspaceBindingRecord,
 } from '@fluxos/profiles'
 import { ConversationSession, type RunSettlement } from './conversationSession'
+import { formatShellContext, type ShellResult } from './shellContext'
 import { InstanceLeases } from './instanceLease'
 
 export type HostEvent =
@@ -54,11 +58,40 @@ export interface ModelChoices {
 interface PendingPrompt {
   text: string
   attachments: AgentAttachment[]
+  skill?: { id: string; name: string }
 }
 
 const IMAGE_MIMES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
 const FILE_INDEX_TTL_MS = 10_000
 const FILE_INDEX_LIMIT = 10_000
+const SHELL_OUTPUT_LIMIT = 64 * 1024
+const SHELL_TIMEOUT_MS = 10 * 60_000
+const TASK_OUTPUT_TAIL = 4_000
+
+/** macOS osascript, then Wayland and X11 clipboard tools. */
+function readSystemClipboardImage(target: string): Promise<boolean> {
+  const run = (command: string, args: string[], toFile: boolean) => new Promise<boolean>(resolve => {
+    const child = execFile(command, args, { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: 5_000 }, (error, stdout) => {
+      if (error) { resolve(false); return }
+      if (!toFile) {
+        if (!stdout.length) { resolve(false); return }
+        try { writeFileSync(target, stdout) } catch { resolve(false); return }
+      }
+      resolve(existsSync(target) && statSync(target).size > 0)
+    })
+    child.stdin?.end()
+  })
+  if (process.platform === 'darwin') {
+    const script = [
+      'set png to (the clipboard as «class PNGf»)',
+      `set target to open for access POSIX file ${JSON.stringify(target)} with write permission`,
+      'write png to target',
+      'close access target',
+    ]
+    return run('osascript', script.flatMap(line => ['-e', line]), true)
+  }
+  return run('wl-paste', ['--type', 'image/png'], false).then(found => found || run('xclip', ['-selection', 'clipboard', '-t', 'image/png', '-o'], false))
+}
 
 /** `@path` and `@"path with spaces"` mentions, each preceded by the start or whitespace. */
 export function fileMentions(prompt: string): string[] {
@@ -69,6 +102,34 @@ export interface TerminalHostOptions {
   workspacePath: string
   dataRoot?: string
   connectMcp?: boolean
+  /** Writes the clipboard image as PNG to `target`; resolves false when the clipboard holds no image. */
+  readClipboardImage?: (target: string) => Promise<boolean>
+}
+
+export interface SubmitOptions {
+  /** Skill emphasized for this turn (by id). */
+  skill?: string
+  images?: readonly AgentAttachment[]
+}
+
+export interface SkillCommand {
+  id: string
+  name: string
+  command: string
+  description: string
+}
+
+export interface MemoryFile {
+  label: string
+  source: string
+  items: number
+}
+
+export interface McpServerStatus {
+  name: string
+  status: 'connecting' | 'connected' | 'error' | 'closed'
+  tools: number
+  error?: string
 }
 
 export interface ModelConnectionInput {
@@ -111,6 +172,8 @@ export class TerminalHost {
   /** A session-scoped policy (Shift+Tab) that outlives conversation switches but is never saved. */
   private approvalOverride?: ApprovalPolicy
   private fileIndex?: { at: number; files: Promise<string[]> }
+  private shellResults: ShellResult[] = []
+  private shell: { child: ReturnType<typeof spawn> } | null = null
 
   private constructor(
     readonly workspacePath: string,
@@ -120,6 +183,7 @@ export class TerminalHost {
     private readonly leases: InstanceLeases,
     private configuration: FluxAgentConfig,
     private readonly connectMcp: boolean,
+    private readonly readClipboardImage: (target: string) => Promise<boolean>,
   ) {}
 
   static async open(options: TerminalHostOptions): Promise<TerminalHost> {
@@ -148,7 +212,7 @@ export class TerminalHost {
       const binding = bindings.ensureBound(workspacePath)
       const host = new TerminalHost(
         workspacePath, profile, binding, bindings.overlayRoot(binding.id), leases,
-        await loadConfig(), options.connectMcp ?? true,
+        await loadConfig(), options.connectMcp ?? true, options.readClipboardImage ?? readSystemClipboardImage,
       )
       host.session = await host.openSession()
       return host
@@ -198,14 +262,24 @@ export class TerminalHost {
     return this.session.turns()
   }
 
-  submit(prompt: string): SubmitResult {
+  submit(prompt: string, options: SubmitOptions = {}): SubmitResult {
     this.assertOpen()
-    const text = prompt.trim()
-    if (!text) throw new Error('Prompt cannot be empty')
+    if (this.shell) throw new Error('A shell command is still running')
+    const typed = prompt.trim()
+    if (!typed) throw new Error('Prompt cannot be empty')
     if (!isModelConfigured(this.configuration)) throw new Error('No model is configured')
-    const pending = { text, attachments: this.attachmentsFor(text) }
+    const skill = options.skill ? this.session.runtime.skillRuntime.getById(options.skill) : undefined
+    if (options.skill && !skill) throw new Error(`Skill not found: ${options.skill}`)
+    const context = formatShellContext(this.shellResults)
+    this.shellResults = []
+    const text = context ? `${context}\n\n${typed}` : typed
+    const pending: PendingPrompt = {
+      text,
+      attachments: [...this.attachmentsFor(typed), ...(options.images ?? [])],
+      ...(skill ? { skill: { id: skill.id, name: skill.name } } : {}),
+    }
     if (this.compacting || this.session.isBusy()) {
-      if (!this.compacting && this.queue.length === 0 && this.session.steer(text)) {
+      if (!this.compacting && this.queue.length === 0 && !pending.attachments.length && !pending.skill && this.session.steer(text)) {
         this.emit({ type: 'input', status: 'steering', text })
         return 'steering'
       }
@@ -395,6 +469,121 @@ export class TerminalHost {
     return files
   }
 
+  /** Skills that declare a slash command, in load order. */
+  skills(): SkillCommand[] {
+    return this.session.runtime.skillRuntime.getAll()
+      .filter(skill => skill.command?.trim())
+      .map(skill => ({ id: skill.id, name: skill.name, command: skill.command!.replace(/^\//, ''), description: skill.description ?? '' }))
+  }
+
+  /** Runs a user `!` command in the workspace; its output reaches the model with the next message. */
+  runShell(command: string): Promise<ShellResult> {
+    this.assertOpen()
+    if (this.shell) throw new Error('A shell command is still running')
+    const child = spawn(process.env.SHELL || '/bin/sh', ['-c', command], { cwd: this.workspacePath, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' })
+    this.shell = { child }
+    let output = ''
+    let truncated = false
+    const collect = (chunk: Buffer) => {
+      if (output.length >= SHELL_OUTPUT_LIMIT) { truncated = true; return }
+      output += chunk.toString('utf8')
+      if (output.length > SHELL_OUTPUT_LIMIT) { output = output.slice(0, SHELL_OUTPUT_LIMIT); truncated = true }
+    }
+    child.stdout!.on('data', collect)
+    child.stderr!.on('data', collect)
+    const timeout = setTimeout(() => this.stopShell(), SHELL_TIMEOUT_MS)
+    return new Promise<ShellResult>(resolve => {
+      const finish = (exitCode: number | null, error?: Error) => {
+        clearTimeout(timeout)
+        if (this.shell?.child === child) this.shell = null
+        const text = (error ? `${output}${error.message}\n` : output) + (truncated ? '\n[output truncated]\n' : '')
+        const result = { command, exitCode, output: text }
+        if (!this.disposed) this.shellResults.push(result)
+        resolve(result)
+      }
+      child.once('error', error => finish(null, error))
+      child.once('close', code => finish(code))
+    })
+  }
+
+  stopShell(): void {
+    const child = this.shell?.child
+    if (!child?.pid) return
+    try { process.kill(process.platform === 'win32' ? child.pid : -child.pid, 'SIGTERM') } catch { child.kill('SIGTERM') }
+  }
+
+  get shellRunning(): boolean {
+    return this.shell !== null
+  }
+
+  /** Instruction and memory sources the kernel actually loads for this workspace. */
+  memoryFiles(): MemoryFile[] {
+    const { groups } = loadAllMemoryGroups(this.workspacePath, { privateMemoryRoot: join(this.overlayRoot, 'memory'), globalMemoryRoot: this.profile.storage.globalMemoryRoot })
+    return groups.map(group => ({ label: group.label, source: group.source, items: group.items.length }))
+  }
+
+  /** Appends one line to the workspace FLUXAGENT.md; the next turn loads it. */
+  remember(note: string): string {
+    const text = note.replace(/\s+/g, ' ').trim()
+    if (!text) throw new Error('Nothing to remember')
+    const existing = FLUXAGENT_RULE_FILES.map(name => join(this.workspacePath, name)).find(path => existsSync(path))
+    const path = existing ?? join(this.workspacePath, 'FLUXAGENT.md')
+    const current = existsSync(path) ? readFileSync(path, 'utf8') : ''
+    appendFileSync(path, `${current && !current.endsWith('\n') ? '\n' : ''}- ${text}\n`)
+    return relative(this.workspacePath, path)
+  }
+
+  /** Agent terminals (background commands); foreground commands and kernel probes are `shell` tasks. */
+  backgroundTasks(): RuntimeTask[] {
+    return this.session.runtime.runtimeTaskManager.listTasks({ kind: 'terminal' })
+      .sort((left, right) => right.startedAt - left.startedAt)
+  }
+
+  /** The most recent output of a background task. */
+  taskOutput(id: string): string {
+    const output = this.session.runtime.runtimeTaskManager.readTaskOutput(id, 0, 1024 * 1024).content
+    return output.length > TASK_OUTPUT_TAIL ? `…${output.slice(-TASK_OUTPUT_TAIL)}` : output
+  }
+
+  stopTask(id: string): Promise<RuntimeTask> {
+    return this.session.runtime.runtimeTaskManager.stopTask(id, 'Stopped from the terminal')
+  }
+
+  mcpServers(): McpServerStatus[] {
+    return this.session.runtime.mcpClient.getAllConnections()
+      .filter(connection => !connection.system)
+      .map(connection => ({ name: connection.name, status: connection.status, tools: connection.tools.length, ...(connection.error ? { error: connection.error } : {}) }))
+  }
+
+  get mcpSettingsPath(): string {
+    return this.profile.storage.settingsPath
+  }
+
+  /** Saves the clipboard image beside the workspace overlay; null when the clipboard has no image. */
+  async pasteImage(): Promise<AgentAttachment | null> {
+    const directory = join(this.overlayRoot, 'pasted-images')
+    mkdirSync(directory, { recursive: true })
+    const target = join(directory, `paste-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.png`)
+    if (!await this.readClipboardImage(target)) {
+      try { unlinkSync(target) } catch {}
+      return null
+    }
+    return this.imageAttachment(target)
+  }
+
+  /** An existing image file (for example a path dropped into the terminal) as an attachment. */
+  imageAttachment(path: string): AgentAttachment | null {
+    const mime = IMAGE_MIMES[extname(path).toLowerCase()]
+    if (!mime) return null
+    try {
+      const stat = statSync(path)
+      if (!stat.isFile() || stat.size === 0) return null
+      return { id: `image-${createHash('sha256').update(path).digest('hex').slice(0, 16)}`, type: 'image', path, mime, filename: basename(path), size: stat.size }
+    } catch {
+      return null
+    }
+  }
+
   async listConversations(): Promise<ConversationMeta[]> {
     const items = await this.session.conversations.listAsync()
     return items
@@ -481,6 +670,7 @@ export class TerminalHost {
     if (this.disposed) return
     this.disposed = true
     this.queue.length = 0
+    this.stopShell()
     try {
       await this.sessionChange?.catch(() => undefined)
       await this.session?.dispose()
@@ -493,7 +683,10 @@ export class TerminalHost {
   private start(prompt: PendingPrompt): void {
     const session = this.session
     this.emit({ type: 'run', status: 'started' })
-    session.run(prompt.text, prompt.attachments).then(
+    session.run(prompt.text, {
+      attachments: prompt.attachments,
+      ...(prompt.skill ? { capabilities: { items: [{ type: 'skill', id: prompt.skill.id, name: prompt.skill.name }] } } : {}),
+    }).then(
       settlement => this.settle(session, settlement),
       error => this.settle(session, { outcome: 'failed', error: error instanceof Error ? error.message : String(error) }),
     )
@@ -527,6 +720,7 @@ export class TerminalHost {
       }
       this.session = next
       this.queue.length = 0
+      this.shellResults = []
       this.emit({ type: 'conversation', reason, conversationId: next.id, title: meta?.title, turns: next.turns() })
       try { await previous.dispose() }
       catch (error) { this.emit({ type: 'persistence', error: error instanceof Error ? error.message : String(error) }) }

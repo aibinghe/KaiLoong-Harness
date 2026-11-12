@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import stripAnsi from 'strip-ansi'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { setLocale } from '../i18n'
-import { TerminalHost } from '../host/terminalHost'
+import { TerminalHost, type TerminalHostOptions } from '../host/terminalHost'
 import { FakeProvider } from '../testing/fakeProvider'
 import { TerminalApp } from './terminalApp'
 
@@ -35,8 +35,8 @@ async function type(stdin: { write: (data: string) => void }, text: string) {
   }
 }
 
-async function openHost(configure = true): Promise<TerminalHost> {
-  const host = await TerminalHost.open({ workspacePath: join(root, 'workspace'), dataRoot: join(root, 'data'), connectMcp: false })
+async function openHost(configure = true, options: Partial<TerminalHostOptions> = {}): Promise<TerminalHost> {
+  const host = await TerminalHost.open({ workspacePath: join(root, 'workspace'), dataRoot: join(root, 'data'), connectMcp: false, ...options })
   cleanups.push(() => host.dispose())
   if (configure) host.saveModelConnection({ provider: 'custom', baseUrl, apiKey: 'local-test-only', model: 'fake-model' })
   return host
@@ -286,5 +286,129 @@ describe('TerminalApp batch 1', () => {
     await type(app.stdin, '继续')
     app.stdin.write('\r')
     await until(app.all, frame => frame.includes('压缩后的回答。'))
+  })
+})
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+const lastRequest = () => JSON.stringify(provider.requests.at(-1))
+
+describe('TerminalApp batch 2', () => {
+  it('runs a skill from its slash command and names it for the turn', async () => {
+    mkdirSync(join(root, 'workspace', '.fluxagent', 'skills', 'review-code'), { recursive: true })
+    writeFileSync(join(root, 'workspace', '.fluxagent', 'skills', 'review-code', 'SKILL.md'), '---\nname: review-code\ndescription: 审查代码\n---\nReview carefully.')
+    const host = await openHost()
+    provider.enqueue({ text: '审查完成。' })
+    const app = mount(host)
+    await until(app.lastFrame, frame => frame.includes('输入问题开始'))
+    await type(app.stdin, '/review')
+    await until(app.lastFrame, frame => frame.includes('/review-code') && frame.includes('审查代码'))
+    app.stdin.write('\r')
+    await until(app.all, frame => frame.includes('审查完成。'))
+    expect(lastRequest()).toContain('Skill: review-code')
+  })
+
+  it('runs ! commands in the workspace and attaches their output to the next message', async () => {
+    const host = await openHost()
+    const app = mount(host)
+    await until(app.lastFrame, frame => frame.includes('输入问题开始'))
+    await type(app.stdin, '!echo shell-ok-42')
+    await until(app.lastFrame, frame => frame.includes('! 模式'))
+    app.stdin.write('\r')
+    await until(app.all, frame => frame.includes('! echo shell-ok-42 · 退出码 0') && frame.includes('shell-ok-42'))
+    provider.enqueue({ text: '看到输出了。' })
+    await type(app.stdin, '刚才输出了什么')
+    app.stdin.write('\r')
+    const frame = await until(app.all, frame => frame.includes('看到输出了。'))
+    expect(frame).toContain('› 刚才输出了什么')
+    expect(frame).not.toContain('<shell_commands>')
+    expect(lastRequest()).toContain('shell-ok-42')
+    expect(lastRequest()).toContain('shell_commands')
+  })
+
+  it('appends to FLUXAGENT.md with /memory and lists loaded instructions', async () => {
+    const host = await openHost()
+    const app = mount(host)
+    await until(app.lastFrame, frame => frame.includes('输入问题开始'))
+    await type(app.stdin, '/memory 统一使用 pnpm')
+    app.stdin.write('\r')
+    await until(app.all, frame => frame.includes('已写入 FLUXAGENT.md'))
+    expect(readFileSync(join(root, 'workspace', 'FLUXAGENT.md'), 'utf8')).toBe('- 统一使用 pnpm\n')
+    await type(app.stdin, '/memory')
+    app.stdin.write('\r')
+    await until(app.all, frame => frame.includes('已加载的项目说明') && frame.includes('FLUXAGENT.md · 1 条'))
+  })
+
+  it('asks the agent to write FLUXAGENT.md on /init', async () => {
+    const host = await openHost()
+    provider.enqueue({ text: '已分析。' })
+    const app = mount(host)
+    await until(app.lastFrame, frame => frame.includes('输入问题开始'))
+    await type(app.stdin, '/init')
+    app.stdin.write('\r')
+    await until(app.all, frame => frame.includes('已分析。'))
+    expect(lastRequest()).toContain('FLUXAGENT.md')
+  })
+
+  it('reports MCP and usage from /mcp and /cost', async () => {
+    const host = await openHost()
+    await exchange(host, '你好')
+    const app = mount(host)
+    await until(app.lastFrame, frame => frame.includes('输入问题开始'))
+    await type(app.stdin, '/mcp')
+    app.stdin.write('\r')
+    await until(app.all, frame => frame.includes('没有配置 MCP 服务'))
+    await type(app.stdin, '/cost')
+    app.stdin.write('\r')
+    const frame = await until(app.all, frame => frame.includes('本会话用量'))
+    expect(frame).toMatch(/输入：[\d,]+ tokens · 输出：[\d,]+ tokens/)
+    expect(host.usage().input).toBeGreaterThan(0)
+  })
+
+  it('attaches a clipboard image on Ctrl+V and a dropped image path', async () => {
+    const dropped = join(root, 'dropped.png')
+    writeFileSync(dropped, PNG)
+    const host = await openHost(true, { readClipboardImage: async target => { writeFileSync(target, PNG); return true } })
+    provider.enqueue({ text: '收到图片。' })
+    const app = mount(host)
+    await until(app.lastFrame, frame => frame.includes('输入问题开始'))
+    app.stdin.write('\x16')
+    await until(app.lastFrame, frame => frame.includes('[Image #1]'))
+    app.stdin.write(`\x1b[200~'${dropped}'\x1b[201~`)
+    await until(app.lastFrame, frame => frame.includes('[Image #2]'))
+    await type(app.stdin, '描述一下')
+    app.stdin.write('\r')
+    await until(app.all, frame => frame.includes('收到图片。'))
+    const attachments = host.turns().find(turn => turn.role === 'user')?.metadata?.attachments ?? []
+    expect(attachments.map(item => item.type)).toEqual(['image', 'image'])
+    expect(attachments.every(item => existsSync(item.path))).toBe(true)
+    expect(attachments.map(item => item.path)).toContain(dropped)
+  })
+
+  it('reports an empty clipboard', async () => {
+    const host = await openHost(true, { readClipboardImage: async () => false })
+    const app = mount(host)
+    await until(app.lastFrame, frame => frame.includes('输入问题开始'))
+    app.stdin.write('\x16')
+    await until(app.all, frame => frame.includes('剪贴板里没有图片'))
+  })
+
+  it('lists and stops background commands with /bashes', async () => {
+    const host = await openHost()
+    host.setApprovalPolicy('full')
+    provider.enqueue({ toolCalls: [{ name: 'run_command', arguments: { command: 'sleep 30', run_in_background: true } }] }, { text: '后台已启动。' })
+    const app = mount(host)
+    await until(app.lastFrame, frame => frame.includes('输入问题开始'))
+    await type(app.stdin, '启动后台')
+    app.stdin.write('\r')
+    await until(app.all, frame => frame.includes('后台已启动。'))
+    await until(app.lastFrame, frame => frame.includes('1 个后台'))
+    await type(app.stdin, '/bashes')
+    app.stdin.write('\r')
+    await until(app.lastFrame, frame => frame.includes('后台命令') && frame.includes('sleep 30'))
+    expect(app.lastFrame()).not.toContain('git rev-parse')
+    app.stdin.write('k')
+    await until(app.lastFrame, frame => frame.includes('○ sleep 30'))
+    app.stdin.write('\x1b')
+    await until(app.lastFrame, frame => frame.includes('已停止：sleep 30') && !frame.includes('1 个后台'))
   })
 })

@@ -1,11 +1,14 @@
-import type { MessageKey } from '../i18n'
+import { t, type MessageKey } from '../i18n'
+import type { SkillCommand } from '../host/terminalHost'
 
 export interface TerminalCommand {
   name: string
-  description: MessageKey
+  description: string
+  /** Present when the command emphasizes a skill instead of running a built-in action. */
+  skill?: string
 }
 
-const COMMANDS: readonly TerminalCommand[] = [
+const BUILTIN: ReadonlyArray<{ name: string; description: MessageKey }> = [
   { name: 'new', description: 'command.new' },
   { name: 'resume', description: 'command.resume' },
   { name: 'rename', description: 'command.rename' },
@@ -15,13 +18,26 @@ const COMMANDS: readonly TerminalCommand[] = [
   { name: 'permissions', description: 'command.permissions' },
   { name: 'compact', description: 'command.compact' },
   { name: 'todos', description: 'command.todos' },
+  { name: 'bashes', description: 'command.bashes' },
+  { name: 'memory', description: 'command.memory' },
+  { name: 'init', description: 'command.init' },
+  { name: 'mcp', description: 'command.mcp' },
+  { name: 'cost', description: 'command.cost' },
   { name: 'help', description: 'command.help' },
   { name: 'exit', description: 'command.exit' },
 ]
 
-export function matchCommands(prefix: string): TerminalCommand[] {
+const BUILTIN_NAMES = new Set(BUILTIN.map(command => command.name))
+
+/** Built-in commands first; skill commands follow unless a built-in already owns the name. */
+export function matchCommands(prefix: string, skills: readonly SkillCommand[] = []): TerminalCommand[] {
   const needle = prefix.toLowerCase()
-  return COMMANDS.filter(command => command.name.startsWith(needle))
+  const commands: TerminalCommand[] = [
+    ...BUILTIN.map(command => ({ name: command.name, description: t(command.description) })),
+    ...skills.filter(skill => !BUILTIN_NAMES.has(skill.command.toLowerCase()))
+      .map(skill => ({ name: skill.command, description: skill.description || skill.name, skill: skill.id })),
+  ]
+  return commands.filter(command => command.name.toLowerCase().startsWith(needle))
 }
 
 export function parseCommand(raw: string): { name: string; args: string } {

@@ -1,6 +1,8 @@
 import type { AgentEventType } from '@fluxos/agent-runtime/agentEngine'
 import type { AgentRunState, AgentTurn, ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
 import type { ConversationRunOutcome } from '@fluxos/contracts/conversationEvent'
+import { splitShellContext, type ShellResult } from '../host/shellContext'
+import { t } from '../i18n'
 import { isHiddenTool, toolOutput, toolResultFailed } from './toolPresentation'
 
 /** Source blocks retain their identities from the first delta through settlement.
@@ -108,7 +110,8 @@ function canonicalTurn(state: TranscriptState, turn: AgentTurn): TranscriptState
   if (turn.metadata?.internal) return state
   if (turn.role === 'user') {
     if (state.blocks.some(block => block.kind === 'user' && block.turnId === turn.id)) return state
-    return { ...state, blocks: [...state.blocks, { id: `user:${turn.id}`, kind: 'user', text: turn.content, turnId: turn.id }] }
+    // Shell context was shown when the command ran; the message shows only what the user typed.
+    return { ...state, blocks: [...state.blocks, { id: `user:${turn.id}`, kind: 'user', text: splitShellContext(turn.content).text, turnId: turn.id }] }
   }
   if (turn.role !== 'assistant') {
     let next = state
@@ -217,10 +220,20 @@ export function reduceAgentEvent(state: TranscriptState, event: AgentEventType, 
 }
 
 /** Restored calls are inserted in call order before any of their result turns. */
+export function shellBlock(result: ShellResult): DistributiveOmit<Block, 'id'> {
+  const command = result.command.replace(/\s+/g, ' ')
+  return {
+    kind: 'detail',
+    title: result.exitCode === null ? t('shell.killed', { command }) : t('shell.title', { command, code: result.exitCode }),
+    text: result.output.replace(/\n+$/, '') || t('shell.empty'),
+  }
+}
+
 export function blocksFromTurns(turns: readonly AgentTurn[]): TranscriptState {
   let state = createTranscript()
   for (const turn of turns) {
     if (turn.metadata?.internal) continue
+    if (turn.role === 'user') for (const result of splitShellContext(turn.content).results) state = appendBlock(state, shellBlock(result))
     state = canonicalTurn(state, turn)
     if (turn.role === 'assistant') for (const call of turn.toolCalls ?? []) state = addTool(state, call)
   }

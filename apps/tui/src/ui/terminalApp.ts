@@ -1,18 +1,20 @@
-import type { ApprovalPolicy, ToolCall } from '@fluxos/contracts/agentTypes'
+import { isAbsolute } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { AgentAttachment, ApprovalPolicy, ToolCall } from '@fluxos/contracts/agentTypes'
 import { t } from '../i18n'
-import { isModelConfigured, type HostEvent, type TaskItem, type TerminalHost } from '../host/terminalHost'
+import { isModelConfigured, type HostEvent, type SubmitOptions, type TaskItem, type TerminalHost } from '../host/terminalHost'
 import { createFrame, displayWidth, sanitizeText, TranscriptViewportModel, truncateAnsi, wrapAnsi, type TerminalFrame } from '../terminal'
 import { matchCommands, parseCommand } from './commands'
 import { fittingHint, pairedLine, screenGeometry } from './chrome'
 import { editInput } from './editorInput'
 import { backspace, cursorPosition, emptyEditor, insert, layout, moveVertical, type EditorState } from './editorModel'
 import { insertMention, mentionAt, rankFiles } from './fileMentions'
-import { ModelForm, ResumeForm, SetupForm, type NativeForm } from './forms'
+import { BashesForm, ModelForm, ResumeForm, SetupForm, type NativeForm } from './forms'
 import { InputDecoder, type InputKey } from './input'
 import { theme } from './markdown'
 import { permissionBadge, reasoningLabel, startupHeader, workspaceLabel } from './startup'
 import { createTranscriptPresentation, type TranscriptRow } from './screenPresentation'
-import { appendBlock, blocksFromTurns, createTranscript, reduceAgentEvent, settleTranscript, type Block } from './transcript'
+import { appendBlock, blocksFromTurns, createTranscript, reduceAgentEvent, settleTranscript, shellBlock, type Block } from './transcript'
 import { proposedDiff, toolTitle } from './toolPresentation'
 
 export type StartupAction = 'new' | 'continue' | 'resume'
@@ -41,6 +43,15 @@ const clean = (text: string) => sanitizeText(text)
 const POLICIES: Record<string, ApprovalPolicy> = { ask: 'ask', agent: 'agent', full: 'full' }
 const policyLabel = (policy: ApprovalPolicy) => t(policy === 'full' ? 'identity.approval.full' : policy === 'agent' ? 'identity.approval.agent' : 'identity.approval.ask')
 const FILE_REFRESH_MS = 10_000
+const ACTIVE_BACKGROUND = new Set(['starting', 'running', 'stopping'])
+
+interface SubagentView {
+  label: string
+  turn: number
+  activity: string
+  done: boolean
+  ok: boolean
+}
 
 function todoLine(item: TaskItem, width: number): string {
   const indent = '  '.repeat(Math.min(item.depth, 4))
@@ -88,6 +99,11 @@ export class TerminalApp {
   private busy = false
   private compacting = false
   private tasks: TaskItem[] = []
+  private shellCommand: string | null = null
+  private readonly subagents = new Map<string, SubagentView>()
+  private backgroundRunning = 0
+  private readonly images = new Map<string, AgentAttachment>()
+  private imageCount = 0
   private files: string[] | null = null
   private filesAt = 0
   private filesLoading = false
@@ -163,6 +179,13 @@ export class TerminalApp {
             : { value, selected: 0, mode: value.options.length ? 'select' : 'answer', editor: emptyEditor(), scroll: 0 }
         } else if (agent.type === 'approval:state' && agent.state !== 'requested' && this.request?.value.requestId === agent.requestId) this.request = null
         if (agent.type.startsWith('task:') || agent.type === 'work:execution') this.tasks = this.options.host.tasks()
+        if (agent.type.startsWith('runtime-task:')) this.countBackground()
+        if (agent.type === 'subagent:start') this.subagents.set(agent.agentId, { label: agent.label || agent.agentType, turn: 0, activity: agent.objective, done: false, ok: true })
+        else if (agent.type === 'subagent:progress') this.onSubagentProgress(agent.agentId, agent.event)
+        else if (agent.type === 'subagent:end') {
+          const view = this.subagents.get(agent.agentId)
+          if (view) { view.done = true; view.ok = agent.ok }
+        }
         this.transcript = reduceAgentEvent(this.transcript, agent)
         break
       }
@@ -170,6 +193,7 @@ export class TerminalApp {
         this.busy = event.status === 'started'
         if (this.busy) {
           this.tasks = this.options.host.tasks()
+          this.subagents.clear()
           this.startActivity()
         } else {
           clearInterval(this.animation)
@@ -186,6 +210,7 @@ export class TerminalApp {
         this.transcript = blocksFromTurns(event.turns)
         this.title = event.title ?? ''
         this.tasks = this.options.host.tasks()
+        this.countBackground()
         this.request = null
         this.expanded.clear()
         this.selectedBlockId = undefined
@@ -197,6 +222,24 @@ export class TerminalApp {
       case 'compaction': this.onCompaction(event); break
     }
     this.invalidate()
+  }
+
+  private onSubagentProgress(id: string, event: Extract<Extract<HostEvent, { type: 'agent' }>['event'], { type: 'subagent:progress' }>['event']): void {
+    const view = this.subagents.get(id)
+    if (!view) return
+    if (event.type === 'turn_start') view.turn = event.turn
+    else if (event.type === 'tool_call') view.activity = event.tool
+    else if (event.type === 'tool_result') view.activity = event.summary || event.tool
+    else if (event.type === 'error') view.activity = event.message
+  }
+
+  private countBackground(): void {
+    this.backgroundRunning = this.options.host.backgroundTasks().filter(task => ACTIVE_BACKGROUND.has(task.status)).length
+  }
+
+  private detail(title: string, text: string): void {
+    this.transcript = appendBlock(this.transcript, { kind: 'detail', title, text })
+    this.viewport.followTail()
   }
 
   private startActivity(): void {
@@ -222,16 +265,18 @@ export class TerminalApp {
     else this.notice('error', t('compact.failed', { message: event.error ?? '' }))
   }
 
-  private openForm(kind: 'setup' | 'resume' | 'model'): void {
+  private openForm(kind: 'setup' | 'resume' | 'model' | 'bashes'): void {
     this.form?.dispose()
     const callbacks = {
       onChange: () => this.invalidate(),
       onClose: () => { this.form?.dispose(); this.form = null; this.invalidate() },
       onNotice: (text: string) => this.notice('success', text),
       onSetup: () => this.openForm('setup'),
+      onDetail: (title: string, text: string) => this.detail(title, text),
     }
     this.form = kind === 'setup' ? new SetupForm(this.options.host, callbacks)
-      : kind === 'resume' ? new ResumeForm(this.options.host, callbacks) : new ModelForm(this.options.host, callbacks)
+      : kind === 'resume' ? new ResumeForm(this.options.host, callbacks)
+        : kind === 'model' ? new ModelForm(this.options.host, callbacks) : new BashesForm(this.options.host, callbacks)
     this.invalidate()
   }
 
@@ -243,10 +288,11 @@ export class TerminalApp {
     try {
       if (value.startsWith('/') && !value.startsWith('//')) accepted = this.command(value)
       else if (value === '?') this.command('/help')
+      else if (value.startsWith('!') && value.slice(1).trim()) accepted = this.runShell(value.slice(1).trim())
       else {
-        this.options.host.submit(value.startsWith('//') ? value.slice(1) : value)
-        this.selectedBlockId = undefined
-        this.viewport.followTail()
+        const images = [...this.images].filter(([label]) => value.includes(label)).map(([, image]) => image)
+        this.send(value.startsWith('//') ? value.slice(1) : value, images.length ? { images } : {})
+        this.images.clear()
       }
     } catch (error) { accepted = false; this.report(error) }
     if (accepted) {
@@ -254,6 +300,45 @@ export class TerminalApp {
       this.historyIndex = null
       this.editor = emptyEditor()
     }
+  }
+
+  private send(prompt: string, options: SubmitOptions = {}): void {
+    this.options.host.submit(prompt, options)
+    this.selectedBlockId = undefined
+    this.viewport.followTail()
+  }
+
+  private runShell(command: string): boolean {
+    if (this.busy || this.shellCommand) { this.notice('warning', t('shell.busy')); return false }
+    this.shellCommand = command
+    this.startActivity()
+    this.options.host.runShell(command).then(result => {
+      this.transcript = appendBlock(this.transcript, shellBlock(result))
+    }, error => this.report(error)).finally(() => {
+      this.shellCommand = null
+      clearInterval(this.animation)
+      this.viewport.followTail()
+      this.invalidate()
+    })
+    this.viewport.followTail()
+    return true
+  }
+
+  private attachImage(image: AgentAttachment): void {
+    const label = `[Image #${++this.imageCount}]`
+    this.images.set(label, image)
+    this.editor = insert(this.editor, `${label} `)
+  }
+
+  /** A single pasted path to an image file, as terminals produce for drag and drop. */
+  private droppedImage(text: string): AgentAttachment | null {
+    const raw = text.trim()
+    if (!raw || raw.includes('\n')) return null
+    let path = raw.replace(/^(['"])(.*)\1$/, '$2').replace(/\\(.)/g, '$1')
+    if (path.startsWith('file://')) {
+      try { path = fileURLToPath(path) } catch { return null }
+    }
+    return isAbsolute(path) ? this.options.host.imageAttachment(path) : null
   }
 
   private command(raw: string): boolean {
@@ -312,12 +397,42 @@ export class TerminalApp {
         this.viewport.followTail()
         return true
       }
-      case 'help':
-        this.transcript = appendBlock(this.transcript, { kind: 'detail', title: 'FluxAgent', text: t('app.help') })
-        this.viewport.followTail()
+      case 'bashes': this.openForm('bashes'); return true
+      case 'memory': {
+        if (args) { this.notice('success', t('memory.saved', { path: this.options.host.remember(args) })); return true }
+        const files = this.options.host.memoryFiles()
+        if (!files.length) { this.notice('info', t('memory.none')); return true }
+        this.detail(t('memory.title'), files.map(file => t('memory.row', { label: file.label, source: file.source, count: file.items })).join('\n'))
         return true
+      }
+      case 'init':
+        this.send(t('init.prompt'))
+        return true
+      case 'mcp': {
+        const servers = this.options.host.mcpServers()
+        if (!servers.length) { this.notice('info', t('mcp.none', { path: this.options.host.mcpSettingsPath })); return true }
+        this.detail(t('mcp.title'), servers.map(server => t('mcp.row', { name: server.name, status: server.status, tools: server.tools }) + (server.error ? `\n  ${server.error}` : '')).join('\n'))
+        return true
+      }
+      case 'cost': {
+        const usage = this.options.host.usage()
+        const status = this.options.host.status()
+        const context = status.contextWindow > 0 ? `${status.contextTokens.toLocaleString()} / ${status.contextWindow.toLocaleString()} tokens` : '—'
+        this.detail(t('cost.title'), t('cost.body', { model: status.model, input: usage.input.toLocaleString(), output: usage.output.toLocaleString(), context }))
+        return true
+      }
+      case 'help': {
+        const skills = this.options.host.skills()
+        this.detail('FluxAgent', t('app.help') + (skills.length ? `\n\n${t('help.skills', { commands: skills.map(skill => `/${skill.command}`).join('  ') })}` : ''))
+        return true
+      }
       case 'exit': case 'quit': this.options.onExit(); return true
-      default: this.notice('warning', t('command.unknown', { name: `/${name}` })); return false
+      default: {
+        const skill = this.options.host.skills().find(item => item.command.toLowerCase() === name)
+        if (skill) { this.send(args || t('skill.use', { name: skill.name }), { skill: skill.id }); return true }
+        this.notice('warning', t('command.unknown', { name: `/${name}` }))
+        return false
+      }
     }
   }
 
@@ -354,6 +469,7 @@ export class TerminalApp {
   private handle(key: InputKey): void {
     if (key.ctrl && key.name === 'c') {
       if (this.busy) { this.options.host.stop(); return }
+      if (this.shellCommand) { this.options.host.stopShell(); return }
       if (this.form) { this.options.onExit(); return }
       if (this.editor.value) this.editor = emptyEditor()
       else if (this.exitArmed) { this.options.onExit(); return }
@@ -367,6 +483,19 @@ export class TerminalApp {
     if (key.ctrl && key.name === 'd' && !this.editor.value) { this.options.onExit(); return }
     if (key.ctrl && key.name === 'l') { this.options.onInvalidate?.(); this.draw(); return }
     if (this.form) { this.form.handle(key); this.invalidate(); return }
+    if (!this.request && key.ctrl && key.name === 'v') {
+      this.options.host.pasteImage().then(image => {
+        if (this.destroyed) return
+        if (image) this.attachImage(image)
+        else this.notice('info', t('image.none'))
+        this.invalidate()
+      }, error => this.report(error))
+      return
+    }
+    if (!this.request && key.paste && key.text) {
+      const image = this.droppedImage(key.text)
+      if (image) { this.attachImage(image); this.invalidate(); return }
+    }
     const commands = this.commandSuggestions()
     if (commands.length && !key.ctrl && !key.alt && !key.shift && !key.paste) {
       if (key.name === 'click' && key.row !== undefined && this.commandMenuRows.has(key.row)) {
@@ -428,12 +557,13 @@ export class TerminalApp {
     } else if (key.name === 'escape') {
       if (!this.viewport.following) { this.viewport.followTail(); this.selectedBlockId = undefined }
       else if (this.busy) this.options.host.stop()
+      else if (this.shellCommand) this.options.host.stopShell()
     } else if (key.name === 'enter' && !key.alt && !key.shift) {
       if (this.editor.value.slice(0, this.editor.cursor).endsWith('\\')) this.editor = insert(backspace(this.editor), '\n')
       else this.submit()
     } else if ((key.name === 'up' || key.name === 'down') && !key.ctrl && !key.alt) this.browseHistory(key.name === 'up' ? -1 : 1)
     else if (key.name === 'tab' && this.editor.value.startsWith('/')) {
-      const matches = matchCommands(this.editor.value.slice(1))
+      const matches = matchCommands(this.editor.value.slice(1), this.options.host.skills())
       if (matches.length === 1) this.editor = emptyEditor(`/${matches[0]!.name} `)
     } else this.editor = editInput(this.editor, key, this.inputWidth, true)
     if (previousInput !== this.editor.value) { this.commandSelection = 0; this.commandMenuClosed = false }
@@ -442,7 +572,7 @@ export class TerminalApp {
 
   private commandSuggestions() {
     return !this.form && !this.request && !this.commandMenuClosed && /^\/[^\s]*$/.test(this.editor.value)
-      ? matchCommands(this.editor.value.slice(1)) : []
+      ? matchCommands(this.editor.value.slice(1), this.options.host.skills()) : []
   }
 
   /** Workspace files for the `@` word under the cursor; the index loads on first use. */
@@ -564,6 +694,19 @@ export class TerminalApp {
     return shown
   }
 
+  /** Running sub-agents keep up to three rows; the task list takes the rest. */
+  private dockRows(width: number, max: number): string[] {
+    if (!this.busy || this.compacting) return []
+    const frame = SPINNER[Math.floor(Date.now() / 100) % SPINNER.length]!
+    const agents = [...this.subagents.values()].slice(-3).slice(0, Math.max(0, max - 2)).map(view => {
+      const icon = view.done ? (view.ok ? '✓' : '✗') : frame
+      const parts = [clean(view.label), ...(view.turn ? [t('subagent.turn', { turn: view.turn })] : []), ...(view.activity ? [clean(view.activity).replace(/\s+/g, ' ')] : [])]
+      const line = truncateAnsi(`◇ ${icon} ${parts.join(' · ')}`, width, '…')
+      return view.done ? theme.muted(line) : line
+    })
+    return [...this.todoRows(width, max - agents.length), ...agents]
+  }
+
   private todoRows(width: number, max: number): string[] {
     if (!this.busy || this.compacting || max < 2 || !this.tasks.length) return []
     const items = this.tasks
@@ -591,6 +734,7 @@ export class TerminalApp {
     const git = status.git
     if (git.enabled && git.snapshot?.branch) parts.push(theme.muted(clean(`${git.snapshot.branch}${git.snapshot.clean ? '' : '*'}`)))
     if (percent !== null) parts.push((percent >= 80 ? theme.warning : theme.muted)(t('status.ctx', { percent })))
+    if (this.backgroundRunning) parts.push(theme.accent(t('status.background', { count: this.backgroundRunning })))
     const suffix = parts.join(theme.muted(' · '))
     const modelWidth = Math.max(6, width - displayWidth(suffix) - 3)
     const model = theme.heading(truncateAnsi(clean(status.model || t('status.noModel')), modelWidth, '…'))
@@ -637,7 +781,7 @@ export class TerminalApp {
     const requestRows = this.request ? this.requestRows(width, Math.min(14, baseBodyHeight)) : []
     const requestStart = (panel ? rows - 1 : geometry.footerTop) - requestRows.length
     // The task list docks above the composer while work runs; approvals take that place.
-    const todoRows = this.request || this.form ? [] : this.todoRows(width, Math.min(7, Math.floor(baseBodyHeight / 3)))
+    const todoRows = this.request || this.form ? [] : this.dockRows(width, Math.min(7, Math.floor(baseBodyHeight / 3)))
     const todoStart = geometry.footerTop - todoRows.length
     const transcriptHeight = this.request ? Math.max(0, requestStart - headerHeight - Number(requestStart > headerHeight))
       : todoRows.length ? Math.max(0, todoStart - headerHeight - 1) : baseBodyHeight
@@ -668,6 +812,10 @@ export class TerminalApp {
       if (!this.form && !this.viewport.following) {
         const values = { count: Math.max(0, this.viewport.total - this.viewport.offset - this.viewport.height) }
         activity = theme.muted(fittingHint([t('viewport.follow', values), t('viewport.followCompact', values), '↓ Ctrl+End', '↓'], width))
+      } else if (this.shellCommand) {
+        const suffix = `${Math.floor((now - this.runStartedAt) / 1000)}s  ${t('run.stopHint')}`
+        const label = truncateAnsi(`${SPINNER[spinnerFrame % SPINNER.length]!} ${t('shell.running', { command: clean(this.shellCommand) })}`, Math.max(1, width - displayWidth(suffix) - 2), '…')
+        activity = theme.muted(`${label}  ${suffix}`)
       } else if (this.busy && !this.request) {
         const suffix = `${Math.floor((now - this.runStartedAt) / 1000)}s  ${t('run.stopHint')}`
         const detail = this.compacting ? t('compact.running') : this.transcript.runState?.detail || t('run.working')
@@ -684,17 +832,18 @@ export class TerminalApp {
         const line = inputLines[editorStart + index]
         const placeholder = this.form ? geometry.activityRow === null ? this.form.editorLabel : '' : t(this.request?.mode === 'deny' ? 'approval.reasonPlaceholder' : this.request ? 'question.inputHint' : 'input.placeholder')
         const content = !shown && index === 0 ? theme.muted(placeholder) : clean(line?.text ?? '')
-        put(geometry.editorTop + index, ` ${index === 0 ? theme.accent('› ') : '  '}${content}`)
+        const marker = !this.form && !this.request && value.startsWith('!') ? theme.warning('› ') : theme.accent('› ')
+        put(geometry.editorTop + index, ` ${index === 0 ? marker : '  '}${content}`)
       }
       put(geometry.bottomRule, ` ${theme.muted('─'.repeat(width))}`)
-      const hint = this.form ? t('setup.hint') : this.request ? t('input.answerKeys') : !shown ? t('status.help') : t('input.sendKeys')
+      const hint = this.form ? t('setup.hint') : this.request ? t('input.answerKeys') : !shown ? t('status.help') : shown.startsWith('!') ? t('shell.hint') : t('input.sendKeys')
       const metadata = this.form || this.request ? theme.muted(truncateAnsi(hint, width - 2, '…')) : this.statusLine(Math.max(1, width - 2), hint)
       lines[geometry.metadataRow] = `   ${metadata}`
       if (activeEditor) cursor = { row: Math.max(0, Math.min(rows - 2, geometry.editorTop + position.row - editorStart)), column: Math.min(columns - 2, 3 + position.column), visible: true }
     }
     const commands = this.commandSuggestions()
     const menu = commands.length
-      ? commands.map(command => ({ name: `/${command.name}`, description: t(command.description) }))
+      ? commands.map(command => ({ name: `/${command.name}`, description: command.description }))
       : this.fileSuggestions().map(path => ({ name: clean(`@${path}`), description: '' }))
     this.commandMenuRows.clear()
     if (menu.length && geometry.bodyHeight >= 2) {

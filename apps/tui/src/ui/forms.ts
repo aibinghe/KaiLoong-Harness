@@ -1,4 +1,5 @@
 import type { ConversationMeta } from '@fluxos/conversations/conversations/types'
+import type { RuntimeTask } from '@fluxos/contracts/runtimeTaskTypes'
 import type { FluxAgentProvider, ModelPreset } from '@fluxos/models/config'
 import type { ModelChoices, TerminalHost } from '../host/terminalHost'
 import { getLocale, t } from '../i18n'
@@ -25,6 +26,7 @@ interface FormCallbacks {
   /** A completed action reported in the transcript after the form closes. */
   onNotice?: (text: string) => void
   onSetup?: () => void
+  onDetail?: (title: string, text: string) => void
 }
 
 const PROVIDERS: ReadonlyArray<{ id: FluxAgentProvider; label: string; baseUrl: string }> = [
@@ -523,4 +525,67 @@ export class ModelForm implements NativeForm {
       this.message = plain(caught instanceof Error ? caught.message : String(caught))
     }
   }
+}
+
+const ACTIVE_TASK = new Set<RuntimeTask['status']>(['starting', 'running', 'stopping'])
+
+export class BashesForm implements NativeForm {
+  editor: EditorState | null = null
+  readonly masked = false
+  readonly editorLabel = ''
+  private tasks: RuntimeTask[]
+  private selected = 0
+  private message: string | null = null
+  private disposed = false
+
+  constructor(private readonly host: TerminalHost, private readonly callbacks: FormCallbacks) {
+    this.tasks = host.backgroundTasks()
+  }
+
+  get footerHint(): string { return t('bashes.hint') }
+
+  rows(width: number, height: number): string[] {
+    const head = [theme.heading(t('bashes.title')), '']
+    const tail = this.message ? [theme.error(this.message)] : []
+    if (!this.tasks.length) return clip([...head, theme.muted(t('bashes.empty'))].slice(0, Math.max(0, height)), width)
+    const now = Date.now()
+    const choices = this.tasks.map((task, index) => {
+      const active = ACTIVE_TASK.has(task.status)
+      const elapsed = Math.max(0, Math.round(((task.endedAt ?? now) - task.startedAt) / 1000))
+      const label = `${index === this.selected ? '❯' : ' '} ${active ? '●' : '○'} ${truncateAnsi(plain(task.command ?? task.id), Math.max(1, width - 24), '…')}`
+      const meta = `${t(active ? 'bashes.running' : 'bashes.finished')}${task.exitCode !== undefined && task.exitCode !== null ? ` ${task.exitCode}` : ''} · ${elapsed}s`
+      return pairedLine(index === this.selected ? theme.accent(label) : label, theme.muted(meta), width)
+    })
+    return clip(choiceRows(head, choices, this.selected, tail, height), width)
+  }
+
+  handle(key: InputKey): void {
+    if (this.disposed || key.paste) return
+    if (key.name === 'escape') { this.callbacks.onClose(); return }
+    const task = this.tasks[this.selected]
+    if (key.name === 'up' || key.name === 'wheelup') this.selected = Math.max(0, this.selected - 1)
+    else if (key.name === 'down' || key.name === 'wheeldown') this.selected = Math.min(Math.max(0, this.tasks.length - 1), this.selected + 1)
+    else if (key.name === 'enter' && task) {
+      this.callbacks.onDetail?.(t('bashes.output', { command: plain(task.command ?? task.id) }), this.host.taskOutput(task.id) || t('shell.empty'))
+      this.callbacks.onClose()
+      return
+    } else if (key.name === 'text' && key.text === 'k' && task && ACTIVE_TASK.has(task.status)) {
+      this.message = null
+      void this.host.stopTask(task.id).then(() => {
+        if (this.disposed) return
+        this.callbacks.onNotice?.(t('bashes.stopped', { command: plain(task.command ?? task.id) }))
+        this.tasks = this.host.backgroundTasks()
+        this.changed()
+      }, caught => {
+        if (this.disposed) return
+        this.message = plain(caught instanceof Error ? caught.message : String(caught))
+        this.changed()
+      })
+    }
+    this.changed()
+  }
+
+  dispose(): void { this.disposed = true }
+
+  private changed(): void { if (!this.disposed) this.callbacks.onChange() }
 }

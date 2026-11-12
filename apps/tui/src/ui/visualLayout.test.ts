@@ -18,6 +18,8 @@ class VisualHost {
   subscribe(listener: (event: HostEvent) => void) { this.listeners.add(listener); return () => this.listeners.delete(listener) }
   tasks(): TaskItem[] { return [] }
   listFiles(): Promise<string[]> { return Promise.resolve([]) }
+  skills(): [] { return [] }
+  backgroundTasks(): [] { return [] }
   emit(event: HostEvent) {
     if (event.type === 'run') this.busy = event.status === 'started'
     this.listeners.forEach(listener => listener(event))

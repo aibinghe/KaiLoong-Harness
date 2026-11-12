@@ -1,7 +1,7 @@
 import { basename } from 'node:path'
 import type { AgentEventType } from '@fluxos/agent-runtime/agentEngine'
 import { createAgentRuntime, type AgentRuntime } from '@fluxos/agent-runtime/runtime/agentRuntime'
-import type { AgentAttachment, AgentMode, AgentTurn } from '@fluxos/contracts/agentTypes'
+import type { AgentAttachment, AgentCapabilitySelection, AgentMode, AgentTurn } from '@fluxos/contracts/agentTypes'
 import type { AnyAppendConversationEventInput, AnyConversationEvent, ConversationRunOutcome } from '@fluxos/contracts/conversationEvent'
 import type { FluxAgentConfig } from '@fluxos/models/config'
 import { loadProfile } from '@fluxos/models/profile'
@@ -28,6 +28,11 @@ export interface ConversationSessionOptions {
   connectMcp: boolean
   onAgentEvent: (event: AgentEventType) => void
   onPersistenceError: (error: Error | null) => void
+}
+
+export interface RunInput {
+  attachments?: readonly AgentAttachment[]
+  capabilities?: AgentCapabilitySelection
 }
 
 export interface RunSettlement {
@@ -132,12 +137,12 @@ export class ConversationSession {
     this.conversations.updateConfig(config)
   }
 
-  run(prompt: string, attachments: readonly AgentAttachment[] = []): Promise<RunSettlement> {
+  run(prompt: string, input: RunInput = {}): Promise<RunSettlement> {
     if (this.activeRun) throw new Error('This conversation already has a running task')
     if (!this.conversations.isPersistenceHealthy()) {
       throw new Error(this.conversations.getPersistenceHealth().error || 'Conversation persistence is degraded')
     }
-    const running = this.execute(prompt, attachments).finally(() => {
+    const running = this.execute(prompt, input).finally(() => {
       if (this.activeRun === running) this.activeRun = null
     })
     this.activeRun = running
@@ -167,6 +172,9 @@ export class ConversationSession {
   private async initialize(): Promise<void> {
     await this.engine.initializeGit()
     this.runtime.skillRuntime.reload()
+    this.engine.setEnabledSkills(this.runtime.skillRuntime.getAll().map(skill => ({
+      id: skill.id, name: skill.name, command: skill.command, description: skill.description, systemPrompt: skill.systemPrompt,
+    })))
     this.engine.reloadAgents()
   }
 
@@ -188,13 +196,17 @@ export class ConversationSession {
     return conversation
   }
 
-  private async execute(prompt: string, attachments: readonly AgentAttachment[]): Promise<RunSettlement> {
+  private async execute(prompt: string, input: RunInput): Promise<RunSettlement> {
     const runId = inputId()
     this.publish(this.normalizer.startRun({ runId, objective: prompt }))
     let outcome: ConversationRunOutcome = 'completed'
     let error: string | undefined
     try {
-      const turns = await this.engine.run(prompt, { userTurnId: runId, ...(attachments.length ? { attachments: [...attachments] } : {}) })
+      const turns = await this.engine.run(prompt, {
+        userTurnId: runId,
+        ...(input.attachments?.length ? { attachments: [...input.attachments] } : {}),
+        ...(input.capabilities?.items.length ? { capabilities: input.capabilities } : {}),
+      })
       if (turns.some(turn => turn.role === 'assistant' && turn.metadata?.interrupted)) outcome = 'interrupted'
       await this.engine.waitUntilIdle()
     } catch (caught) {

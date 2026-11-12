@@ -20,15 +20,15 @@ const zh = {
   'identity.effort.xhigh': '很高',
   'identity.effort.max': '最高',
   'app.help': `命令
-/new  /resume  /rename <标题>   会话
-/plan  /vibe                    规划 / 执行模式
-/model [模型]                   切换模型或连接
-/permissions [ask|agent|full]   审批策略
-/compact  /todos                压缩上下文 / 任务列表
-/help  /exit                    帮助 / 退出
+/new  /resume  /rename <标题>      会话
+/model [模型]  /plan  /vibe        模型与模式
+/permissions [ask|agent|full]      审批策略
+/compact  /todos  /bashes  /cost   上下文 / 任务 / 后台 / 用量
+/memory [内容]  /init  /mcp        项目说明 / MCP
+/help  /exit                       帮助 / 退出
 
 按键
-Enter 发送 · Ctrl+J 或行尾 \\ 换行 · ↑↓ 输入历史 · @ 引用文件
+Enter 发送 · Ctrl+J 换行 · ↑↓ 历史 · @ 文件 · ! 命令 · Ctrl+V 粘贴图片
 Shift+Tab 切换审批模式 · Esc 停止 · Ctrl+C 停止 / 清空 / 连按两次退出
 Ctrl+O 工具输出 · Ctrl+T 思考内容 · Alt+↑↓ 选择 · 点击标题展开 / 收起
 PageUp / PageDown 或滚轮浏览 · Ctrl+End 回到最新 · Ctrl+D 退出
@@ -107,6 +107,39 @@ Ctrl+PageUp / PageDown 浏览审批详情 · Shift+拖动选择文本`,
   'command.compact': '压缩较早的对话',
   'command.todos': '显示当前任务列表',
   'mode.changed': '已切换到{mode}模式',
+  'command.bashes': '查看或停止后台命令',
+  'command.memory': '查看项目说明，或追加一条',
+  'command.init': '分析项目并生成 FLUXAGENT.md',
+  'command.mcp': '查看 MCP 服务状态',
+  'command.cost': '查看本会话用量',
+  'help.skills': '技能命令：{commands}',
+  'skill.use': '使用 {name} 技能。',
+  'shell.running': '正在执行：{command}',
+  'shell.busy': '任务或命令运行中，先按 Esc 停止',
+  'shell.title': '! {command} · 退出码 {code}',
+  'shell.killed': '! {command} · 已终止',
+  'shell.hint': '! 模式 · Enter 在工作区执行，输出会附在下一条消息里',
+  'shell.empty': '（无输出）',
+  'memory.title': '已加载的项目说明',
+  'memory.row': '{label} · {source} · {count} 条',
+  'memory.none': '这个目录还没有项目说明。用 /memory <内容> 追加一条，或用 /init 生成 FLUXAGENT.md',
+  'memory.saved': '已写入 {path}，下一轮生效',
+  'init.prompt': '分析这个仓库，在工作区根目录创建 FLUXAGENT.md（已有就更新）。写清楚：项目用途、目录结构、构建 / 测试 / 运行命令、代码规范和容易踩的坑。只写从代码和配置里确认过的内容，保持简洁。',
+  'bashes.title': '后台命令',
+  'bashes.empty': '没有后台命令',
+  'bashes.hint': '↑↓ 选择 · Enter 查看输出 · k 停止 · Esc 关闭',
+  'bashes.output': '{command} 的输出',
+  'bashes.stopped': '已停止：{command}',
+  'bashes.running': '运行中',
+  'bashes.finished': '已结束',
+  'status.background': '{count} 个后台',
+  'mcp.title': 'MCP 服务',
+  'mcp.row': '{name} · {status} · {tools} 个工具',
+  'mcp.none': '没有配置 MCP 服务。配置文件：{path}',
+  'cost.title': '本会话用量',
+  'cost.body': '模型：{model}\n输入：{input} tokens · 输出：{output} tokens\n当前上下文：{context}\n金额取决于服务商定价，FluxAgent 不估算。',
+  'image.none': '剪贴板里没有图片',
+  'subagent.turn': '第 {turn} 轮',
   'permission.current': '当前审批策略：{policy}。用法：/permissions ask | agent | full',
   'permission.saved': '审批策略已改为：{policy}，并保存为默认',
   'permission.fullWarning': '完全放行后，命令和文件修改都不再询问。只在可信的目录里使用。',
@@ -188,15 +221,15 @@ const en: Record<MessageKey, string> = {
   'identity.effort.xhigh': 'xhigh',
   'identity.effort.max': 'max',
   'app.help': `Commands
-/new  /resume  /rename <title>   Conversations
-/plan  /vibe                     Planning / execution mode
-/model [model]                   Switch model or connection
-/permissions [ask|agent|full]    Approval policy
-/compact  /todos                 Compact context / show tasks
-/help  /exit                     Help / quit
+/new  /resume  /rename <title>     Conversations
+/model [model]  /plan  /vibe       Model and mode
+/permissions [ask|agent|full]      Approval policy
+/compact  /todos  /bashes  /cost   Context / tasks / background / usage
+/memory [note]  /init  /mcp        Project instructions / MCP
+/help  /exit                       Help / quit
 
 Keys
-Enter send · Ctrl+J or a trailing \\ new line · ↑↓ history · @ mention a file
+Enter send · Ctrl+J new line · ↑↓ history · @ file · ! shell · Ctrl+V image
 Shift+Tab approval mode · Esc stop · Ctrl+C stop / clear / twice to quit
 Ctrl+O tool output · Ctrl+T thinking · Alt+↑↓ select · click a heading
 PageUp / PageDown or wheel to browse · Ctrl+End follow latest · Ctrl+D quit
@@ -275,6 +308,39 @@ Ctrl+PageUp / PageDown approval details · Shift+drag select text`,
   'command.compact': 'Summarize older turns',
   'command.todos': 'Show the current task list',
   'mode.changed': 'Switched to {mode} mode',
+  'command.bashes': 'View or stop background commands',
+  'command.memory': 'Show project instructions or add one',
+  'command.init': 'Analyze the project and write FLUXAGENT.md',
+  'command.mcp': 'Show MCP server status',
+  'command.cost': 'Show usage for this conversation',
+  'help.skills': 'Skill commands: {commands}',
+  'skill.use': 'Use the {name} skill.',
+  'shell.running': 'Running: {command}',
+  'shell.busy': 'A task or command is running. Press Esc to stop it first',
+  'shell.title': '! {command} · exit {code}',
+  'shell.killed': '! {command} · terminated',
+  'shell.hint': '! mode · Enter runs in the workspace; output is attached to your next message',
+  'shell.empty': '(no output)',
+  'memory.title': 'Loaded project instructions',
+  'memory.row': '{label} · {source} · {count} entries',
+  'memory.none': 'No project instructions yet. Add one with /memory <note> or generate FLUXAGENT.md with /init',
+  'memory.saved': 'Saved to {path}; it applies from the next turn',
+  'init.prompt': 'Analyze this repository and create FLUXAGENT.md at the workspace root (update it if it exists). Cover the purpose, layout, build / test / run commands, conventions and pitfalls. Only state what the code and configuration confirm, and keep it concise.',
+  'bashes.title': 'Background commands',
+  'bashes.empty': 'No background commands',
+  'bashes.hint': '↑↓ select · Enter view output · k stop · Esc close',
+  'bashes.output': 'Output of {command}',
+  'bashes.stopped': 'Stopped: {command}',
+  'bashes.running': 'running',
+  'bashes.finished': 'finished',
+  'status.background': '{count} background',
+  'mcp.title': 'MCP servers',
+  'mcp.row': '{name} · {status} · {tools} tools',
+  'mcp.none': 'No MCP servers configured. Settings file: {path}',
+  'cost.title': 'Usage in this conversation',
+  'cost.body': 'Model: {model}\nInput: {input} tokens · Output: {output} tokens\nCurrent context: {context}\nCost depends on your provider\'s pricing; FluxAgent does not estimate it.',
+  'image.none': 'No image on the clipboard',
+  'subagent.turn': 'turn {turn}',
   'permission.current': 'Approval policy: {policy}. Usage: /permissions ask | agent | full',
   'permission.saved': 'Approval policy set to {policy} and saved as the default',
   'permission.fullWarning': 'Full auto runs commands and edits files without asking. Use it only in trusted directories.',
