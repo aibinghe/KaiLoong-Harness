@@ -13,7 +13,7 @@
 
 内核包含 contracts、platform、models、tools、extensions、agent-runtime、conversations、profiles、presentation、geek 十个包。产品包含 workbench、renderer、remote-protocol、i18n 和应用层。产品中已删除重复内核源码，统一消费相邻 FluxOs 的声明导出。
 
-产品根 `package.json` 的 `fluxOsVersion` 当前为 `1.0.1`；`fluxOsRevision` 与全部 CI 内核 checkout 当前固定为 `764478313f8147315949069fc49075438a445f34`。开发启动命令从 manifest 读取 revision，更新 pin 时同步 CI 和本记录。两套依赖锁文件独立维护。发布边界检查阻止内核依赖产品、内核重复维护或产品包意外发布到 npm。产品 manifest 的 `private: true` 是 npm 防误发布设置，不表示仓库或源码许可为私有。
+产品根 `package.json` 的 `fluxOsVersion` 当前为 `1.0.1`；`fluxOsRevision` 与全部 CI 内核 checkout 当前固定为 `d8d8e4c369f77a2fb9eab519f67e304d3ac754a5`。开发启动命令从 manifest 读取 revision，更新 pin 时同步 CI 和本记录。两套依赖锁文件独立维护。发布边界检查阻止内核依赖产品、内核重复维护或产品包意外发布到 npm。产品 manifest 的 `private: true` 是 npm 防误发布设置，不表示仓库或源码许可为私有。
 
 本地 file 依赖构建的是当前相邻工作树；双仓工作树干净时，开发构建与上述固定 revision 一致。后续发布需要独立保存源码摘要与产物对应关系。
 
