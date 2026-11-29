@@ -9,6 +9,15 @@ import { ConversationManager } from '@fluxos/conversations/conversations/manager
 import type { PersistedConversation } from '@fluxos/conversations/conversations/types'
 import { ConversationEventLog, ConversationEventNormalizer } from '@fluxos/conversations/events/index'
 import { redactComputerAgentEvent } from '@fluxos/conversations/privacy/computerPrivacy'
+import {
+  buildGeekBootHandshakePrompt,
+  buildGeekModeSystemPrompt,
+  createRedConversationId,
+  GEEK_BOOT_OK_TOKEN,
+  mountGeekRuntime,
+  resolveSessionFlavor,
+  type SessionFlavor,
+} from '@fluxos/geek'
 import type { ProfileStorageLayout, WorkspaceBindingRecord } from '@fluxos/profiles'
 
 const TERMINAL_SURFACE_PROMPT = [
@@ -16,6 +25,7 @@ const TERMINAL_SURFACE_PROMPT = [
   'Your replies are rendered as Markdown in a monospace terminal that may be narrow.',
   'Prefer short paragraphs, lists and fenced code blocks. Avoid HTML, wide tables and decorative formatting.',
 ].join(' ')
+const ANSWER_FLUSH_MS = 16
 
 export interface ConversationSessionOptions {
   workspacePath: string
@@ -24,6 +34,7 @@ export interface ConversationSessionOptions {
   binding: WorkspaceBindingRecord
   overlayRoot: string
   conversationId?: string
+  flavor?: SessionFlavor
   mode?: AgentMode
   connectMcp: boolean
   trustedProjectMcpDigest: string | null
@@ -41,6 +52,30 @@ export interface RunSettlement {
   error?: string
 }
 
+/** Outcome of the RED CHAT boot handshake — the geek kernel proving it ate its prompt. */
+export interface GeekBootHandshakeResult {
+  ok: boolean
+  /** The model's raw boot reply (trimmed). Empty when the run failed. */
+  reply: string
+  /** The prompt went in and the model answered at all — the session is usable. */
+  loaded: boolean
+  /** How many handshake turns it took to get the token. */
+  attempts: number
+  error?: string
+  durationMs: number
+}
+
+/** How much of the boot reply we keep for the transcript; the token is tiny, this is slack. */
+const HANDSHAKE_REPLY_LIMIT = 2000
+const HANDSHAKE_TIMEOUT_MS = 90_000
+/** One retry: a model that missed the directive the first time usually lands it the second. */
+const HANDSHAKE_ATTEMPTS = 2
+
+/** The boot token, tolerating quoting, emphasis, case and surrounding whitespace. */
+function isBootToken(reply: string): boolean {
+  return reply.replace(/[`*."'\s]/g, '').toUpperCase() === 'OK'
+}
+
 function inputId(): string {
   return `terminal-input-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
@@ -54,14 +89,27 @@ function isAbort(error: unknown): boolean {
 export class ConversationSession {
   readonly runtime: AgentRuntime
   readonly conversations: ConversationManager
+  readonly flavor: SessionFlavor
   private readonly log: ConversationEventLog
   private readonly normalizer: ConversationEventNormalizer
   private generation = 0
   private activeRun: Promise<RunSettlement> | null = null
   private readonly unsubscribe: () => void
   private disposed: Promise<void> | null = null
+  private answer: Extract<AgentEventType, { type: 'stream:delta' }> | undefined
+  private answerTimer: ReturnType<typeof setTimeout> | undefined
+  /** Journal length before the boot handshake; everything after it is boot plumbing. */
+  private bootCutAfter = 0
+  private bootCutAt = 0
+  private bootHandshakeActive = false
 
   private constructor(private readonly options: ConversationSessionOptions) {
+    this.flavor = resolveSessionFlavor(options.conversationId, options.flavor)
+    const initialConversationId = options.conversationId
+      ?? (this.flavor === 'red' ? createRedConversationId() : undefined)
+    const surfaceSystemPrompt = this.flavor === 'red'
+      ? buildGeekModeSystemPrompt(TERMINAL_SURFACE_PROMPT)
+      : TERMINAL_SURFACE_PROMPT
     this.runtime = createAgentRuntime({
       workspacePath: options.workspacePath,
       workspaceName: basename(options.workspacePath) || 'workspace',
@@ -72,7 +120,7 @@ export class ConversationSession {
       globalMemoryRoot: options.storage.globalMemoryRoot,
       memoryWorkspaceId: options.binding.id,
       runtimeLogsRoot: `${options.overlayRoot}/runtime/runtime-logs`,
-      conversationId: options.conversationId,
+      conversationId: initialConversationId,
       conversationPrefix: 'terminal',
       mode: options.mode,
       approvalPolicy: options.config.approvalPolicy,
@@ -81,7 +129,7 @@ export class ConversationSession {
       mcpServers: options.connectMcp ? ['all'] : undefined,
       trustedProjectMcpDigest: options.trustedProjectMcpDigest,
       profile: loadProfile(),
-      surfaceSystemPrompt: TERMINAL_SURFACE_PROMPT,
+      surfaceSystemPrompt,
     })
     const id = this.runtime.sessionRegistry.getCurrentId()
     this.log = new ConversationEventLog(id, id)
@@ -94,6 +142,7 @@ export class ConversationSession {
       this.runtime.sessionRegistry,
       {
         batchJournalStreaming: true,
+        persistAnswerDeltas: true,
         conversationsRoot: options.storage.conversationsRoot,
         profileId: options.storage.profileId,
         interactionRoot: options.storage.interactionRoot,
@@ -127,7 +176,7 @@ export class ConversationSession {
   }
 
   isBusy(): boolean {
-    return Boolean(this.activeRun || this.engine.isRunning() || this.engine.isContextCompacting())
+    return Boolean(this.bootHandshakeActive || this.activeRun || this.engine.isRunning() || this.engine.isContextCompacting())
   }
 
   turns(): AgentTurn[] {
@@ -209,6 +258,7 @@ export class ConversationSession {
       this.engine.abort()
       await this.activeRun?.catch(() => undefined)
       await this.engine.waitUntilIdle().catch(() => undefined)
+      this.flushAnswer()
       this.unsubscribe()
       this.conversations.destroy()
       await this.runtime.destroy()
@@ -219,10 +269,124 @@ export class ConversationSession {
   private async initialize(): Promise<void> {
     await this.engine.initializeGit()
     this.runtime.skillRuntime.reload()
-    this.engine.setEnabledSkills(this.runtime.skillRuntime.getAll().map(skill => ({
-      id: skill.id, name: skill.name, command: skill.command, description: skill.description, systemPrompt: skill.systemPrompt,
-    })))
+    this.initializeGeekRuntime()
     this.engine.reloadAgents()
+  }
+
+  /** Mounts the geek kernel when this session is RED CHAT; standard sessions just sync skills. */
+  private initializeGeekRuntime(): void {
+    if (this.flavor === 'red') {
+      mountGeekRuntime(this.runtime, this.options.workspacePath)
+    } else {
+      this.engine.setEnabledSkills(this.runtime.skillRuntime.getAll().map(skill => ({
+        id: skill.id, name: skill.name, command: skill.command, description: skill.description, systemPrompt: skill.systemPrompt,
+      })))
+    }
+  }
+
+  /**
+   * Runs the RED CHAT boot handshake.
+   *
+   * The animation the user watches during `/new red chat` used to be decorative. It is now the
+   * real load: the host injects the handshake directive on top of the already-mounted geek
+   * prompt, runs one turn, and requires the model to answer the `OK` token. Only then does the
+   * session count as loaded. The two turns (directive + ack) are removed from the journal
+   * afterwards so the user's first real message starts a clean conversation.
+   */
+  async runBootHandshake(): Promise<GeekBootHandshakeResult> {
+    const startedAt = Date.now()
+    if (this.flavor !== 'red') {
+      return { ok: false, loaded: false, reply: '', attempts: 0, error: 'This conversation is not a RED CHAT geek session', durationMs: 0 }
+    }
+    const surfacePrompt = buildGeekModeSystemPrompt(TERMINAL_SURFACE_PROMPT)
+    const baseProfilePrompt = `${surfacePrompt}`.trim()
+    const turnsBefore = this.engine.getFullConversationTurns().length
+    this.bootCutAfter = turnsBefore
+    this.bootCutAt = Date.now()
+    this.bootHandshakeActive = true
+    let reply = ''
+    let attempts = 0
+    try {
+      for (let attempt = 1; attempt <= HANDSHAKE_ATTEMPTS; attempt += 1) {
+        attempts = attempt
+        const directive = buildGeekBootHandshakePrompt(attempt)
+        this.engine.updateRuntimeConfiguration({
+          profileSystemPrompt: `${baseProfilePrompt}\n\n${directive}`.trim(),
+        })
+        await Promise.race([
+          this.execute(directive, {}),
+          new Promise<never>((_, reject) => {
+            setTimeout(() => reject(new Error('The boot handshake timed out')), HANDSHAKE_TIMEOUT_MS).unref?.()
+          }),
+        ])
+        const turns = this.engine.getFullConversationTurns().slice(turnsBefore)
+        const answer = turns
+          .filter(turn => turn.role === 'assistant')
+          .map(turn => (turn.content ?? '').trim())
+          .filter(Boolean)
+          .join('\n')
+          .slice(0, HANDSHAKE_REPLY_LIMIT)
+        if (answer) reply = answer
+        if (isBootToken(answer)) {
+          return { ok: true, loaded: true, reply: answer, attempts, durationMs: Date.now() - startedAt }
+        }
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        loaded: false,
+        reply,
+        attempts,
+        error: error instanceof Error ? error.message : String(error),
+        durationMs: Date.now() - startedAt,
+      }
+    } finally {
+      // Whatever happened, the session must continue with the plain geek prompt and a clean V2 journal.
+      this.bootHandshakeActive = false
+      this.bootCutAt = this.bootCutAt || Date.now()
+      this.engine.updateRuntimeConfiguration({ profileSystemPrompt: baseProfilePrompt })
+      this.discardBootTurns()
+    }
+    const durationMs = Date.now() - startedAt
+    if (!reply) {
+      return { ok: false, loaded: false, reply, attempts, error: 'The model answered the boot handshake with nothing', durationMs }
+    }
+    // The prompt landed and the model spoke; only the token format was missed. The session
+    // still runs with the geek prompt in context, so it is loaded but not confirmed.
+    return {
+      ok: false,
+      loaded: true,
+      reply,
+      attempts,
+      error: `Expected the ${GEEK_BOOT_OK_TOKEN} boot token, the model answered: ${reply.slice(0, 120)}`,
+      durationMs,
+    }
+  }
+
+  /** Removes the handshake turns from both the engine and the V2 canonical journal. */
+  private discardBootTurns(): void {
+    const cutAfter = this.bootCutAfter
+    const cutAt = this.bootCutAt
+    this.bootCutAfter = 0
+    this.bootCutAt = 0
+    if (cutAt <= 0) return
+    try {
+      const turns = this.engine.getFullConversationTurns()
+      const keep = turns.slice(0, Math.max(0, cutAfter))
+      const trailing = turns.slice(cutAfter).filter(turn => turn.timestamp < cutAt)
+      const restored = [...keep, ...trailing]
+      const id = this.id
+      this.generation += 1
+      this.normalizer.activate(id, id)
+      this.log.activate(id, id)
+      this.log.replay([])
+      if (restored.length) this.append(this.normalizer.restoreTurns(restored))
+      this.conversations.replaceCanonicalEvents(this.log.getEvents())
+      this.engine.restoreFromTurns(restored, { emitRunState: false, emitRuntimeEvents: false })
+      this.conversations.rewriteCurrentSnapshot()
+    } catch {
+      // A dirty boot transcript is cosmetic; the session itself is still usable.
+    }
   }
 
   private async restore(): Promise<PersistedConversation> {
@@ -245,6 +409,18 @@ export class ConversationSession {
 
   private async execute(prompt: string, input: RunInput): Promise<RunSettlement> {
     const runId = inputId()
+    // Boot-handshake turns are kernel plumbing: they must not become the conversation title,
+    // not appear in the journal, and not be offered back to the model as real history.
+    if (this.bootHandshakeActive) {
+      try {
+        const turns = await this.engine.run(prompt, { userTurnId: runId })
+        if (turns.some(turn => turn.role === 'assistant' && turn.metadata?.interrupted)) return { outcome: 'interrupted' }
+        await this.engine.waitUntilIdle()
+        return { outcome: 'completed' }
+      } catch (caught) {
+        return { outcome: isAbort(caught) ? 'interrupted' : 'failed', error: isAbort(caught) ? undefined : (caught instanceof Error ? caught.message : String(caught)) }
+      }
+    }
     this.publish(this.normalizer.startRun({ runId, objective: prompt }))
     let outcome: ConversationRunOutcome = 'completed'
     let error: string | undefined
@@ -261,6 +437,7 @@ export class ConversationSession {
       error = outcome === 'failed' ? (caught instanceof Error ? caught.message : String(caught)) : undefined
     }
     const run = this.engine.getWorkExecutionSnapshot().runs.find(item => item.id === runId)
+    this.flushAnswer()
     this.publish(this.normalizer.finishRun({
       outcome,
       error,
@@ -281,21 +458,42 @@ export class ConversationSession {
       event,
       event.type === 'context:segment_created' ? this.engine.getFullConversationTurns() : [],
     )
-    this.publish(this.normalizer.normalizeAgent(projected, { at: Date.now() }))
+    if (projected.type === 'stream:delta') {
+      if (this.answer && this.answer.turnId !== projected.turnId) this.flushAnswer()
+      if (this.answer) this.answer.text += projected.text
+      else this.answer = { ...projected }
+      this.answerTimer ??= setTimeout(() => this.flushAnswer(), ANSWER_FLUSH_MS)
+      return
+    }
+    this.flushAnswer()
+    const committed = this.publish(this.normalizer.normalizeAgent(projected, { at: Date.now() }))
+    if (!committed && projected.type === 'turn:complete' && projected.turn.role === 'assistant') return
     this.options.onAgentEvent(projected)
+  }
+
+  private flushAnswer(): void {
+    clearTimeout(this.answerTimer)
+    this.answerTimer = undefined
+    const answer = this.answer
+    this.answer = undefined
+    // Never hand text to the renderer before the V2 journal has accepted it.
+    if (answer && this.publish(this.normalizer.normalizeAgent(answer, { at: Date.now() }))) this.options.onAgentEvent(answer)
   }
 
   private append(inputs: readonly AnyAppendConversationEventInput[]): readonly AnyConversationEvent[] {
     return this.log.appendMany(inputs.map(input => ({ ...input, generation: this.generation })))
   }
 
-  private publish(inputs: readonly AnyAppendConversationEventInput[]): void {
+  private publish(inputs: readonly AnyAppendConversationEventInput[]): boolean {
+    let committed = true
     for (const event of this.append(inputs)) {
       try {
         this.conversations.recordCanonicalEvent(event)
       } catch (error) {
+        committed = false
         this.options.onPersistenceError(error instanceof Error ? error : new Error(String(error)))
       }
     }
+    return committed
   }
 }

@@ -22,13 +22,14 @@
     "build": "node build.mjs",
     "type-check": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --config vitest.config.mjs",
-    "smoke:pty": "node build.mjs && tsx scripts/pty-smoke.ts"
+    "smoke:pty": "node build.mjs && tsx scripts/pty-smoke.ts && tsx scripts/pty-recovery-smoke.ts"
   },
   "dependencies": {
     "@fluxos/agent-runtime": "*",
     "@fluxos/contracts": "*",
     "@fluxos/conversations": "*",
     "@fluxos/extensions": "*",
+    "@fluxos/geek": "*",
     "@fluxos/models": "*",
     "@fluxos/platform": "*",
     "@fluxos/presentation": "*",

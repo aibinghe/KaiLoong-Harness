@@ -1,4 +1,5 @@
 import type { TerminalFrame } from './frame.js'
+import { decomposeLineCells } from './text.js'
 
 export interface TerminalOutput {
   write(text: string): boolean | void
@@ -35,6 +36,70 @@ export class NativeTerminalRenderer {
     this.timer = setTimeout(() => { this.timer = undefined; this.flush() }, Math.max(0, this.lastDraw + this.interval - performance.now()))
   }
 
+  /**
+   * Computes a minimal row update: uses grapheme-safe inline span diffing when
+   * only a small interior slice changed on an equal-width row (e.g. 20fps glimmer
+   * sweep or token counter), falling back to full-line `\x1b[2K` erase otherwise.
+   */
+  private patchRow(row: number, oldLine: string | undefined, newLine: string, resized: boolean): string {
+    if (resized || oldLine === undefined) {
+      return `\x1b[${row + 1};1H\x1b[0m\x1b[2K${newLine}\x1b[0m`
+    }
+    if (oldLine === newLine) return ''
+
+    const oldCells = decomposeLineCells(oldLine)
+    const newCells = decomposeLineCells(newLine)
+    const oldWidth = oldCells.reduce((sum, cell) => sum + cell.width, 0)
+    const newWidth = newCells.reduce((sum, cell) => sum + cell.width, 0)
+
+    if (oldWidth === newWidth && oldWidth >= 16) {
+      const minLen = Math.min(oldCells.length, newCells.length)
+      let prefix = 0
+      while (
+        prefix < minLen
+        && oldCells[prefix]!.char === newCells[prefix]!.char
+        && oldCells[prefix]!.width === newCells[prefix]!.width
+        && oldCells[prefix]!.style === newCells[prefix]!.style
+        && oldCells[prefix]!.link === newCells[prefix]!.link
+      ) prefix++
+
+      let suffix = 0
+      while (
+        suffix < oldCells.length - prefix
+        && suffix < newCells.length - prefix
+        && oldCells[oldCells.length - 1 - suffix]!.char === newCells[newCells.length - 1 - suffix]!.char
+        && oldCells[oldCells.length - 1 - suffix]!.width === newCells[newCells.length - 1 - suffix]!.width
+        && oldCells[oldCells.length - 1 - suffix]!.style === newCells[newCells.length - 1 - suffix]!.style
+        && oldCells[oldCells.length - 1 - suffix]!.link === newCells[newCells.length - 1 - suffix]!.link
+      ) suffix++
+
+      const changedCount = newCells.length - prefix - suffix
+      if (changedCount > 0 && changedCount <= Math.floor(newCells.length * 0.65)) {
+        let startCol = 0
+        for (let idx = 0; idx < prefix; idx++) startCol += newCells[idx]!.width
+        let span = ''
+        let prevStyle = ''
+        let prevLink = ''
+        for (let idx = prefix; idx < newCells.length - suffix; idx++) {
+          const cell = newCells[idx]!
+          if (cell.link !== prevLink) {
+            span += cell.link || '\x1b]8;;\x07'
+            prevLink = cell.link
+          }
+          if (cell.style !== prevStyle) {
+            span += '\x1b[0m' + cell.style
+            prevStyle = cell.style
+          }
+          span += cell.char
+        }
+        if (prevLink) span += '\x1b]8;;\x07'
+        return `\x1b[${row + 1};${startCol + 1}H\x1b[0m${span}\x1b[0m`
+      }
+    }
+
+    return `\x1b[${row + 1};1H\x1b[0m\x1b[2K${newLine}\x1b[0m`
+  }
+
   /** Flush is explicit for shutdown/tests; scheduled draws are capped at thirty per second. */
   flush(): void {
     if (this.disposed || this.blocked || !this.pending) return
@@ -45,9 +110,7 @@ export class NativeTerminalRenderer {
     let patch = ''
     if (resized) patch += '\x1b[0m\x1b[2J'
     for (let row = 0; row < next.rows; row++) {
-      if (!resized && this.front?.lines[row] === next.lines[row]) continue
-      // Reset before erasing so a previous background never colors the cleared tail.
-      patch += `\x1b[${row + 1};1H\x1b[0m\x1b[2K${next.lines[row]}\x1b[0m`
+      patch += this.patchRow(row, this.front?.lines[row], next.lines[row]!, resized)
     }
     const oldCursor = this.front?.cursor, cursor = next.cursor
     if (patch || oldCursor?.row !== cursor?.row || oldCursor?.column !== cursor?.column || oldCursor?.visible !== cursor?.visible) {

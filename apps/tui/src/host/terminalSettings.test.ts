@@ -13,8 +13,8 @@ describe('terminal settings', () => {
     roots.push(root)
     const path = join(root, 'nested', 'terminal-settings.json')
     expect(loadTerminalSettings(path)).toEqual({})
-    saveTerminalSettings(path, { vim: true, statusLine: { command: 'echo hi' } })
-    expect(loadTerminalSettings(path)).toEqual({ vim: true, statusLine: { command: 'echo hi' } })
+    saveTerminalSettings(path, { vim: true, reducedMotion: true, statusLine: { command: 'echo hi' } })
+    expect(loadTerminalSettings(path)).toEqual({ vim: true, reducedMotion: true, statusLine: { command: 'echo hi' } })
     expect(readFileSync(path, 'utf8').endsWith('\n')).toBe(true)
   })
 

@@ -1,11 +1,12 @@
 import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { withFileLockSync } from '@fluxos/platform/fileIO'
 
 /**
  * Several terminal windows can share one data directory. Kernel recovery marks
- * every unfinished run as interrupted, so it may only run when no other live
- * terminal process owns conversations, and one conversation has one owner.
+ * unfinished runs as interrupted. A terminal may recover its leased conversation,
+ * or check all conversations when it is the only live terminal.
  */
 
 function processAlive(pid: number): boolean {
@@ -87,20 +88,15 @@ export class InstanceLeases {
   acquire(conversationId: string): void {
     if (this.held.has(conversationId)) return
     const path = this.leasePath(conversationId)
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (createExclusive(path, this.token)) {
-        this.held.add(conversationId)
-        return
-      }
+    withFileLockSync(`${path}.acquire`, () => {
       const owner = readOwner(path)
-      if (owner?.token === this.token) {
-        this.held.add(conversationId)
-        return
+      if (owner?.token !== this.token) {
+        if (owner && processAlive(owner.pid)) throw new LeaseConflictError(owner.pid)
+        rmSync(path, { force: true })
+        if (!createExclusive(path, this.token)) throw new Error(`Could not acquire the conversation lease for ${conversationId}`)
       }
-      if (owner !== null && processAlive(owner.pid)) throw new LeaseConflictError(owner.pid)
-      rmSync(path, { force: true })
-    }
-    throw new Error(`Could not acquire the conversation lease for ${conversationId}`)
+      this.held.add(conversationId)
+    })
   }
 
   isHeldElsewhere(conversationId: string): boolean {

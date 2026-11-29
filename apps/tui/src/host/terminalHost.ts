@@ -1,10 +1,10 @@
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
-import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import type { AgentEventType } from '@fluxos/agent-runtime/agentEngine'
 import type { TaskTreeNode } from '@fluxos/agent-runtime/taskManager'
-import type { AgentAttachment, AgentMode, AgentTurn, ApprovalPolicy, CapabilityProfile, NativeReasoningConfig, TaskStatus } from '@fluxos/contracts/agentTypes'
+import type { AgentAttachment, AgentMode, AgentTurn, ApprovalPolicy, CapabilityProfile, NativeReasoningConfig, ReasoningEffort, TaskStatus } from '@fluxos/contracts/agentTypes'
 import type { GitIntegrationState } from '@fluxos/contracts/gitTypes'
 import type { RuntimeTask } from '@fluxos/contracts/runtimeTaskTypes'
 import type { ModelPreset } from '@fluxos/contracts/modelConfigTypes'
@@ -14,11 +14,13 @@ import {
 } from '@fluxos/models/config'
 import { discoverModelPresets, type ModelDiscoveryResult } from '@fluxos/models/modelDiscovery'
 import { loadMcpSettings, type UntrustedMcpServer } from '@fluxos/extensions/mcp/settings'
+import { CapabilityBoundary } from '@fluxos/tools/capabilityBoundary'
 import { FLUXAGENT_RULE_FILES, loadAllMemoryGroups } from '@fluxos/tools/memory/loaders'
 import { WorkspaceSearch } from '@fluxos/tools/workspaceSearch'
 import { normalizeNativeReasoningConfig } from '@fluxos/models/modelRegistry'
 import { ConversationRepositoryV2 } from '@fluxos/conversations/conversations/conversationRepositoryV2'
 import type { ConversationMeta } from '@fluxos/conversations/conversations/types'
+import { writeFileAtomicSync } from '@fluxos/platform/fileIO'
 import { configureActiveProfilePaths, defaultActiveProfilePaths } from '@fluxos/platform/profilePaths'
 import {
   InstallationProfileRegistry,
@@ -28,21 +30,161 @@ import {
   type ProfileContext,
   type WorkspaceBindingRecord,
 } from '@fluxos/profiles'
+import { getGeekArsenalSummary, type GeekArsenalSummary, type SessionFlavor } from '@fluxos/geek'
 import { ConversationSession, type RunSettlement } from './conversationSession'
 import { formatShellContext, splitShellContext, type ShellResult } from './shellContext'
 import { loadTerminalSettings, runStatusLine, saveTerminalSettings, type TerminalSettings } from './terminalSettings'
 import { InstanceLeases } from './instanceLease'
+import { parseWorkspaceGitDiff, type WorkspaceDiffSnapshot } from '../ui/diffViewer'
+import { cleanPreviewSnippet, isErrorPreviewNoise } from '../ui/format'
 
 export type HostEvent =
   | { type: 'agent'; event: AgentEventType }
-  | { type: 'conversation'; reason: 'new' | 'switched' | 'rewound'; conversationId: string; title?: string; turns: AgentTurn[] }
+  | { type: 'conversation'; reason: 'new' | 'switched' | 'rewound'; conversationId: string; flavor?: SessionFlavor; title?: string; turns: AgentTurn[] }
+  | { type: 'geek:boot'; status: 'injecting' | 'awaiting' | 'acknowledged' | 'degraded' | 'failed'; conversationId: string; reply?: string; error?: string; durationMs?: number; turns?: AgentTurn[]; title?: string }
   | { type: 'run'; status: 'started' | 'settled'; settlement?: RunSettlement }
-  | { type: 'input'; status: 'queued' | 'steering'; text: string }
+  | { type: 'input'; status: 'steering'; text: string }
+  | { type: 'queue'; count: number; latest?: string }
   | { type: 'persistence'; error: string | null }
   | { type: 'config' }
   | { type: 'compaction'; status: 'started' | 'completed' | 'unchanged' | 'interrupted' | 'failed'; before?: number; after?: number; window?: number; error?: string }
 
 export type SubmitResult = 'started' | 'steering' | 'queued'
+
+export type RewindMode = 'both' | 'conversation' | 'code'
+
+export interface TurnDiffStats {
+  filesChanged: string[]
+  insertions: number
+  deletions: number
+  restorableFiles: number
+  unrestorableFiles: number
+}
+
+export interface RewindExecutionResult {
+  mode: RewindMode
+  prompt?: string
+  restoredFiles: string[]
+  skippedFiles: string[]
+}
+
+const REWIND_MUTATING_TOOLS = new Set([
+  'write_file',
+  'replace_file',
+  'edit_file',
+  'multi_edit',
+  'apply_patch',
+  'delete_file',
+])
+
+type FileRestoreAction =
+  | { kind: 'write_before'; content: string }
+  | { kind: 'delete_created' }
+  | { kind: 'unrestorable' }
+
+interface RangeRestorePlan {
+  stats: TurnDiffStats
+  actions: Map<string, { displayPath: string; action: FileRestoreAction }>
+}
+
+function normalizeRewindTargetPath(workspacePath: string, rawPath: string): { key: string; display: string } {
+  const trimmed = rawPath.trim()
+  if (!trimmed) return { key: '', display: '' }
+  const root = workspacePath ? resolve(workspacePath) : ''
+  const resolved = root ? (isAbsolute(trimmed) ? resolve(trimmed) : resolve(root, trimmed)) : trimmed
+  const rel = root ? relative(root, resolved) : trimmed
+  const display = (!rel || rel.startsWith('..') || isAbsolute(rel) ? trimmed : rel).replaceAll('\\', '/')
+  return { key: resolved, display }
+}
+
+function collectRangeRestorePlan(
+  turns: readonly AgentTurn[],
+  workspacePath: string,
+  fromIdx: number,
+  toIdx = turns.length,
+): RangeRestorePlan {
+  const actions = new Map<string, { displayPath: string; action: FileRestoreAction }>()
+  const handledCallIds = new Set<string>()
+  const pendingCalls: Array<{ id: string; name: string; path: string }> = []
+  let insertions = 0
+  let deletions = 0
+
+  const start = Math.max(0, fromIdx)
+  const end = Math.min(turns.length, toIdx)
+  for (let i = start; i < end; i++) {
+    const turn = turns[i]!
+    for (const call of turn.toolCalls ?? []) {
+      if (!REWIND_MUTATING_TOOLS.has(call.name)) continue
+      const pathArg = typeof call.arguments?.path === 'string' ? call.arguments.path : ''
+      pendingCalls.push({ id: call.id, name: call.name, path: pathArg })
+    }
+    for (const res of turn.toolResults ?? []) {
+      if (res.toolCallId) handledCallIds.add(res.toolCallId)
+      if (res.changeSummary && !res.isError) {
+        const { key, display } = normalizeRewindTargetPath(workspacePath, res.changeSummary.path)
+        insertions += res.changeSummary.addedLines ?? 0
+        deletions += res.changeSummary.removedLines ?? 0
+        if (key && !actions.has(key)) {
+          if (res.changeSummary.createdNewFile) {
+            actions.set(key, { displayPath: display, action: { kind: 'delete_created' } })
+          } else if (res.changeSummary.diffStatus === 'complete' && typeof res.changeSummary.before === 'string') {
+            actions.set(key, { displayPath: display, action: { kind: 'write_before', content: res.changeSummary.before } })
+          } else {
+            actions.set(key, { displayPath: display, action: { kind: 'unrestorable' } })
+          }
+        }
+      } else if (res.data?.kind === 'patch') {
+        for (const effect of res.data.committed) {
+          const { key, display } = normalizeRewindTargetPath(workspacePath, effect.displayPath || effect.path)
+          if (key && !actions.has(key)) {
+            if (effect.action === 'write' && !effect.beforeVersion) {
+              actions.set(key, { displayPath: display, action: { kind: 'delete_created' } })
+            } else {
+              actions.set(key, { displayPath: display, action: { kind: 'unrestorable' } })
+            }
+          }
+        }
+      }
+    }
+  }
+
+  for (const call of pendingCalls) {
+    if (handledCallIds.has(call.id) || !call.path) continue
+    const { key, display } = normalizeRewindTargetPath(workspacePath, call.path)
+    if (key && !actions.has(key)) {
+      actions.set(key, { displayPath: display, action: { kind: 'unrestorable' } })
+    }
+  }
+
+  let restorableFiles = 0
+  let unrestorableFiles = 0
+  const filesChanged: string[] = []
+  for (const entry of actions.values()) {
+    filesChanged.push(entry.displayPath)
+    if (entry.action.kind === 'unrestorable') unrestorableFiles++
+    else restorableFiles++
+  }
+
+  return {
+    stats: {
+      filesChanged,
+      insertions,
+      deletions,
+      restorableFiles,
+      unrestorableFiles,
+    },
+    actions,
+  }
+}
+
+export function summarizeTurnRangeDiff(
+  turns: readonly AgentTurn[],
+  workspacePath: string,
+  fromIdx: number,
+  toIdx = turns.length,
+): TurnDiffStats {
+  return collectRangeRestorePlan(turns, workspacePath, fromIdx, toIdx).stats
+}
 
 export interface TaskItem {
   id: string
@@ -51,16 +193,42 @@ export interface TaskItem {
   depth: number
 }
 
+export interface ModelConnectionChoice {
+  id: string
+  name: string
+  model: string
+  active: boolean
+  provider?: FluxAgentProvider
+  baseUrl?: string
+  contextWindow?: number
+  maxTokens?: number
+  maxOutputTokens?: number
+  capabilities?: FluxAgentConfig['modelCapabilities']
+  reasoning?: NativeReasoningConfig
+}
+
 export interface ModelChoices {
   models: ModelPreset[]
-  connections: Array<{ id: string; name: string; model: string; active: boolean }>
+  connections: ModelConnectionChoice[]
   error?: string
+}
+
+export interface ConversationSummary extends ConversationMeta {
+  sizeBytes?: number
+  contextTokens?: number
+  contextEstimated?: boolean
+  contextWindow?: number
+  toolCount?: number
+  topicHint?: string
+  lastPreview?: string
+  gitBranch?: string
 }
 
 interface PendingPrompt {
   text: string
   attachments: AgentAttachment[]
   skill?: { id: string; name: string }
+  draft: QueuedDraft
 }
 
 const IMAGE_MIMES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
@@ -108,19 +276,46 @@ export function fileMentions(prompt: string): string[] {
   return [...prompt.matchAll(/(?:^|\s)@(?:"([^"\n]+)"|(\S+))/g)].map(match => match[1] ?? match[2]!)
 }
 
+function writeSystemClipboardText(text: string): Promise<boolean> {
+  const tryCommand = (cmd: string, args: string[]) => new Promise<boolean>(resolve => {
+    try {
+      const child = spawn(cmd, args, { stdio: ['pipe', 'ignore', 'ignore'] })
+      let settled = false
+      const done = (ok: boolean) => { if (!settled) { settled = true; clearTimeout(timer); resolve(ok) } }
+      const timer = setTimeout(() => { try { child.kill() } catch {} done(false) }, 2_500)
+      child.once('error', () => done(false))
+      child.once('close', code => done(code === 0))
+      child.stdin?.end(text, 'utf8')
+    } catch {
+      resolve(false)
+    }
+  })
+  if (process.platform === 'darwin') return tryCommand('pbcopy', [])
+  if (process.platform === 'win32') return tryCommand('clip', [])
+  return tryCommand('wl-copy', []).then(ok =>
+    ok || tryCommand('xclip', ['-selection', 'clipboard']).then(xok => xok || tryCommand('xsel', ['--clipboard', '--input'])),
+  )
+}
+
 export interface TerminalHostOptions {
   workspacePath: string
   dataRoot?: string
   connectMcp?: boolean
   /** Writes the clipboard image as PNG to `target`; resolves false when the clipboard holds no image. */
   readClipboardImage?: (target: string) => Promise<boolean>
+  /** Copies UTF-8 text to the system clipboard; resolves false when unavailable. */
+  writeClipboardText?: (text: string) => Promise<boolean>
 }
 
 export interface SubmitOptions {
   /** Skill emphasized for this turn (by id). */
   skill?: string
   images?: readonly AgentAttachment[]
+  imageLabels?: readonly string[]
+  shellResults?: readonly ShellResult[]
 }
+
+export interface QueuedDraft { text: string; options: SubmitOptions }
 
 export interface SkillCommand {
   id: string
@@ -133,6 +328,7 @@ export interface MemoryFile {
   label: string
   source: string
   items: number
+  sizeBytes?: number
 }
 
 export interface ProjectMcpTrust {
@@ -145,6 +341,8 @@ export interface McpServerStatus {
   name: string
   status: 'connecting' | 'connected' | 'error' | 'closed'
   tools: number
+  transport?: string
+  endpoint?: string
   error?: string
 }
 
@@ -159,6 +357,7 @@ export interface HostStatus {
   model: string
   provider: string
   mode: AgentMode
+  flavor?: SessionFlavor
   approvalPolicy: ApprovalPolicy
   capabilityProfile: CapabilityProfile
   /** Current advertised model controls; absent when the model declares none. */
@@ -169,9 +368,13 @@ export interface HostStatus {
   git: GitIntegrationState
 }
 
-/** Community terminal data lives beside, not inside, the desktop profile registry. */
+/**
+ * Terminal data root. Defaults to the desktop profile registry root so the CLI and the
+ * desktop app read and write one shared profile/config set; FLUXAGENT_TUI_DATA_DIR still
+ * allows an isolated root (for tests or a deliberately separate terminal profile).
+ */
 function terminalDataRoot(env: NodeJS.ProcessEnv = process.env): string {
-  return resolve(env.FLUXAGENT_TUI_DATA_DIR || join(defaultActiveProfilePaths().configRoot, 'terminal'))
+  return resolve(env.FLUXAGENT_TUI_DATA_DIR || defaultActiveProfilePaths().configRoot)
 }
 
 export function isModelConfigured(config: FluxAgentConfig): boolean {
@@ -180,6 +383,10 @@ export function isModelConfigured(config: FluxAgentConfig): boolean {
 
 export class TerminalHost {
   private readonly listeners = new Set<(event: HostEvent) => void>()
+  /** Title of the open conversation, kept so post-boot frames render with the settled layout. */
+  private sessionTitle = ''
+  /** Sessions currently running the RED CHAT boot handshake. */
+  private readonly geekBootPending = new Set<string>()
   private session!: ConversationSession
   private readonly queue: PendingPrompt[] = []
   private disposed = false
@@ -187,7 +394,9 @@ export class TerminalHost {
   private compacting: Promise<void> | null = null
   /** A session-scoped policy (Shift+Tab) that outlives conversation switches but is never saved. */
   private approvalOverride?: ApprovalPolicy
+  private reasoningOverride?: NativeReasoningConfig
   private fileIndex?: { at: number; files: Promise<string[]> }
+  private readonly fileSizeCache = new Map<string, number>()
   private shellResults: ShellResult[] = []
   private shell: { child: ReturnType<typeof spawn> } | null = null
 
@@ -201,6 +410,7 @@ export class TerminalHost {
     private configuration: FluxAgentConfig,
     private readonly connectMcp: boolean,
     private readonly readClipboardImage: (target: string) => Promise<boolean>,
+    private readonly writeClipboardText: (text: string) => Promise<boolean>,
     private readonly settingsPath: string,
     private preferences: TerminalSettings,
   ) {}
@@ -231,7 +441,9 @@ export class TerminalHost {
       const binding = bindings.ensureBound(workspacePath)
       const host = new TerminalHost(
         workspacePath, profile, binding, bindings, bindings.overlayRoot(binding.id), leases,
-        await loadConfig(), options.connectMcp ?? true, options.readClipboardImage ?? readSystemClipboardImage,
+        await loadConfig(), options.connectMcp ?? true,
+        options.readClipboardImage ?? readSystemClipboardImage,
+        options.writeClipboardText ?? writeSystemClipboardText,
         join(dataRoot, 'terminal-settings.json'), loadSettings(join(dataRoot, 'terminal-settings.json')),
       )
       host.session = await host.openSession()
@@ -250,6 +462,14 @@ export class TerminalHost {
     return this.session.id
   }
 
+  get sessionFlavor(): SessionFlavor {
+    return this.session.flavor
+  }
+
+  geekArsenal(): GeekArsenalSummary {
+    return getGeekArsenalSummary()
+  }
+
   subscribe(listener: (event: HostEvent) => void): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
@@ -260,14 +480,15 @@ export class TerminalHost {
     const runtime = this.session.runtime
     const activeModel = runtime.stateProvider.getActiveModel()
     const activeConfig = runtime.stateProvider.getActiveConfig()
-    const reasoning = activeConfig ? normalizeNativeReasoningConfig(
+    const reasoning = (activeConfig ? normalizeNativeReasoningConfig(
       activeConfig.defaultModel, activeConfig.reasoning, activeConfig.provider, activeConfig.modelCapabilities,
-    ) : undefined
+    ) : undefined) ?? this.reasoningOverride
     const usage = engine.getContextUsage()
     return {
       model: activeModel?.id ?? this.configuration.model,
       provider: activeModel?.provider ?? this.configuration.provider,
       mode: engine.getMode(),
+      flavor: this.session.flavor,
       approvalPolicy: engine.getApprovalPolicy(),
       capabilityProfile: runtime.toolExecutor.getCapabilityProfile(),
       ...(reasoning ? { reasoning } : {}),
@@ -290,25 +511,38 @@ export class TerminalHost {
     if (!isModelConfigured(this.configuration)) throw new Error('No model is configured')
     const skill = options.skill ? this.session.runtime.skillRuntime.getById(options.skill) : undefined
     if (options.skill && !skill) throw new Error(`Skill not found: ${options.skill}`)
-    const context = formatShellContext(this.shellResults)
+    const shellResults = [...(options.shellResults ?? []), ...this.shellResults]
+    const context = formatShellContext(shellResults)
     this.shellResults = []
     const text = context ? `${context}\n\n${typed}` : typed
     const pending: PendingPrompt = {
       text,
       attachments: [...this.attachmentsFor(typed), ...(options.images ?? [])],
       ...(skill ? { skill: { id: skill.id, name: skill.name } } : {}),
+      draft: { text: typed, options: { ...options, shellResults } },
     }
-    if (this.compacting || this.session.isBusy()) {
-      if (!this.compacting && this.queue.length === 0 && !pending.attachments.length && !pending.skill && this.session.steer(text)) {
+    const booting = this.geekBootPending.has(this.session.id)
+    if (this.compacting || booting || this.session.isBusy()) {
+      if (!this.compacting && !booting && this.queue.length === 0 && !pending.attachments.length && !pending.skill && this.session.steer(text)) {
         this.emit({ type: 'input', status: 'steering', text })
         return 'steering'
       }
       this.queue.push(pending)
-      this.emit({ type: 'input', status: 'queued', text })
+      this.reportQueue()
       return 'queued'
     }
     this.start(pending)
     return 'started'
+  }
+
+  takeQueuedDraft(): QueuedDraft | undefined {
+    const pending = this.queue.pop()
+    if (pending) this.reportQueue()
+    return pending?.draft
+  }
+
+  private reportQueue(): void {
+    this.emit({ type: 'queue', count: this.queue.length, latest: this.queue.at(-1)?.draft.text })
   }
 
   /** Existing workspace files named by `@` mentions travel with the user turn. */
@@ -345,7 +579,7 @@ export class TerminalHost {
   }
 
   stop(): void {
-    this.queue.length = 0
+    if (this.queue.length) { this.queue.length = 0; this.reportQueue() }
     this.session.stop()
   }
 
@@ -382,6 +616,47 @@ export class TerminalHost {
     return this.session.engine.getTokenUsage()
   }
 
+  compactedSegmentsCount(): number {
+    return this.session.engine.getContextSegments().length
+  }
+
+  copyText(text: string): Promise<boolean> {
+    return this.writeClipboardText(text)
+  }
+
+  /** Adjusts native reasoning effort on the active connection and persists the choice. */
+  setReasoningEffort(effort: ReasoningEffort | 'off'): NativeReasoningConfig {
+    this.assertIdle()
+    const nextReasoning: NativeReasoningConfig = effort === 'off' || effort === 'none'
+      ? { enabled: false, effort: 'none' }
+      : { enabled: true, effort }
+    this.reasoningOverride = nextReasoning
+    const active = getActiveApiConfigProfile(this.configuration)
+    if (active) {
+      const updated = createApiConfigProfile({ ...active, reasoning: nextReasoning })
+      this.commitConfiguration(saveApiConfigProfile({ ...this.configuration, reasoning: nextReasoning }, updated))
+    } else {
+      this.commitConfiguration({ ...this.configuration, reasoning: nextReasoning })
+    }
+    return nextReasoning
+  }
+
+  /** Collects working-tree Git diff snapshot inside `workspacePath` for `/diff`. */
+  async workspaceDiff(): Promise<WorkspaceDiffSnapshot> {
+    const runGit = (args: string[]) => new Promise<{ ok: boolean; stdout: string }>(resolve => {
+      execFile('git', args, { cwd: this.workspacePath, encoding: 'utf8', maxBuffer: 512 * 1024, timeout: 3_000 }, (err, stdout) => {
+        resolve({ ok: !err, stdout: stdout ?? '' })
+      })
+    })
+    const statusRes = await runGit(['status', '--porcelain=v1', '-uall'])
+    if (!statusRes.ok) return { gitAvailable: false, files: [], totalAdded: 0, totalRemoved: 0 }
+    const branchRes = await runGit(['rev-parse', '--abbrev-ref', 'HEAD'])
+    const diffHead = await runGit(['diff', 'HEAD', '--no-color', '--unified=2'])
+    const diffText = diffHead.ok ? diffHead.stdout : (await runGit(['diff', '--no-color', '--unified=2'])).stdout
+    const branch = branchRes.ok ? branchRes.stdout.trim() : undefined
+    return parseWorkspaceGitDiff(statusRes.stdout, diffText, this.workspacePath, branch)
+  }
+
   /** Summarizes older turns now. Input submitted meanwhile waits and is sent afterwards. */
   compact(): void {
     this.assertOpen()
@@ -405,7 +680,7 @@ export class TerminalHost {
       if (this.compacting === running) this.compacting = null
       if (this.disposed || session !== this.session) return
       const next = this.queue.shift()
-      if (next) this.start(next)
+      if (next) { this.reportQueue(); this.start(next) }
     })
     this.compacting = running
   }
@@ -415,7 +690,19 @@ export class TerminalHost {
     const active = this.configuration.activeApiConfigId
     return {
       models: discovery.models.filter(model => model.model?.trim()),
-      connections: getApiConfigProfiles(this.configuration).map(profile => ({ id: profile.id, name: profile.name, model: profile.model, active: profile.id === active })),
+      connections: getApiConfigProfiles(this.configuration).map(profile => ({
+        id: profile.id,
+        name: profile.name,
+        model: profile.model,
+        active: profile.id === active,
+        provider: profile.provider,
+        baseUrl: profile.baseUrl,
+        contextWindow: profile.contextWindow,
+        maxTokens: profile.maxTokens,
+        maxOutputTokens: profile.maxOutputTokens,
+        capabilities: profile.modelCapabilities,
+        reasoning: profile.reasoning,
+      })),
       ...(discovery.error ? { error: discovery.error } : {}),
     }
   }
@@ -441,11 +728,13 @@ export class TerminalHost {
         reasoning: preset.reasoning,
       } : {}),
     })
+    this.reasoningOverride = undefined
     this.commitConfiguration(saveApiConfigProfile(this.configuration, profile))
   }
 
   switchConnection(id: string): void {
     this.assertIdle()
+    this.reasoningOverride = undefined
     this.commitConfiguration(switchActiveApiConfig(this.configuration, id))
   }
 
@@ -471,9 +760,31 @@ export class TerminalHost {
   listFiles(): Promise<string[]> {
     const now = Date.now()
     if (!this.fileIndex || now - this.fileIndex.at > FILE_INDEX_TTL_MS) {
+      this.fileSizeCache.clear()
       this.fileIndex = { at: now, files: this.indexFiles() }
     }
     return this.fileIndex.files
+  }
+
+  /** Returns byte size of a workspace-relative file (cached alongside `fileIndex`), or undefined. */
+  fileSize(relativePath: string): number | undefined {
+    const cached = this.fileSizeCache.get(relativePath)
+    if (cached !== undefined) return cached >= 0 ? cached : undefined
+    try {
+      const target = resolve(this.workspacePath, relativePath)
+      const inside = relative(this.workspacePath, target)
+      if (!inside || inside.startsWith('..') || isAbsolute(inside)) {
+        this.fileSizeCache.set(relativePath, -1)
+        return undefined
+      }
+      const stat = statSync(target)
+      const size = stat.isFile() ? stat.size : -1
+      this.fileSizeCache.set(relativePath, size)
+      return size >= 0 ? size : undefined
+    } catch {
+      this.fileSizeCache.set(relativePath, -1)
+      return undefined
+    }
   }
 
   private async indexFiles(): Promise<string[]> {
@@ -494,9 +805,10 @@ export class TerminalHost {
   }
 
   /** `statusLine: null` removes the command. */
-  updateSettings(patch: { vim?: boolean; statusLine?: TerminalSettings['statusLine'] | null }): void {
+  updateSettings(patch: { vim?: boolean; reducedMotion?: boolean; statusLine?: TerminalSettings['statusLine'] | null }): void {
     const next: TerminalSettings = { ...this.preferences }
     if (patch.vim !== undefined) next.vim = patch.vim
+    if (patch.reducedMotion !== undefined) next.reducedMotion = patch.reducedMotion
     if (patch.statusLine === null) delete next.statusLine
     else if (patch.statusLine) next.statusLine = patch.statusLine
     saveTerminalSettings(this.settingsPath, next)
@@ -510,15 +822,71 @@ export class TerminalHost {
     return command ? runStatusLine(command, this.workspacePath, input) : Promise.resolve('')
   }
 
-  /** Returns to just before a user message; returns the text the user typed in it. */
-  rewindTo(turnId: string): string {
+  /** Inspects file diff stats between `fromTurnId` and `toTurnId` (or end of conversation when omitted). */
+  inspectRewindDiff(fromTurnId: string, toTurnId?: string): TurnDiffStats {
+    const allTurns = this.session.turns()
+    const startIdx = allTurns.findIndex(turn => turn.id === fromTurnId)
+    if (startIdx < 0) {
+      return { filesChanged: [], insertions: 0, deletions: 0, restorableFiles: 0, unrestorableFiles: 0 }
+    }
+    const endIdx = toTurnId ? allTurns.findIndex((turn, idx) => idx > startIdx && turn.id === toTurnId) : allTurns.length
+    return summarizeTurnRangeDiff(allTurns, this.workspacePath, startIdx, endIdx >= 0 ? endIdx : allTurns.length)
+  }
+
+  /** Restores code snapshots and/or conversation history to the point right before `turnId`. */
+  rewindWithOptions(turnId: string, mode: RewindMode = 'conversation'): RewindExecutionResult {
     this.assertIdle()
     if (this.shell) throw new Error('A shell command is still running')
-    const removed = this.session.rewind(turnId)
-    this.queue.length = 0
-    this.shellResults = []
-    this.emit({ type: 'conversation', reason: 'rewound', conversationId: this.session.id, turns: this.session.turns() })
-    return splitShellContext(removed.content).text
+    const allTurns = this.session.turns()
+    const targetIdx = allTurns.findIndex(turn => turn.id === turnId && turn.role === 'user' && !turn.metadata?.internal)
+    if (targetIdx < 0) throw new Error(`Rewind target turn not found: ${turnId}`)
+
+    const restoredFiles: string[] = []
+    const skippedFiles: string[] = []
+    if (mode === 'both' || mode === 'code') {
+      const plan = collectRangeRestorePlan(allTurns, this.workspacePath, targetIdx, allTurns.length)
+      const boundary = new CapabilityBoundary(this.workspacePath, 'workspace-write')
+      for (const [targetPath, entry] of plan.actions) {
+        if (entry.action.kind === 'unrestorable') {
+          skippedFiles.push(entry.displayPath)
+          continue
+        }
+        try {
+          const safePath = boundary.resolvePath(targetPath, 'write')
+          if (entry.action.kind === 'delete_created') {
+            if (existsSync(safePath)) unlinkSync(safePath)
+            restoredFiles.push(entry.displayPath)
+          } else {
+            mkdirSync(dirname(safePath), { recursive: true })
+            writeFileAtomicSync(safePath, entry.action.content)
+            restoredFiles.push(entry.displayPath)
+          }
+        } catch {
+          skippedFiles.push(entry.displayPath)
+        }
+      }
+    }
+
+    let prompt: string | undefined
+    if (mode === 'both' || mode === 'conversation') {
+      const removed = this.session.rewind(turnId)
+      this.queue.length = 0
+      this.shellResults = []
+      prompt = splitShellContext(removed.content).text
+      this.emit({ type: 'conversation', reason: 'rewound', conversationId: this.session.id, flavor: this.session.flavor, turns: this.session.turns() })
+    }
+
+    return {
+      mode,
+      ...(prompt !== undefined ? { prompt } : {}),
+      restoredFiles,
+      skippedFiles,
+    }
+  }
+
+  /** Returns to just before a user message; returns the text the user typed in it. */
+  rewindTo(turnId: string): string {
+    return this.rewindWithOptions(turnId, 'conversation').prompt ?? ''
   }
 
   /** Skills that declare a slash command, in load order. */
@@ -571,7 +939,15 @@ export class TerminalHost {
   /** Instruction and memory sources the kernel actually loads for this workspace. */
   memoryFiles(): MemoryFile[] {
     const { groups } = loadAllMemoryGroups(this.workspacePath, { privateMemoryRoot: join(this.overlayRoot, 'memory'), globalMemoryRoot: this.profile.storage.globalMemoryRoot })
-    return groups.map(group => ({ label: group.label, source: group.source, items: group.items.length }))
+    return groups.map(group => {
+      let sizeBytes: number | undefined
+      try {
+        const candidate = isAbsolute(group.source) ? group.source : resolve(this.workspacePath, group.source)
+        const stat = statSync(candidate)
+        if (stat.isFile()) sizeBytes = stat.size
+      } catch {}
+      return { label: group.label, source: group.source, items: group.items.length, ...(sizeBytes !== undefined ? { sizeBytes } : {}) }
+    })
   }
 
   /** Appends one line to the workspace FLUXAGENT.md; the next turn loads it. */
@@ -602,9 +978,26 @@ export class TerminalHost {
   }
 
   mcpServers(): McpServerStatus[] {
+    const settings = loadMcpSettings(this.workspacePath, this.trustedProjectMcpDigest())
     return this.session.runtime.mcpClient.getAllConnections()
       .filter(connection => !connection.system)
-      .map(connection => ({ name: connection.name, status: connection.status, tools: connection.tools.length, ...(connection.error ? { error: connection.error } : {}) }))
+      .map(connection => {
+        const cfg = settings.mcpServers[connection.name]
+        const transport = cfg?.url ? 'http' : cfg?.command ? 'stdio' : undefined
+        const endpoint = cfg?.url
+          ? cfg.url
+          : cfg?.command
+            ? [cfg.command, ...(cfg.args ?? [])].filter(Boolean).join(' ')
+            : undefined
+        return {
+          name: connection.name,
+          status: connection.status,
+          tools: connection.tools.length,
+          ...(transport ? { transport } : {}),
+          ...(endpoint ? { endpoint } : {}),
+          ...(connection.error ? { error: connection.error } : {}),
+        }
+      })
   }
 
   /** Repository-defined MCP servers that are not running because their content is not trusted. */
@@ -664,15 +1057,181 @@ export class TerminalHost {
     }
   }
 
-  async listConversations(): Promise<ConversationMeta[]> {
-    const items = await this.session.conversations.listAsync()
-    return items
-      .filter(item => item.turnCount > 0 && !this.leases.isHeldElsewhere(item.id))
-      .sort((left, right) => right.updatedAt - left.updatedAt)
+  /** On-disk byte size of a conversation's persisted journal/snapshot. */
+  conversationDiskBytes(conversationId: string): number {
+    const safeSize = (filePath: string): number => {
+      try {
+        const stat = statSync(filePath)
+        return stat.isFile() ? stat.size : 0
+      } catch {
+        return 0
+      }
+    }
+    const v2Events = safeSize(join(this.profile.storage.conversationsV2Root, 'events', `${conversationId}.jsonl`))
+    if (v2Events > 0) return v2Events
+    const v2Snap = safeSize(join(this.profile.storage.conversationsV2Root, 'snapshots', `${conversationId}.json`))
+    if (v2Snap > 0) return v2Snap
+    const v1Journal = safeSize(join(this.profile.storage.conversationsRoot, `${conversationId}.jsonl`))
+    const v1Json = safeSize(join(this.profile.storage.conversationsRoot, `${conversationId}.json`))
+    return v1Journal || v1Json
   }
 
-  async newConversation(): Promise<void> {
-    await this.replaceSession(undefined, 'new')
+  /** On-disk (or live UTF-8 fallback) byte size of the currently open conversation. */
+  sessionSizeBytes(): number {
+    const disk = this.conversationDiskBytes(this.session.id)
+    if (disk > 0) return disk
+    const turns = this.turns()
+    return turns.length ? Buffer.byteLength(JSON.stringify(turns), 'utf8') : 0
+  }
+
+  async listConversations(): Promise<ConversationSummary[]> {
+    // Recovery candidates may still be active in the journal. A live owner is excluded.
+    const items = await this.session.conversations.listAsync(true)
+    const sorted = items
+      .filter(item => item.turnCount > 0 && !this.leases.isHeldElsewhere(item.id))
+      .sort((left, right) => right.updatedAt - left.updatedAt)
+
+    const profiles = getApiConfigProfiles(this.configuration)
+    const resolveWindow = (model: string, provider: string, usedTokens?: number): number | undefined => {
+      const matched = profiles.find(p => p.model === model && p.provider === provider)
+        ?? profiles.find(p => p.model === model)
+      const win = matched?.contextWindow ?? (model === this.configuration.model ? this.configuration.contextWindow : undefined)
+      if (!win || win <= 0) return undefined
+      if (usedTokens && usedTokens > win) return undefined
+      return win
+    }
+
+    const isTrivialGreeting = (text: string): boolean =>
+      /^(?:hi|hello|hey|yo|你好|您好|在吗|嗨|哈喽|测试|test)[!！。.,?？~\s]*$/i.test(text.trim())
+
+    let repository: ConversationRepositoryV2 | undefined
+    const getRepo = () => (repository ??= new ConversationRepositoryV2(this.profile.storage.conversationsV2Root))
+
+    return sorted.map((meta, index) => {
+      const diskBytes = this.conversationDiskBytes(meta.id)
+
+      if (meta.id === this.session.id) {
+        const status = this.status()
+        const turns = this.turns()
+        const toolCount = turns.reduce((sum, turn) => sum + (turn.toolCalls?.length ?? 0), 0)
+        const userMessages = turns
+          .filter(turn => turn.role === 'user' && !turn.metadata?.internal)
+          .map(turn => splitShellContext(turn.content).text.trim())
+          .filter(Boolean)
+        const topicHint = meta.titleSource !== 'custom' && isTrivialGreeting(meta.title)
+          ? cleanPreviewSnippet(userMessages.find(msg => !isTrivialGreeting(msg)) ?? '', 64) || undefined
+          : undefined
+        const lastTurn = [...turns]
+          .reverse()
+          .find(turn => (turn.role === 'assistant' || turn.role === 'user') && turn.content.trim() && !isErrorPreviewNoise(turn.content))
+        const lastPreview = lastTurn ? cleanPreviewSnippet(splitShellContext(lastTurn.content).text) || undefined : undefined
+        const charEst = turns.reduce((sum, turn) => sum + turn.content.length + (turn.toolResults?.reduce((s, r) => s + r.output.length, 0) ?? 0), 0)
+        const liveTokens = status.contextTokens > 0 ? status.contextTokens : (charEst >= 2_400 ? Math.round(charEst / 3.8) : undefined)
+        const contextWindow = resolveWindow(meta.model, meta.provider, liveTokens)
+        const sizeBytes = diskBytes > 0 ? diskBytes : (turns.length ? Buffer.byteLength(JSON.stringify(turns), 'utf8') : undefined)
+        const gitBranch = status.git.enabled ? status.git.snapshot?.branch : undefined
+        return {
+          ...meta,
+          ...(sizeBytes ? { sizeBytes } : {}),
+          ...(liveTokens ? { contextTokens: liveTokens, contextEstimated: status.contextTokens <= 0 } : {}),
+          ...(contextWindow ? { contextWindow } : {}),
+          ...(toolCount > 0 ? { toolCount } : {}),
+          ...(topicHint ? { topicHint } : {}),
+          ...(lastPreview ? { lastPreview } : {}),
+          ...(gitBranch ? { gitBranch } : {}),
+        }
+      }
+
+      // Inspect canonical V2 projection for the top 60 conversations (instant via snapshot + tiny delta)
+      if (index < 60 && existsSync(join(this.profile.storage.conversationsV2Root, 'events', `${meta.id}.jsonl`))) {
+        try {
+          const detail = getRepo().selectProjection(meta.id, projection => {
+            let toolCount = 0
+            let lastAssistant = ''
+            let lastUser = ''
+            const userTexts: string[] = []
+            let totalChars = 0
+            for (const item of projection.items) {
+              if (item.status === 'redacted') continue
+              if (item.kind === 'tool_call') {
+                toolCount++
+                totalChars += JSON.stringify(item.payload.arguments ?? {}).length
+              } else if (item.kind === 'tool_result') {
+                totalChars += item.payload.output?.length ?? 0
+              } else if (item.kind === 'assistant_message') {
+                const txt = item.payload.text ?? ''
+                totalChars += txt.length
+                if (txt.trim() && !isErrorPreviewNoise(txt)) {
+                  const cleaned = cleanPreviewSnippet(txt)
+                  if (cleaned) lastAssistant = cleaned
+                }
+              } else if (item.kind === 'user_message') {
+                const txt = splitShellContext(item.payload.text ?? '').text.trim()
+                totalChars += txt.length
+                if (txt) {
+                  userTexts.push(txt)
+                  lastUser = txt
+                }
+              }
+            }
+            let exactTokens: number | undefined
+            const requests = projection.modelRequests ?? []
+            for (let i = requests.length - 1; i >= 0; i--) {
+              const req = requests[i]
+              if (req?.purpose !== 'turn') continue
+              const val = req.usage?.input ?? req.usage?.total
+              if (val && val > 0) { exactTokens = val; break }
+            }
+            if (!exactTokens) {
+              for (let i = projection.turns.length - 1; i >= 0; i--) {
+                const tok = projection.turns[i]?.metadata?.tokens
+                if (typeof tok === 'number' && tok > 0) { exactTokens = tok; break }
+              }
+            }
+            let gitBranch: string | undefined
+            for (let i = projection.turns.length - 1; i >= 0; i--) {
+              const rt = projection.turns[i]?.metadata?.runtimeContext as { git?: { branch?: string } } | undefined
+              if (rt?.git?.branch) { gitBranch = rt.git.branch; break }
+            }
+            const topicHint = meta.titleSource !== 'custom' && isTrivialGreeting(meta.title)
+              ? cleanPreviewSnippet(userTexts.find(msg => !isTrivialGreeting(msg)) ?? '', 64) || undefined
+              : undefined
+            const lastPreview = lastAssistant || (lastUser ? cleanPreviewSnippet(lastUser) : '') || undefined
+            const estTokens = !exactTokens && totalChars >= 2_400 ? Math.round(totalChars / 3.8) : undefined
+            return {
+              toolCount,
+              contextTokens: exactTokens ?? estTokens,
+              contextEstimated: !exactTokens && Boolean(estTokens),
+              topicHint,
+              lastPreview,
+              gitBranch,
+            }
+          })
+          const contextWindow = resolveWindow(meta.model, meta.provider, detail.contextTokens)
+          return {
+            ...meta,
+            ...(diskBytes > 0 ? { sizeBytes: diskBytes } : {}),
+            ...(detail.contextTokens ? { contextTokens: detail.contextTokens, contextEstimated: detail.contextEstimated } : {}),
+            ...(contextWindow ? { contextWindow } : {}),
+            ...(detail.toolCount > 0 ? { toolCount: detail.toolCount } : {}),
+            ...(detail.topicHint ? { topicHint: detail.topicHint } : {}),
+            ...(detail.lastPreview ? { lastPreview: detail.lastPreview } : {}),
+            ...(detail.gitBranch ? { gitBranch: detail.gitBranch } : {}),
+          }
+        } catch {}
+      }
+
+      const contextWindow = resolveWindow(meta.model, meta.provider)
+      return {
+        ...meta,
+        ...(diskBytes > 0 ? { sizeBytes: diskBytes } : {}),
+        ...(contextWindow ? { contextWindow } : {}),
+      }
+    })
+  }
+
+  async newConversation(flavor: SessionFlavor = 'standard'): Promise<void> {
+    await this.replaceSession(undefined, 'new', flavor)
   }
 
   async switchConversation(id: string): Promise<void> {
@@ -775,18 +1334,20 @@ export class TerminalHost {
   private settle(session: ConversationSession, settlement: RunSettlement): void {
     if (this.disposed || session !== this.session) return
     this.emit({ type: 'run', status: 'settled', settlement })
+    const queued = this.queue.length
     const next = settlement.outcome === 'interrupted' ? undefined : this.queue.shift()
     if (settlement.outcome === 'interrupted') this.queue.length = 0
+    if (queued !== this.queue.length) this.reportQueue()
     if (next) this.start(next)
   }
 
-  private replaceSession(conversationId: string | undefined, reason: 'new' | 'switched'): Promise<void> {
+  private replaceSession(conversationId: string | undefined, reason: 'new' | 'switched', flavor: SessionFlavor = 'standard'): Promise<void> {
     if (this.disposed) return Promise.reject(new Error('The terminal session is closed'))
     if (this.sessionChange) return Promise.reject(new Error('A conversation is already opening'))
     if (this.session.isBusy()) return Promise.reject(new Error('A task is still running'))
     const previous = this.session
     const pending = (async () => {
-      const next = await this.openSession(conversationId, previous.engine.getMode())
+      const next = await this.openSession(conversationId, previous.engine.getMode(), flavor)
       let meta: ConversationMeta | undefined
       try {
         if (!this.disposed && conversationId) meta = (await next.conversations.listAsync()).find(item => item.id === conversationId)
@@ -801,18 +1362,70 @@ export class TerminalHost {
       this.session = next
       this.queue.length = 0
       this.shellResults = []
-      this.emit({ type: 'conversation', reason, conversationId: next.id, title: meta?.title, turns: next.turns() })
+      this.sessionTitle = meta?.title ?? ''
+      this.emit({ type: 'conversation', reason, conversationId: next.id, flavor: next.flavor, title: meta?.title, turns: next.turns() })
       try { await previous.dispose() }
       catch (error) { this.emit({ type: 'persistence', error: error instanceof Error ? error.message : String(error) }) }
       finally { this.leases.release(previous.id) }
+      // The handshake runs after the switch resolves: `/new` must hand control back to the
+      // caller immediately so the session is usable while the kernel still reports in.
+      if (reason === 'new' && next.flavor === 'red') {
+        void this.runGeekBootHandshake(next)
+      }
     })().finally(() => { if (this.sessionChange === pending) this.sessionChange = null })
     this.sessionChange = pending
     return pending
   }
 
-  private async openSession(conversationId?: string, mode?: AgentMode): Promise<ConversationSession> {
+  /**
+   * The real load behind the RED CHAT boot animation.
+   *
+   * Emits `injecting` once the geek prompt is in place, runs one handshake turn, then reports
+   * `acknowledged` only when the model echoed the boot token. A failed handshake still ends the
+   * animation — it just reports `failed` so the user sees the kernel did not come up clean.
+   */
+  private async runGeekBootHandshake(session: ConversationSession): Promise<void> {
+    const conversationId = session.id
+    this.geekBootPending.add(conversationId)
+    this.emit({ type: 'geek:boot', status: 'injecting', conversationId })
+    await new Promise(resolve => setImmediate(resolve))
+    this.emit({ type: 'geek:boot', status: 'awaiting', conversationId })
+    const result = await session.runBootHandshake().catch((error: unknown) => ({
+      ok: false,
+      loaded: false,
+      reply: '',
+      attempts: 0,
+      error: error instanceof Error ? error.message : String(error),
+      durationMs: 0,
+    }))
+    this.geekBootPending.delete(conversationId)
+    if (this.disposed || this.session !== session) return
+    // `ok` means the token came back. `loaded` means the prompt landed and the model spoke —
+    // the session works either way, so a missed token is a warning rather than a hard failure.
+    const status = result.ok ? 'acknowledged' : result.loaded ? 'degraded' : 'failed'
+    // The handshake turns are gone from the journal; hand the renderer the clean transcript
+    // without pretending the conversation changed.
+    this.emit({
+      type: 'geek:boot',
+      status,
+      conversationId,
+      reply: result.reply,
+      ...(result.error ? { error: result.error } : {}),
+      durationMs: result.durationMs,
+      turns: session.turns(),
+      title: this.sessionTitle,
+    })
+    const next = this.queue.shift()
+    if (next) {
+      this.reportQueue()
+      this.start(next)
+    }
+  }
+
+  private async openSession(conversationId?: string, mode?: AgentMode, flavor: SessionFlavor = 'standard'): Promise<ConversationSession> {
     if (conversationId) this.leases.acquire(conversationId)
     try {
+      if (conversationId) new ConversationRepositoryV2(this.profile.storage.conversationsV2Root).recoverInterruptedConversation(conversationId)
       let opened: ConversationSession | undefined
       const { session } = await ConversationSession.open({
         workspacePath: this.workspacePath,
@@ -821,10 +1434,16 @@ export class TerminalHost {
         binding: this.binding,
         overlayRoot: this.overlayRoot,
         conversationId,
+        flavor,
         mode,
         connectMcp: this.connectMcp,
         trustedProjectMcpDigest: this.trustedProjectMcpDigest(),
-        onAgentEvent: event => { if (opened && this.session === opened && !this.disposed) this.emit({ type: 'agent', event }) },
+        onAgentEvent: event => {
+          if (!opened || this.session !== opened || this.disposed) return
+          // The boot handshake is kernel plumbing: its turns must never reach the transcript.
+          if (this.geekBootPending.has(opened.id)) return
+          this.emit({ type: 'agent', event })
+        },
         onPersistenceError: error => { if (opened && this.session === opened && !this.disposed) this.emit({ type: 'persistence', error: error?.message ?? null }) },
       })
       opened = session

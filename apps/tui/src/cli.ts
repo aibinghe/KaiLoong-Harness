@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { ApprovalPolicy } from '@fluxos/contracts/agentTypes'
 import { t } from './i18n'
 import { runHeadless, type OutputFormat } from './headless'
@@ -105,6 +108,7 @@ async function main(): Promise<number> {
   let finish!: () => void
   const done = new Promise<void>(resolve => { finish = resolve })
   let presentedApproval: string | undefined
+  let session!: TerminalSession
   const app = new TerminalApp({
     host, startup: parsed.action, version: version(), columns: process.stdout.columns, rows: process.stdout.rows,
     onFrame: (frame, signature) => {
@@ -117,13 +121,35 @@ async function main(): Promise<number> {
       if (shown) presentedApproval = signature
       return shown
     },
-    onExit: () => finish(), onInvalidate: () => renderer.invalidate(),
+    onExit: () => finish(),
+    onInvalidate: () => renderer.invalidate(),
+    onOsc52: sequence => {
+      if (process.env.SSH_TTY || process.env.SSH_CONNECTION || process.env.TERM_PROGRAM !== 'Apple_Terminal') {
+        process.stdout.write(sequence)
+      }
+    },
+    onExternalEditor: initialDraft => session.suspendAround(() => {
+      const dir = mkdtempSync(join(tmpdir(), 'fluxagent-edit-'))
+      const file = join(dir, 'prompt.md')
+      try {
+        writeFileSync(file, initialDraft, 'utf8')
+        const rawCmd = (process.env.VISUAL || process.env.EDITOR || 'vi').trim()
+        const res = spawnSync(process.env.SHELL || '/bin/sh', ['-c', `${rawCmd} "$1"`, 'fluxagent-editor', file], {
+          stdio: 'inherit',
+        })
+        if (res.status !== 0) return null
+        return readFileSync(file, 'utf8')
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }),
   })
-  const session = new TerminalSession({
+  session = new TerminalSession({
     input: process.stdin, output: process.stdout,
     onInput: data => app.write(data),
     onResize: (columns, rows) => { renderer.invalidate(); app.resize(columns, rows) },
     mouseTracking: true,
+    probeBackground: !process.env.FLUXAGENT_THEME && !process.env.COLORFGBG && process.env.TERM !== 'dumb',
     onResume: () => { renderer.invalidate(); app.resize(process.stdout.columns, process.stdout.rows) },
     onInterrupt: () => finish(),
   })

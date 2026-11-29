@@ -5,6 +5,7 @@ import { dirname } from 'node:path'
 /** Terminal-client preferences; they are not part of the kernel configuration. */
 export interface TerminalSettings {
   vim?: boolean
+  reducedMotion?: boolean
   statusLine?: { command: string }
 }
 
@@ -16,6 +17,7 @@ export function loadTerminalSettings(path: string): TerminalSettings {
   const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
   const settings: TerminalSettings = {}
   if (typeof raw.vim === 'boolean') settings.vim = raw.vim
+  if (typeof raw.reducedMotion === 'boolean') settings.reducedMotion = raw.reducedMotion
   const statusLine = raw.statusLine as { command?: unknown } | undefined
   if (typeof statusLine?.command === 'string' && statusLine.command.trim()) settings.statusLine = { command: statusLine.command }
   return settings

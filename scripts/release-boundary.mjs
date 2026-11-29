@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { readWorkspaces, repositoryRoot } from './workspace-packages.mjs'
-export const corePackageIds = Object.freeze(['contracts', 'platform', 'models', 'tools', 'extensions', 'agent-runtime', 'conversations', 'profiles', 'presentation'])
+export const corePackageIds = Object.freeze(['contracts', 'platform', 'models', 'tools', 'extensions', 'agent-runtime', 'conversations', 'profiles', 'presentation', 'geek'])
 export const productPackageIds = Object.freeze(['workbench', 'renderer', 'remote-protocol', 'i18n'])
 export function verifyReleaseBoundary(root = repositoryRoot) {
   const failures = []

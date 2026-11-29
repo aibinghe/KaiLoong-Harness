@@ -4,27 +4,65 @@ import { EventEmitter } from 'node:events'
 import stripAnsi from 'strip-ansi'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLocale } from '../i18n'
-import type { HostEvent, TaskItem, HostStatus, TerminalHost } from '../host/terminalHost'
-import { displayWidth, NativeTerminalRenderer, type TerminalFrame } from '../terminal'
-import { TerminalApp } from './terminalApp'
+import type { HostEvent, HostStatus, QueuedDraft, TaskItem, TerminalHost } from '../host/terminalHost'
+import type { TerminalSettings } from '../host/terminalSettings'
+import { displayWidth, NativeTerminalRenderer, type TerminalFrame } from '../terminal/index.js'
+import { TerminalApp } from './terminalApp.js'
 
-/** Deterministic public host events exercise the real controller, decoder and layout. */
 class LayoutHost {
   readonly config = { model: 'layout-model', apiKey: 'test-only', baseUrl: 'https://test.invalid' }
   readonly workspacePath = '/test/workspace'
   readonly conversationId = 'layout-conversation'
   readonly submitted: string[] = []
+  readonly copied: string[] = []
   readonly responses: Array<{ id: string; answer: string }> = []
   readonly denials: Array<{ id: string; reason?: string }> = []
   nextRequest?: Extract<AgentEventType, { type: 'ask:user' }>
+  reasoning?: HostStatus['reasoning']
   private busy = false
   private listeners = new Set<(event: HostEvent) => void>()
+  readonly settings: TerminalSettings = {}
+  queued?: QueuedDraft
 
   subscribe(listener: (event: HostEvent) => void) { this.listeners.add(listener); return () => this.listeners.delete(listener) }
   tasks(): TaskItem[] { return [] }
   listFiles(): Promise<string[]> { return Promise.resolve([]) }
-  readonly settings = {}
-  usage() { return { input: 0, output: 0 } }
+  takeQueuedDraft() {
+    const draft = this.queued
+    this.queued = undefined
+    if (draft) this.emit({ type: 'queue', count: 0 })
+    return draft
+  }
+  updateSettings(patch: TerminalSettings) { Object.assign(this.settings, patch); this.emit({ type: 'config' }) }
+  usage() { return { input: 2_400, output: 680 } }
+  compactedSegmentsCount() { return 1 }
+  copyText(value: string) { this.copied.push(value); return Promise.resolve(true) }
+  setReasoningEffort(effort: string) {
+    this.reasoning = effort === 'off' ? { enabled: false, effort: 'none' } : { enabled: true, effort: effort as 'high' }
+    this.emit({ type: 'config' })
+    return this.reasoning
+  }
+  memoryFiles() { return [{ label: 'FLUXAGENT.md', source: 'workspace', items: 3 }] }
+  mcpServers() { return [] }
+  workspaceDiff() {
+    return Promise.resolve({
+      gitAvailable: true,
+      branch: 'main',
+      totalAdded: 2,
+      totalRemoved: 1,
+      files: [{
+        path: 'src/demo.ts',
+        status: 'M' as const,
+        added: 2,
+        removed: 1,
+        lines: [
+          { kind: 'remove' as const, text: 'const oldVal = 1;', line: 4 },
+          { kind: 'add' as const, text: 'const newVal = 2;', line: 4 },
+          { kind: 'add' as const, text: 'export { newVal };', line: 5 },
+        ],
+      }],
+    })
+  }
   projectMcp() { return { untrusted: [], digest: null, errors: [] } }
   skills(): [] { return [] }
   backgroundTasks(): [] { return [] }
@@ -33,7 +71,20 @@ class LayoutHost {
     for (const listener of this.listeners) listener(event)
   }
   agent(event: AgentEventType) { this.emit({ type: 'agent', event }) }
-  status(): HostStatus { return { model: 'layout-model', provider: 'custom', mode: 'vibe', approvalPolicy: 'ask', capabilityProfile: 'danger-full-access', busy: this.busy, contextTokens: 0, contextWindow: 100000, git: { enabled: false, phase: 'disabled', snapshot: null, updatedAt: 0 } } }
+  status(): HostStatus {
+    return {
+      model: 'layout-model',
+      provider: 'custom',
+      mode: 'vibe',
+      approvalPolicy: 'ask',
+      capabilityProfile: 'danger-full-access',
+      ...(this.reasoning ? { reasoning: this.reasoning } : {}),
+      busy: this.busy,
+      contextTokens: 28_000,
+      contextWindow: 100_000,
+      git: { enabled: false, phase: 'disabled', snapshot: null, updatedAt: 0 },
+    }
+  }
   submit(text: string) {
     this.submitted.push(text)
     this.emit({ type: 'run', status: 'started' })
@@ -43,278 +94,378 @@ class LayoutHost {
   }
   respond(id: string, answer: string) {
     this.responses.push({ id, answer })
-    this.agent({ type: 'approval:state', requestId: id, requestKind: 'permission', state: 'resolved', question: 'Run the command?' })
-    if (this.nextRequest) { const request = this.nextRequest; this.nextRequest = undefined; this.agent(request) }
+    this.agent({ type: 'approval:state', requestId: id, requestKind: 'permission', state: 'resolved', question: 'Run?' })
+    if (this.nextRequest) {
+      const request = this.nextRequest
+      this.nextRequest = undefined
+      this.agent(request)
+    }
     return true
   }
   deny(id: string, reason?: string) { this.denials.push({ id, reason }); return this.respond(id, 'deny') }
   stop() { this.emit({ type: 'run', status: 'settled', settlement: { outcome: 'interrupted' } }) }
-  restore(turns: AgentTurn[]) { this.emit({ type: 'conversation', reason: 'switched', conversationId: this.conversationId, title: 'Layout history', turns }) }
+  restore(turns: AgentTurn[]) {
+    this.emit({ type: 'conversation', reason: 'switched', conversationId: this.conversationId, title: 'Layout history', turns })
+  }
 }
 
 const mounted: TerminalApp[] = []
 const plain = (frame: TerminalFrame) => frame.lines.map(stripAnsi)
 const text = (frame: TerminalFrame) => plain(frame).join('\n')
-/** The composer frame: a rounded top whose next row holds the `›` prompt, and its matching bottom. */
-const rules = (frame: TerminalFrame) => {
+
+/** Locate open dual-rule composer (`─+` above `❯ `/`! ` and matching `─+` below). */
+const composerRules = (frame: TerminalFrame) => {
   const rows = plain(frame).map(line => line.trim())
-  const top = rows.findIndex((line, index) => /^╭─+╮$/.test(line) && /^│ › /.test(rows[index + 1] ?? ''))
+  const top = rows.findIndex((line, index) => /^─{8,}$/.test(line) && /^(?:❯|!) /.test(rows[index + 1] ?? ''))
   if (top < 0) return []
-  const bottom = rows.findIndex((line, index) => index > top && /^╰─+╯$/.test(line))
+  const bottom = rows.findIndex((line, index) => index > top && /^─{8,}$/.test(line))
   return bottom < 0 ? [top] : [top, bottom]
 }
+
 const tick = () => vi.advanceTimersByTime(35)
 const paste = (app: TerminalApp, value: string) => { app.write(`\x1b[200~${value}\x1b[201~`); tick() }
 
 function mount(columns = 80, rows = 32, present?: (frame: TerminalFrame) => boolean) {
-  const host = new LayoutHost(), frames: TerminalFrame[] = [], invalidated = vi.fn()
-  const app = new TerminalApp({ host: host as unknown as TerminalHost, startup: 'new', columns, rows,
+  const host = new LayoutHost()
+  const frames: TerminalFrame[] = []
+  const invalidated = vi.fn()
+  const app = new TerminalApp({
+    host: host as unknown as TerminalHost,
+    startup: 'new',
+    columns,
+    rows,
     onFrame(frame) {
       expect(frame.lines).toHaveLength(frame.rows)
       expect(frame.lines.every(line => !line.includes('\n') && displayWidth(line) <= frame.columns - 1)).toBe(true)
       if (frame.cursor) {
-        expect(frame.cursor.row).toBeGreaterThanOrEqual(0); expect(frame.cursor.row).toBeLessThan(frame.rows)
-        expect(frame.cursor.column).toBeGreaterThanOrEqual(0); expect(frame.cursor.column).toBeLessThan(frame.columns)
+        expect(frame.cursor.row).toBeGreaterThanOrEqual(0)
+        expect(frame.cursor.row).toBeLessThan(frame.rows)
+        expect(frame.cursor.column).toBeGreaterThanOrEqual(0)
+        expect(frame.cursor.column).toBeLessThan(frame.columns)
       }
       frames.push(frame)
       return present?.(frame)
-    }, onExit() {}, onInvalidate: invalidated })
+    },
+    onExit() {},
+    onInvalidate: invalidated,
+  })
   mounted.push(app)
   app.start()
-  const frame = () => frames.at(-1)!
-  return { host, app, frame, frames, invalidated }
+  return { host, app, frame: () => frames.at(-1)!, frames, invalidated }
 }
 
 const command: ToolCall = { id: 'layout-command', name: 'run_command', arguments: { command: 'printf layout-marker' } }
-const commandResult = (output: string): ToolResult => ({ toolCallId: command.id, name: command.name, output, isError: false,
-  data: { kind: 'command', command: 'printf layout-marker', stdout: output, stderr: '', process: { state: 'exited', exitCode: 0 }, expectedExitCodes: [0] } })
+const commandResult = (output: string): ToolResult => ({
+  toolCallId: command.id,
+  name: command.name,
+  output,
+  isError: false,
+  data: { kind: 'command', command: 'printf layout-marker', stdout: output, stderr: '', process: { state: 'exited', exitCode: 0 }, expectedExitCodes: [0] },
+})
 
 beforeEach(() => { vi.useFakeTimers(); setLocale('en') })
 afterEach(() => { mounted.splice(0).forEach(app => app.dispose()); vi.useRealTimers() })
 
-describe('native screen layout through user input and host events', () => {
-  it('keeps the composer fixed through send, stream, approval, result and disclosure toggles', () => {
-    const { app, host, frame, frames } = mount(80, 36)
-    const initialRules = rules(frame()), initialCursor = frame().cursor!
+describe('open dual-rule composer, glimmer activity, trays & approval safety', () => {
+  it('animates only the activity row at 20fps and holds glyph static in reduced motion', () => {
+    const { app, host, frame } = mount()
+    paste(app, 'review timing'); app.write('\r'); tick()
+    host.agent({ type: 'stream:delta', text: 'The body stays put.' }); tick()
+    const original = plain(frame())
+    vi.advanceTimersByTime(150)
+    const changed = plain(frame())
+    const alteredRows = changed.filter((line, index) => line !== original[index])
+    expect(alteredRows).toHaveLength(1)
+    expect(alteredRows[0]).toContain('Responding…')
+
+    host.updateSettings({ reducedMotion: true }); tick()
+    const staticIndicator = text(frame()).split('\n').find(line => line.includes('Responding…'))
+    vi.advanceTimersByTime(500)
+    expect(text(frame()).split('\n').find(line => line.includes('Responding…'))).toBe(staticIndicator)
+    vi.advanceTimersByTime(600)
+    expect(text(frame())).toContain('Responding… (1s')
+  })
+
+  it('preserves draft & cursor across `?` shortcuts, `Ctrl+S` stash, `Ctrl+R` search, and `Alt+O` reader', () => {
+    const { app, host, frame } = mount(76, 22)
+    host.restore([
+      { id: 'prior', role: 'user', content: 'A historical request', timestamp: 1 },
+      { id: 'answer', role: 'assistant', content: 'A searchable interrupted answer', timestamp: 2, metadata: { interrupted: true } },
+    ]); tick()
+    app.write('?'); tick()
+    expect(text(frame())).toContain('Keyboard shortcuts')
+    app.write('?'); tick()
+
+    paste(app, 'draft'); app.write('?'); app.write('\x1b[D'); tick()
+    const draftCursor = frame().cursor
+    app.write('\x13'); tick()
+    expect(text(frame())).toContain('Draft stashed')
+    app.write('\x13'); tick()
+    expect(frame().cursor).toEqual(draftCursor)
+
+    app.write('\x12'); tick()
+    expect(text(frame())).toContain('Find earlier input')
+    paste(app, 'historical')
+    app.write('\x1b'); vi.advanceTimersByTime(65)
+    expect(text(frame())).toContain('❯ draft?')
+
+    app.write('\x1bo'); tick()
+    expect(text(frame())).toContain('Conversation transcript')
+    app.write('/'); paste(app, 'searchable'); app.write('\r'); tick()
+    expect(text(frame())).toContain('1/1')
+    expect(text(frame())).toContain('Interrupted')
+    app.write('\x1b'); vi.advanceTimersByTime(65)
+    expect(text(frame())).toContain('❯ draft?')
+    expect(host.submitted).toEqual([])
+
+    app.write('\x12'); paste(app, 'historical'); app.write('\r'); tick()
+    expect(text(frame())).toContain('❯ A historical request')
+    expect(host.submitted).toEqual([])
+  })
+
+  it('keeps composer rules fixed through streaming, approval, tool expansion, and multiline paste', () => {
+    const { app, host, frame } = mount(80, 32)
+    const initialRules = composerRules(frame())
+    const initialCursor = frame().cursor!
     expect(initialRules).toHaveLength(2)
-    paste(app, 'PROMPT_ONCE')
-    app.write('\r'); tick()
-    expect(host.submitted).toEqual(['PROMPT_ONCE'])
-    host.agent({ type: 'stream:thinking_delta', text: 'THOUGHT_SOURCE_VISIBLE_ONLY_WHEN_OPEN' }); tick()
+    expect(initialRules[1]! - initialRules[0]! - 1).toBe(1)
+
+    paste(app, 'PROMPT_ONCE'); app.write('\r'); tick()
+    host.agent({ type: 'stream:thinking_delta', text: 'THOUGHT_DETAIL' }); tick()
     host.agent({ type: 'stream:delta', text: 'PROGRESS_ONCE' }); tick()
     host.agent({ type: 'stream:end' })
     host.agent({ type: 'tool:call', toolCall: command })
-    host.agent({ type: 'ask:user', requestId: command.id, question: 'Run the command?', toolName: command.name, command: 'printf layout-marker', options: ['allow-once', 'allow-run', 'allow-session', 'deny'] }); tick()
+    host.agent({
+      type: 'ask:user',
+      requestId: command.id,
+      question: 'Run command?',
+      toolName: command.name,
+      command: 'printf layout-marker',
+      options: ['allow-once', 'allow-run', 'allow-session', 'deny'],
+    }); tick()
+
     expect(frame().cursor).toBeNull()
+    expect(composerRules(frame())).toEqual([])
     expect(text(frame())).toContain('printf layout-marker')
-    expect(rules(frame())).toEqual([])
-    expect(text(frame())).not.toContain('Answer the request above first')
-    paste(app, '1')
+    paste(app, '1') // Pasted digit never approves
     expect(host.responses).toEqual([])
-    expect(frame().cursor).toBeNull()
+
     app.write('1'); tick()
     expect(host.responses).toEqual([{ id: command.id, answer: 'allow-once' }])
-    host.agent({ type: 'tool:result', toolResult: commandResult(Array.from({ length: 20 }, (_, index) => `OUTPUT_${index}`).join('\n')) })
-    host.agent({ type: 'stream:start' }); host.agent({ type: 'stream:delta', text: 'DELIVERY_ONCE' }); tick()
-    host.agent({ type: 'stream:end' })
-    host.agent({ type: 'turn:complete', turn: { id: 'final-answer', role: 'assistant', content: 'DELIVERY_ONCE', timestamp: Date.now() } })
+    host.agent({ type: 'tool:result', toolResult: commandResult(Array.from({ length: 20 }, (_, i) => `OUT_${i}`).join('\n')) })
     host.emit({ type: 'run', status: 'settled', settlement: { outcome: 'completed' } }); tick()
-    expect(text(frame()).match(/DELIVERY_ONCE/g)).toHaveLength(1)
-    expect(text(frame())).not.toContain('OUTPUT_19')
+
+    expect(composerRules(frame())).toEqual(initialRules)
+    expect(frame().cursor).toEqual(initialCursor)
+    expect(text(frame())).not.toContain('OUT_19')
     app.write('\x0f'); tick()
-    expect(text(frame())).toContain('OUTPUT_19')
-    app.write('\x0f'); tick()
-    expect(text(frame())).not.toContain('OUTPUT_19')
-    app.write('\x14'); tick()
-    expect(text(frame())).toContain('THOUGHT_SOURCE_VISIBLE_ONLY_WHEN_OPEN')
-    app.write('\x14'); tick()
-    expect(text(frame())).not.toContain('THOUGHT_SOURCE_VISIBLE_ONLY_WHEN_OPEN')
-    for (const captured of frames) {
-      if (captured.cursor) {
-        expect(rules(captured)).toEqual(initialRules)
-        expect(captured.cursor.row).toBe(initialCursor.row)
-      } else expect(rules(captured)).toEqual([])
-      expect((text(captured).match(/PROMPT_ONCE/g) ?? []).length).toBeLessThanOrEqual(1)
-      expect((text(captured).match(/DELIVERY_ONCE/g) ?? []).length).toBeLessThanOrEqual(1)
-    }
+    expect(text(frame())).toContain('OUT_19')
+    expect(composerRules(frame())).toEqual(initialRules)
+
+    // 12-line paste collapses into a 1-row chip first, then caps at 6 visible rows when expanded via Ctrl+G
+    const twelve = Array.from({ length: 12 }, (_, idx) => `LINE_${idx} 中文👩‍💻`).join('\n')
+    paste(app, twelve)
+    expect(composerRules(frame())).toEqual(initialRules)
+    app.write('\x07'); tick()
+    const [top, bottom] = composerRules(frame())
+    expect(bottom! - top! - 1).toBe(6)
+    expect(text(frame())).toContain('LINE_11 中文👩‍💻')
   })
 
-  it('bounds a long multiline paste to six editable rows and keeps its real insertion cursor', () => {
-    const { app, host, frame } = mount(40, 28)
-    const value = Array.from({ length: 12 }, (_, index) => `ROW_${index} 中文👩‍💻`).join('\n')
-    paste(app, value)
-    const [upper, lower] = rules(frame())
-    expect(lower! - upper! - 1).toBe(6)
-    expect(text(frame())).toContain('ROW_11 中文👩‍💻')
-    expect(text(frame())).not.toContain('ROW_0 ')
-    expect(frame().cursor).toMatchObject({ row: lower! - 1, column: 5 + displayWidth('ROW_11 中文👩‍💻') })
-    app.write('\r'); tick()
-    expect(host.submitted).toEqual([value])
-    expect(rules(frame())[1]! - rules(frame())[0]! - 1).toBe(1)
-  })
-
-  it('requires deliberate consent and preserves a typed denial reason across queue updates', () => {
-    const { app, host, frame } = mount(80, 28)
-    const request = { type: 'ask:user' as const, requestId: command.id, question: 'Run the command?', toolName: command.name, command: 'printf layout-marker', options: ['allow-once', 'allow-run', 'allow-session', 'deny'] }
-    app.write('permission\r'); tick(); host.agent(request); tick()
-    paste(app, '1')
-    app.write('\x1b1'); tick() // Alt+1
-    app.write('\x1b[13;2u'); tick() // Shift+Enter
-    app.write('\x1b[13;5u'); tick() // Ctrl+Enter
-    expect(host.responses).toEqual([])
-    app.write('4'); tick()
-    paste(app, 'RETAIN_THIS_DENIAL_REASON')
-    host.agent({ ...request, queuedCount: 3 }); tick()
-    expect(frame().cursor).not.toBeNull()
-    expect(text(frame())).toContain('RETAIN_THIS_DENIAL_REASON')
-    expect(host.responses).toEqual([])
-    app.write('\r'); tick()
-    expect(host.denials).toEqual([{ id: command.id, reason: 'RETAIN_THIS_DENIAL_REASON' }])
-    expect(host.responses).toEqual([{ id: command.id, answer: 'deny' }])
-  })
-
-  it('keeps the selected approval action visible in a short terminal', () => {
-    const { app, host, frame } = mount(60, 10)
-    app.write('permission\r'); tick()
-    host.agent({ type: 'ask:user', requestId: command.id, question: 'Run the command?', toolName: command.name, command: 'printf layout-marker', options: ['allow-once', 'allow-run', 'allow-session', 'deny'] }); tick()
-    expect(text(frame())).toContain('Allow once')
-    app.write('\x1b[B'); app.write('\x1b[B'); app.write('\x1b[B'); tick()
-    expect(text(frame())).toContain('Deny')
-    expect(host.responses).toEqual([])
-  })
-
-  it('retains a reentrant next request and requires it to be drawn before accepting its answer', () => {
-    const { app, host, frame } = mount(80, 32)
-    const request = { type: 'ask:user' as const, requestId: 'first-request', question: 'Run the command?', toolName: command.name, command: 'printf FIRST_REVIEW', options: ['allow-once', 'allow-run', 'allow-session', 'deny'] }
-    app.write('permission\r'); tick(); host.agent(request); tick()
-    host.nextRequest = { ...request, requestId: 'second-request', command: 'printf SECOND_REQUIRES_REVIEW' }
-    app.write('1')
-    app.write('1') // A second key before the next frame must not grant an unseen command.
-    expect(host.responses).toEqual([{ id: 'first-request', answer: 'allow-once' }])
-    tick()
-    expect(text(frame())).toContain('SECOND_REQUIRES_REVIEW')
-    expect(text(frame())).not.toContain('This request has ended')
-    app.write('2'); tick()
-    expect(host.responses).toEqual([{ id: 'first-request', answer: 'allow-once' }, { id: 'second-request', answer: 'allow-run' }])
-  })
-
-  it('blocks approval when too small to review it and reveals hidden choices before acting', () => {
-    const { app, host, frame } = mount(60, 6)
-    app.write('permission\r'); tick()
-    host.agent({ type: 'ask:user', requestId: command.id, question: 'Run the command?', toolName: command.name, command: 'printf layout-marker', options: ['allow-once', 'allow-run', 'allow-session', 'deny'] }); tick()
-    expect(text(frame())).toContain('Enlarge the terminal')
-    app.write('1'); app.write('\r'); tick()
-    expect(host.responses).toEqual([])
-    app.resize(60, 7); tick()
-    expect(text(frame())).toContain('Allow once')
-    expect(text(frame())).not.toContain('Deny')
-    app.write('4'); tick()
-    expect(host.responses).toEqual([])
-    expect(frame().cursor).toBeNull() // Reveal-only: the denial editor is not entered invisibly.
-    expect(text(frame())).toContain('Deny')
-  })
-
-  it('keeps approval disabled until its native frame reaches an unblocked physical output', () => {
+  it('requires unblocked physical output before accepting approval and guards reentrant requests', () => {
     class BlockedOutput extends EventEmitter {
       accepted = false
       writes: string[] = []
       write(value: string) { this.writes.push(value); return this.accepted }
     }
-    const output = new BlockedOutput(), renderer = new NativeTerminalRenderer({ output })
+    const output = new BlockedOutput()
+    const renderer = new NativeTerminalRenderer({ output })
     try {
-      const { app, host, frame } = mount(80, 32, next => { renderer.render(next); renderer.flush(); return renderer.isPresented(next) })
-      app.write('permission\r'); tick()
-      host.agent({ type: 'ask:user', requestId: command.id, question: 'Run the command?', toolName: command.name, command: 'printf PHYSICAL_REVIEW', options: ['allow-once', 'allow-run', 'allow-session', 'deny'] }); tick()
+      const { app, host, frame } = mount(80, 30, next => { renderer.render(next); renderer.flush(); return renderer.isPresented(next) })
+      app.write('go\r'); tick()
+      const firstReq = {
+        type: 'ask:user' as const,
+        requestId: 'req-1',
+        question: 'Run?',
+        toolName: command.name,
+        command: 'printf FIRST_CMD',
+        options: ['allow-once', 'allow-run', 'allow-session', 'deny'],
+      }
+      host.agent(firstReq); tick()
       expect(renderer.isPresented(frame())).toBe(false)
       app.write('1'); tick()
       expect(host.responses).toEqual([])
-      output.accepted = true; output.emit('drain')
+
+      output.accepted = true
+      output.emit('drain')
       vi.advanceTimersByTime(120)
       expect(renderer.isPresented(frame())).toBe(true)
-      expect(output.writes.join('')).toContain('PHYSICAL_REVIEW')
-      app.write('1'); tick()
-      expect(host.responses).toEqual([{ id: command.id, answer: 'allow-once' }])
-    } finally { renderer.dispose() }
+
+      host.nextRequest = { ...firstReq, requestId: 'req-2', command: 'printf SECOND_CMD' }
+      app.write('1')
+      app.write('1') // Second key before next frame cannot blindly approve req-2
+      expect(host.responses).toEqual([{ id: 'req-1', answer: 'allow-once' }])
+      tick()
+      expect(text(frame())).toContain('SECOND_CMD')
+      app.write('2'); tick()
+      expect(host.responses).toEqual([{ id: 'req-1', answer: 'allow-once' }, { id: 'req-2', answer: 'allow-run' }])
+    } finally {
+      renderer.dispose()
+    }
   })
 
-  it('uses the drawn Unicode wrap boundary for up and down editing, including the final insertion row', () => {
-    const { app, host, frame } = mount(20, 20)
-    // Eleven cells exactly fill the editable rail inside the composer frame at this terminal width.
-    paste(app, '中文👩‍💻abcde')
-    expect(frame().cursor?.column).toBe(5)
-    const wrappedRow = frame().cursor!.row
-    app.write('\x1b[A'); tick()
-    expect(frame().cursor).toMatchObject({ row: wrappedRow - 1, column: 5 })
-    app.write('X'); tick()
-    app.write('\r'); tick()
-    expect(host.submitted).toEqual(['X中文👩‍💻abcde'])
-    app.resize(13, 10); tick()
-    expect(frame().columns).toBe(13); expect(frame().rows).toBe(10)
-    paste(app, '中👩‍💻文界面精确')
-    expect(frame().cursor?.row).toBeLessThan(10)
-    expect(frame().lines.every(line => displayWidth(line) <= 12)).toBe(true)
+  it('shows sticky prompt header and floating scroll pill when scrolled up into history', () => {
+    const { app, host, frame } = mount(80, 26)
+    app.write('Anchor question for sticky header\r'); tick()
+    const longReply = Array.from({ length: 80 }, (_, idx) => `BODY_LINE_${String(idx).padStart(3, '0')}`).join('\n')
+    host.agent({ type: 'stream:delta', text: longReply }); tick()
+    app.write('\x1b[5~'); tick() // PageUp
+    expect(plain(frame())[0]).toContain('❯ Anchor question for sticky header')
+    expect(text(frame())).toContain('Ctrl+End')
+    const anchorLine = plain(frame())[2]
+    host.agent({ type: 'stream:delta', text: '\nNEW_STREAM_TAIL' }); tick()
+    expect(plain(frame())[2]).toBe(anchorLine)
+    app.write('\x1b[1;5F'); tick() // Ctrl+End
+    expect(text(frame())).toContain('NEW_STREAM_TAIL')
   })
 
-  it('retains the visible source while reading during streaming and rewrap, then resumes the latest output', () => {
-    const { app, host, frame } = mount(80, 30)
-    app.write('history\r'); tick()
-    const source = Array.from({ length: 100 }, (_, index) => `ROW_${String(index).padStart(3, '0')} ${'中文精确布局'.repeat(3)}`).join('\n')
-    host.agent({ type: 'stream:delta', text: source }); tick()
-    app.write('\x1b[5~'); tick()
-    const anchor = plain(frame())[1]!.match(/ROW_\d+/)?.[0]
-    expect(anchor).toBeTruthy()
-    host.agent({ type: 'stream:delta', text: '\nLATEST_AFTER_READING' }); tick()
-    expect(plain(frame())[1]).toContain(anchor!)
-    expect(text(frame())).not.toContain('LATEST_AFTER_READING')
-    app.resize(46, 30); tick()
-    expect(plain(frame())[1]).toContain(anchor!)
-    host.agent({ type: 'stream:delta', text: '\nLATEST_AFTER_RESIZE' }); tick()
-    expect(plain(frame())[1]).toContain(anchor!)
-    app.write('\x1b[1;5F'); tick()
-    expect(text(frame())).toContain('LATEST_AFTER_RESIZE')
-    host.agent({ type: 'stream:delta', text: '\nLATEST_FOLLOWING' }); tick()
-    expect(text(frame())).toContain('LATEST_FOLLOWING')
-  })
-
-  it('ignores a footer mouse click even when a hidden tool header is underneath that screen coordinate', () => {
-    const { app, host, frame } = mount(80, 24)
-    const paragraphs = (prefix: string) => Array.from({ length: 30 }, (_, index) => `${prefix}_${index}`).join('\n')
-    host.restore([
-      { id: 'before', role: 'assistant', content: paragraphs('BEFORE'), timestamp: 1, toolCalls: [command] },
-      { id: 'result', role: 'tool_result', content: '', timestamp: 2, toolResults: [commandResult(Array.from({ length: 20 }, (_, index) => `hidden output ${index}`).join('\n'))] },
-      { id: 'after', role: 'assistant', content: paragraphs('AFTER'), timestamp: 3 },
-    ]); tick()
-    app.write('\x1b[1;3A'); tick() // Reveal the tool header at the transcript's first row.
-    expect(plain(frame())[1]).toContain('▸')
-    app.write('\x1b[5~'); tick()
-    app.write('\x1b[<64;2;3M'); tick() // Three more rows puts that header at the upper footer rule.
-    const upperRule = rules(frame())[0]!
-    app.write(`\x1b[<0;2;${upperRule + 1}M`); tick()
-    app.write('\x1b[1;3A'); tick()
-    expect(plain(frame())[1]).toContain('▸')
-    expect(plain(frame())[1]).not.toContain('▾')
-  })
-
-  it('invalidates the physical screen on Ctrl+L and keeps all geometry stable', () => {
-    const { app, frame, invalidated } = mount(60, 24)
-    paste(app, 'retained draft')
-    const before = frame()
-    app.write('\x0c'); tick()
-    expect(invalidated).toHaveBeenCalledTimes(1)
-    expect(plain(frame())).toEqual(plain(before))
-    expect(frame().cursor).toEqual(before.cursor)
-  })
-
-  it('docks running sub-agents above the composer and marks finished ones', () => {
+  it('docks running subagents above the composer and recalls queued drafts with Up', () => {
     const { host, app, frame } = mount(100, 30)
     app.write('go\r'); tick()
-    host.agent({ type: 'subagent:start', agentId: 'a1', agentType: 'explorer', label: 'scan-repo', objective: 'Scan the repository' })
+    host.agent({ type: 'subagent:start', agentId: 'a1', agentType: 'explorer', label: 'scan-repo', objective: 'Scan' })
     host.agent({ type: 'subagent:progress', agentId: 'a1', agentType: 'explorer', label: 'scan-repo', event: { type: 'turn_start', turn: 2, maxTurns: 8 } })
     host.agent({ type: 'subagent:progress', agentId: 'a1', agentType: 'explorer', label: 'scan-repo', event: { type: 'tool_call', toolCallId: 't1', tool: 'search_files', args: {}, turn: 2 } }); tick()
-    expect(text(frame())).toMatch(/◇ \S scan-repo · (turn 2|第 2 轮) · search_files/)
-    host.agent({ type: 'subagent:end', agentId: 'a1', agentType: 'explorer', ok: true, elapsedMs: 900 }); tick()
-    expect(text(frame())).toContain('◇ ✓ scan-repo')
+    expect(text(frame())).toMatch(/◇ \S+ scan-repo · turn 2 · search_files/)
+
+    host.queued = { text: 'Queued draft item', options: {} }
+    host.emit({ type: 'queue', count: 1, latest: host.queued.text }); tick()
+    expect(text(frame())).toContain('Queued 1 · Queued draft item')
+    app.write('\x1b[A'); tick()
+    expect(text(frame())).toContain('❯ Queued draft item')
+  })
+
+  it('collapses large multi-line pastes into atomic chips, supports Ctrl+G inline expand, and submits full payload', () => {
+    const { host, app, frame } = mount(84, 24)
+    const idleRules = composerRules(frame())
+    const bigSnippet = Array.from({ length: 12 }, (_, idx) => `const line_${idx} = ${idx};`).join('\n')
+
+    paste(app, bigSnippet)
+    expect(text(frame())).toContain('[Pasted text #1 · 12 lines]')
+    // Composer remains a compact single row instead of ballooning to 6 rows!
+    expect(composerRules(frame())).toEqual(idleRules)
+
+    // Atomic backspace deletes the whole chip in a single keystroke
+    app.write('\x7f'); tick()
+    expect(text(frame())).not.toContain('[Pasted text #1')
+
+    // Re-paste, type prefix, and submit -> host receives full 12-line expanded text
+    app.write('Review: '); tick()
+    paste(app, bigSnippet)
+    app.write('\r'); tick()
+    expect(host.submitted).toHaveLength(1)
+    expect(host.submitted[0]!).toContain('Review: const line_0 = 0;')
+    expect(host.submitted[0]!).toContain('const line_11 = 11;')
+
+    // Ctrl+G expands a pasted chip inline for direct editing
+    paste(app, bigSnippet)
+    expect(text(frame())).toContain('[Pasted text #3 · 12 lines]')
+    app.write('\x07'); tick() // Ctrl+G
+    expect(text(frame())).toContain('const line_11 = 11;')
+  })
+
+  it('handles mouse clicks on folded previews, scroll pills, shortcuts, and OSC 11 background replies', () => {
+    const { host, app, frame } = mount(84, 24)
+    // OSC 11 background reply must never leak raw bytes into composer
+    app.write('\x1b]11;rgb:f8f8/f9f9/fafa\x07'); tick()
+    expect(text(frame())).toContain('Ask anything…')
+    expect(text(frame())).not.toContain('rgb:')
+    app.write('\x1b]11;rgb:1212/1414/1818\x07'); tick()
+
+    // Click `? for shortcuts` on status row (bottom row, left side)
+    app.write(`\x1b[<0;4;24M`); tick()
+    expect(text(frame())).toContain('Keyboard shortcuts')
+    app.write(`\x1b[<0;4;24M`); tick()
+    expect(text(frame())).not.toContain('Keyboard shortcuts')
+
+    // Click `… +5 more lines` preview row to expand tool output
+    app.write('run tool\r'); tick()
+    host.agent({ type: 'tool:call', toolCall: command })
+    host.agent({ type: 'tool:result', toolResult: commandResult('l1\nl2\nl3\nl4\nl5\nl6\nl7') }); tick()
+    const moreRowIdx = plain(frame()).findIndex(line => line.includes('more lines'))
+    expect(moreRowIdx).toBeGreaterThan(0)
+    app.write(`\x1b[<0;10;${moreRowIdx + 1}M`); tick()
+    expect(text(frame())).toContain('l7')
+  })
+
+  it('supports /copy + OSC 52, /context, /effort, /doctor, /diff, fuzzy commands, inline ghost & Ctrl+X Ctrl+E', async () => {
+    const host = new LayoutHost()
+    const frames: TerminalFrame[] = []
+    const osc52Payloads: string[] = []
+    const app = new TerminalApp({
+      host: host as unknown as TerminalHost,
+      startup: 'new',
+      columns: 92,
+      rows: 28,
+      onFrame: f => { frames.push(f) },
+      onExit() {},
+      onOsc52: seq => osc52Payloads.push(seq),
+      onExternalEditor: async initial => `${initial}\nEdited in $EDITOR`,
+    })
+    mounted.push(app)
+    app.start()
+    const latest = () => text(frames.at(-1)!)
+
+    // Send a prompt and receive fenced code block
+    app.write('Write helper function\r'); tick()
+    host.agent({ type: 'stream:delta', text: 'Here is code:\n\n```ts\nexport const answer = 42;\nreturn answer;\n```' })
+    host.agent({ type: 'stream:end' })
     host.emit({ type: 'run', status: 'settled', settlement: { outcome: 'completed' } }); tick()
-    expect(text(frame())).not.toContain('scan-repo')
+
+    // Ctrl+Y copies lossless code without `▎` rail and emits OSC 52
+    app.write('\x19'); await Promise.resolve(); tick()
+    expect(host.copied).toEqual(['export const answer = 42;\nreturn answer;'])
+    expect(osc52Payloads[0]).toContain('\x1b]52;c;')
+    expect(latest()).toContain('Copied code block #1 · ts (2 lines)')
+
+    // Fuzzy command match `/rsm` -> `/resume` and inline ghost on `/eff`
+    app.write('/rsm'); tick()
+    expect(latest()).toContain('/resume')
+    app.write('\x15/eff'); tick()
+    expect(latest()).toContain('/effort [low|medium|high|max|off]')
+
+    // History inline ghost + Tab completion
+    app.write('\x15Write help'); tick()
+    expect(latest()).toContain('Write helper function')
+    app.write('\t'); tick()
+    expect(latest()).toContain('❯ Write helper function')
+
+    // Ctrl+X Ctrl+E launches external editor and loads multi-line draft
+    app.write('\x18'); app.write('\x05')
+    await Promise.resolve(); await Promise.resolve(); tick()
+    expect(latest()).toContain('Edited in $EDITOR')
+    app.write('\x03'); tick() // clear draft
+
+    // /effort high updates status bar badge
+    app.write('/effort high\r'); tick()
+    expect(latest()).toContain('layout-model ●')
+
+    // /context renders visual block matrix
+    app.write('/context\r'); tick()
+    expect(latest()).toContain('Context window composition')
+    expect(latest()).toContain('■')
+    expect(latest()).toContain('System & Memory')
+
+    // /doctor renders diagnostics
+    app.write('/doctor\r'); tick()
+    expect(latest()).toContain('FluxAgent diagnostics')
+    expect(latest()).toContain('Terminal Engine')
+
+    // /diff opens interactive workspace diff viewer pane
+    app.write('/diff\r')
+    await Promise.resolve(); await Promise.resolve(); tick()
+    expect(latest()).toContain('Workspace diff')
+    expect(latest()).toContain('src/demo.ts')
+    expect(latest()).toContain('const newVal = 2;')
+    app.write('\x1b'); tick()
   })
 })

@@ -124,7 +124,8 @@ function canonicalTurn(state: TranscriptState, turn: AgentTurn): TranscriptState
   const thinking = turn.metadata?.thinking
   const thoughtRows = response.filter((block): block is Extract<Block, { kind: 'thinking' }> => block.kind === 'thinking')
   const textRows = response.filter((block): block is Extract<Block, { kind: 'assistant' }> => block.kind === 'assistant')
-  for (const block of response) next = amend(next, block.id, item => item.kind === 'assistant' ? { ...item, turnId: turn.id, streaming: false, interrupted: Boolean(turn.metadata?.interrupted || item.interrupted) }
+  const lastTextRow = textRows.at(-1)
+  for (const block of response) next = amend(next, block.id, item => item.kind === 'assistant' ? { ...item, turnId: turn.id, streaming: false, interrupted: item.id === lastTextRow?.id && Boolean(turn.metadata?.interrupted || item.interrupted) }
     : item.kind === 'thinking' ? { ...item, turnId: turn.id, active: false, interrupted: Boolean(turn.metadata?.interrupted || item.interrupted) } : item)
   // A non-streaming model turn and a recovered final chunk use the same source
   // representation. Exact streamed segments keep their identities and order.

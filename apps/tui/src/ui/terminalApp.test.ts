@@ -75,7 +75,7 @@ describe('TerminalApp', () => {
     await type(app.stdin, '你好')
     app.stdin.write('\r')
     const history = await until(app.all, frame => frame.includes('你好，终端用户。') && frame.includes('已思考'))
-    expect(history).toContain('› 你好')
+    expect(history).toContain('❯ 你好')
     expect(history).not.toContain('**')
   })
 
@@ -94,7 +94,7 @@ describe('TerminalApp', () => {
     expect(card).not.toContain('输入问题开始')
     app.stdin.write('1')
     const history = await until(app.all, frame => frame.includes('完成。'))
-    expect(history).toContain('● 执行 echo card-ok')
+    expect(history).toMatch(/[⏺●] 执行 echo card-ok/)
     expect(history).not.toContain('退出码 0')
   })
 
@@ -157,7 +157,7 @@ describe('TerminalApp', () => {
     await until(app.lastFrame, frame => frame.includes('改过的标题'))
     app.stdin.write('\r')
     const history = await until(app.all, frame => frame.includes('已打开：改过的标题') && frame.includes('第一次的回答。'))
-    expect(history).toContain('› 第一次的问题')
+    expect(history).toContain('❯ 第一次的问题')
     expect(host.conversationId).toBe(id)
   })
 
@@ -239,7 +239,8 @@ describe('TerminalApp batch 1', () => {
     await type(app.stdin, '做两件事')
     app.stdin.write('\r')
     const frame = await until(app.lastFrame, frame => frame.includes('任务 0/2'))
-    expect(frame).toMatch(/◼ 读取配置[\s\S]*☐ 修改解析/)
+    // Both tasks are initially pending; the scheduler may start the first before the next frame.
+    expect(frame).toMatch(/[■☐] 读取配置[\s\S]*☐ 修改解析/)
     app.stdin.write('\x1b')
     await until(app.lastFrame, frame => frame.includes('输入问题开始') && !frame.includes('任务 0/2'))
     await type(app.stdin, '/todos')
@@ -320,7 +321,7 @@ describe('TerminalApp batch 2', () => {
     await type(app.stdin, '刚才输出了什么')
     app.stdin.write('\r')
     const frame = await until(app.all, frame => frame.includes('看到输出了。'))
-    expect(frame).toContain('› 刚才输出了什么')
+    expect(frame).toContain('❯ 刚才输出了什么')
     expect(frame).not.toContain('<shell_commands>')
     expect(lastRequest()).toContain('shell-ok-42')
     expect(lastRequest()).toContain('shell_commands')
@@ -360,8 +361,9 @@ describe('TerminalApp batch 2', () => {
     await until(app.all, frame => frame.includes('没有配置 MCP 服务'))
     await type(app.stdin, '/cost')
     app.stdin.write('\r')
-    const frame = await until(app.all, frame => frame.includes('本会话用量'))
-    expect(frame).toMatch(/输入：[\d,]+ tokens · 输出：[\d,]+ tokens/)
+    const usageLine = /输入：[\d,]+ tokens · 输出：[\d,]+ tokens/
+    const frame = await until(app.all, frame => usageLine.test(frame))
+    expect(frame).toContain('本会话用量')
     expect(host.usage().input).toBeGreaterThan(0)
   })
 
@@ -424,11 +426,14 @@ describe('TerminalApp batch 3', () => {
     await until(app.lastFrame, frame => frame.includes('第二个问题的回答。'))
     app.stdin.write('\x1b'); await sleep(60)
     app.stdin.write('\x1b'); await sleep(60)
-    const list = await until(app.lastFrame, frame => frame.includes('回到哪条消息之前'))
-    expect(list).toContain('只撤回对话，文件改动不会撤销')
-    expect(list).toMatch(/❯ 第二个问题[\s\S]*第一个问题/)
+    const list = await until(app.lastFrame, frame => frame.includes('回退 · Rewind') && frame.includes('(当前位置)'))
+    expect(list).not.toContain('▔')
+    expect(list).toMatch(/#1\s+第一个问题[\s\S]*❯\s+#2\s+第二个问题[\s\S]*○\s+\(当前位置\)/)
     app.stdin.write('\r')
-    const after = await until(app.lastFrame, frame => frame.includes('已撤回') && frame.includes('› 第二个问题'))
+    const confirm = await until(app.lastFrame, frame => frame.includes('1. 恢复对话') && frame.includes('2. 放弃并退出'))
+    expect(confirm).toContain('▎ 第二个问题')
+    app.stdin.write('\r')
+    const after = await until(app.lastFrame, frame => frame.includes('已回退对话') && frame.includes('❯ 第二个问题'))
     expect(after).toContain('第一个问题的回答。')
     expect(after).not.toContain('第二个问题的回答。')
     expect(host.turns().map(turn => turn.content)).toEqual(['第一个问题', '第一个问题的回答。'])
@@ -438,6 +443,65 @@ describe('TerminalApp batch 3', () => {
     const reopened = await openHost(false)
     await reopened.switchConversation(id)
     expect(reopened.turns().map(turn => turn.content)).toEqual(['第一个问题', '第一个问题的回答。'])
+  })
+
+  it('restores workspace files and/or conversation via /rewind code and combined modes', async () => {
+    const ws = join(root, 'workspace')
+    const trackedFile = join(ws, 'hello.txt')
+    const createdFile = join(ws, 'created.txt')
+    writeFileSync(trackedFile, 'v1\n')
+
+    const host = await openHost()
+    host.setApprovalPolicy('full')
+    const app = mount(host)
+    await until(app.lastFrame, frame => frame.includes('输入问题开始'))
+
+    provider.enqueue(
+      {
+        toolCalls: [
+          { name: 'edit_file', arguments: { path: 'hello.txt', old_content: 'v1', new_content: 'v2' } },
+          { name: 'write_file', arguments: { path: 'created.txt', content: 'brand new\n' } },
+        ],
+      },
+      { text: '第一轮代码变更完成。' },
+    )
+    await type(app.stdin, '执行第一轮文件修改')
+    app.stdin.write('\r')
+    await until(app.lastFrame, frame => frame.includes('第一轮代码变更完成。'))
+    expect(readFileSync(trackedFile, 'utf8')).toBe('v2\n')
+    expect(existsSync(createdFile)).toBe(true)
+
+    // Code-only restore (`3. 仅恢复代码`) restores edited + newly created files while keeping conversation
+    await type(app.stdin, '/rewind')
+    app.stdin.write('\r')
+    await until(app.lastFrame, frame => frame.includes('回退 · Rewind') && (frame.includes('2 个文件') || frame.includes('hello.txt')))
+    app.stdin.write('\r')
+    await until(app.lastFrame, frame => frame.includes('1. 恢复代码与对话') && frame.includes('3. 仅恢复代码'))
+    app.stdin.write('3')
+    await until(app.lastFrame, frame => frame.includes('已将 2 个文件恢复至该节点之前的状态'))
+    expect(readFileSync(trackedFile, 'utf8')).toBe('v1\n')
+    expect(existsSync(createdFile)).toBe(false)
+    expect(host.turns().some(turn => turn.content === '执行第一轮文件修改')).toBe(true)
+
+    // Combined code + conversation restore (`1. 恢复代码与对话`)
+    provider.enqueue(
+      { toolCalls: [{ name: 'edit_file', arguments: { path: 'hello.txt', old_content: 'v1', new_content: 'v3' } }] },
+      { text: '第二轮代码变更完成。' },
+    )
+    await type(app.stdin, '执行第二轮文件修改')
+    app.stdin.write('\r')
+    await until(app.lastFrame, frame => frame.includes('第二轮代码变更完成。'))
+    expect(readFileSync(trackedFile, 'utf8')).toBe('v3\n')
+
+    await type(app.stdin, '/rewind')
+    app.stdin.write('\r')
+    await until(app.lastFrame, frame => frame.includes('回退 · Rewind') && frame.includes('执行第二轮文件修改'))
+    app.stdin.write('\r')
+    await until(app.lastFrame, frame => frame.includes('1. 恢复代码与对话'))
+    app.stdin.write('\r')
+    await until(app.lastFrame, frame => frame.includes('已回退对话并恢复 1 个文件') && frame.includes('❯ 执行第二轮文件修改'))
+    expect(readFileSync(trackedFile, 'utf8')).toBe('v1\n')
+    expect(host.turns().some(turn => turn.content === '执行第二轮文件修改')).toBe(false)
   })
 
   it('edits the composer in vim normal mode and keeps the setting', async () => {
@@ -453,7 +517,7 @@ describe('TerminalApp batch 3', () => {
     app.stdin.write('\x1b'); await sleep(60)
     await until(app.lastFrame, frame => frame.includes('-- 普通 --'))
     await type(app.stdin, 'bbdw')
-    await until(app.lastFrame, frame => frame.includes('› hello world'))
+    await until(app.lastFrame, frame => frame.includes('❯ hello world'))
     app.stdin.write('\r')
     await until(app.all, frame => frame.includes('vim 回答。'))
     expect(host.turns().find(turn => turn.role === 'user')?.content).toBe('hello world')

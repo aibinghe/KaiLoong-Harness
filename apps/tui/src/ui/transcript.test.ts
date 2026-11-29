@@ -3,7 +3,7 @@ import stripAnsi from 'strip-ansi'
 import type { AgentTurn, ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
 import { renderMarkdown } from './markdown'
 import { blocksFromTurns, createTranscript, reduceAgentEvent, settleTranscript } from './transcript'
-import { diffPreview, sanitizeTerminalText, toolResultSummary } from './toolPresentation'
+import { diffPreview, sanitizeTerminalText, toolEvidenceOutput, toolResultFailed, toolResultSummary } from './toolPresentation'
 
 const call = (id: string): ToolCall => ({ id, name: 'read_file', arguments: { path: `src/${id}.ts` } })
 const result = (id: string, output = `${id} output`): ToolResult => ({ toolCallId: id, name: 'read_file', output, isError: false })
@@ -149,7 +149,7 @@ describe('terminal Markdown and tool evidence', () => {
     expect(text).toContain('标题')
     expect(text).toContain('• 粗体 和 code')
     expect(text).toContain('链接 (https://example.com)')
-    expect(text).toContain('  let a')
+    expect(text).toContain('  ▎ let a')
     expect(text).not.toContain('**')
   })
   it('counts blank output lines and honors the tool declared acceptable exit codes', () => {
@@ -157,10 +157,38 @@ describe('terminal Markdown and tool evidence', () => {
     expect(toolResultSummary({ ...call('a'), name: 'run_command' }, value)).toMatchObject({ tone: 'muted' })
     expect(toolResultSummary({ ...call('a'), name: 'run_command' }, value).text).toContain('3')
   })
+  it('surfaces structured test counts and failure locations from a terminal poll', () => {
+    const poll = { ...call('a'), name: 'read_terminal' }
+    const value: ToolResult = { ...result('a'), name: poll.name, data: {
+      kind: 'command', stdout: 'TAP output', process: { state: 'exited', exitCode: 1 }, expectedExitCodes: [0, 1],
+      verification: { runner: 'node-test', status: 'failed', counts: { total: 2, passed: 1, failed: 1, notRun: 0, failedSuites: 0 },
+        failures: [{ path: 'math.test.mjs', line: 4, name: 'checks total' }] },
+    } }
+    expect(toolResultFailed(value)).toBe(true)
+    expect(toolResultSummary(poll, value)).toMatchObject({ text: expect.stringContaining('1/2'), tone: 'error' })
+    expect(toolEvidenceOutput(poll, value)).toContain('math.test.mjs:4 · checks total')
+  })
+  it('shows pytest collection errors when no test body ran', () => {
+    const run = { ...call('a'), name: 'run_command' }
+    const value: ToolResult = { ...result('a'), name: run.name, data: {
+      kind: 'command', stdout: '', process: { state: 'exited', exitCode: 2 }, expectedExitCodes: [0],
+      verification: { runner: 'pytest', status: 'failed',
+        counts: { total: 0, passed: 0, failed: 0, notRun: 0, failedSuites: 1 },
+        failures: [{ path: 'test_labels.py', message: 'ImportError' }],
+      },
+    } }
+    expect(toolResultSummary(run, value)).toMatchObject({ text: expect.stringMatching(/1 处收集错误|Collection errors · 1/u), tone: 'error' })
+    expect(toolEvidenceOutput(run, value)).toContain('test_labels.py')
+  })
   it('strips cursor controls, hyperlinks and raw SGR from untrusted source', () => {
     expect(sanitizeTerminalText('before\x1b[2J\x1b[31mred\x1b[0m\x1b]8;;https://bad\x07link\x1b]8;;\x07\x00after')).toBe('beforeredlinkafter')
   })
-  it('previews changed lines with their line numbers', () => {
-    expect(diffPreview('a\nb\nc\n', 'a\nB\nc\n')).toEqual([{ kind: 'remove', text: 'b', line: 2 }, { kind: 'add', text: 'B', line: 2 }])
+  it('previews changed lines with context and line numbers', () => {
+    expect(diffPreview('a\nb\nc\n', 'a\nB\nc\n')).toEqual([
+      { kind: 'context', text: 'a', line: 1 },
+      { kind: 'remove', text: 'b', line: 2 },
+      { kind: 'add', text: 'B', line: 2 },
+      { kind: 'context', text: 'c', line: 3 },
+    ])
   })
 })

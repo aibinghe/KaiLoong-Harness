@@ -1,3 +1,6 @@
+/* eslint-disable no-control-regex -- Terminal input decoding intentionally parses escape and OSC control bytes. */
+import { setDetectedColorScheme } from './theme.js'
+
 export interface InputKey {
   name: string
   text?: string
@@ -19,6 +22,12 @@ export class InputDecoder {
   private escapeTimer?: ReturnType<typeof setTimeout>
 
   constructor(private readonly emit: (key: InputKey) => void) {}
+
+  discardPendingEscape(): void {
+    if (this.pending !== '\x1b') return
+    clearTimeout(this.escapeTimer)
+    this.pending = ''
+  }
 
   write(data: string): void {
     clearTimeout(this.escapeTimer)
@@ -46,6 +55,22 @@ export class InputDecoder {
         continue
       }
       if (this.pending[0] === '\x1b') {
+        const osc = /^\x1b\]([^\x07\x1b]*)(?:\x07|\x1b\\)/.exec(this.pending)
+        if (osc) {
+          this.pending = this.pending.slice(osc[0].length)
+          const bgMatch = /^11;rgb:([0-9a-fA-F]{1,4})\/([0-9a-fA-F]{1,4})\/([0-9a-fA-F]{1,4})/i.exec(osc[1] ?? '')
+          if (bgMatch) {
+            const norm = (hex: string) => parseInt(hex, 16) / (16 ** hex.length - 1)
+            const luminance = 0.299 * norm(bgMatch[1]!) + 0.587 * norm(bgMatch[2]!) + 0.114 * norm(bgMatch[3]!)
+            setDetectedColorScheme(luminance > 0.55 ? 'light' : 'dark')
+            this.emit({ name: 'themechange' })
+          }
+          continue
+        }
+        if (/^\x1b\][^\x07\x1b]*\x1b?$/.test(this.pending)) {
+          this.escapeTimer = setTimeout(() => { this.pending = '' }, 50)
+          return
+        }
         const mouse = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])/.exec(this.pending)
         if (mouse) {
           this.pending = this.pending.slice(mouse[0].length)

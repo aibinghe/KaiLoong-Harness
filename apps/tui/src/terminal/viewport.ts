@@ -46,10 +46,11 @@ export class TranscriptViewportModel {
   }
 
   resize(height: number): void { this.viewportHeight = viewportDimension(height); this.top = this.tail ? this.maximum : Math.min(this.top, this.maximum) }
-  scroll(delta: number): void {
-    if (!Number.isFinite(delta) || !delta) return
+  scroll(delta: number, followAtBottom = true): void {
+    if (!Number.isFinite(delta)) return
+    if (!delta) { if (!followAtBottom) this.tail = false; return }
     this.top = Math.max(0, Math.min(this.maximum, this.top + Math.trunc(delta)))
-    this.tail = delta > 0 && this.top === this.maximum
+    this.tail = followAtBottom && delta > 0 && this.top === this.maximum
   }
   followTail(): void { this.tail = true; this.top = this.maximum }
   get range(): ViewportRange {

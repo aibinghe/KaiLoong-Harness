@@ -56,6 +56,17 @@ describe('safe display cells', () => {
     expect(Object.isFrozen(frame) && Object.isFrozen(frame.lines) && Object.isFrozen(frame.cursor)).toBe(true)
     expect(createFrame({ columns: 1, rows: 1, lines: ['X'] }).lines).toEqual([''])
   })
+  it('isolates validated OSC 8 hyperlinks across wraps and truncations while rejecting untrusted OSC', () => {
+    const oscLink = '\x1b]8;;https://example.com/docs\x07abcdef\x1b]8;;\x07'
+    expect(displayWidth(oscLink)).toBe(6)
+    const wrapped = wrapAnsi(oscLink, 3)
+    expect(wrapped).toEqual([
+      '\x1b]8;;https://example.com/docs\x07abc\x1b]8;;\x07',
+      '\x1b]8;;https://example.com/docs\x07def\x1b]8;;\x07',
+    ])
+    expect(truncateAnsi(oscLink, 4, '…')).toBe('\x1b]8;;https://example.com/docs\x07abc\x1b]8;;\x07…')
+    expect(sanitizeText('\x1b]8;;https://evil.example\x07bad\x1b]8;;\x07')).toBe('bad')
+  })
 })
 
 describe('retained frame patches and scheduling', () => {
@@ -150,6 +161,23 @@ describe('retained frame patches and scheduling', () => {
     expect(terminal.buffer.active.cursorX).toBe(8)
     renderer.dispose(); terminal.dispose()
   })
+  it('uses inline span diffing without full-line erase when only interior glimmer cells change', async () => {
+    const require = createRequire(import.meta.url), { Terminal } = require('@xterm/headless')
+    const terminal = new Terminal({ cols: 48, rows: 3, allowProposedApi: true })
+    const output = new Output(), renderer = new NativeTerminalRenderer({ output })
+    output.columns = 48; output.rows = 3
+    const first = ' ✻ \x1b[36m正在回复…\x1b[39m (2s · ↓ 128 tokens · esc 中断)'
+    const second = ' ✻ 正在\x1b[96m回\x1b[39m\x1b[36m复…\x1b[39m (2s · ↓ 128 tokens · esc 中断)'
+    renderer.render(createFrame({ columns: 48, rows: 3, lines: [first, 'stable row', 'status'] })); renderer.flush()
+    await new Promise<void>(resolve => terminal.write(output.writes.at(-1)!, resolve))
+    renderer.render(createFrame({ columns: 48, rows: 3, lines: [second, 'stable row', 'status'] })); renderer.flush()
+    const spanPatch = output.writes.at(-1)!
+    expect(spanPatch).not.toContain('\x1b[2K')
+    expect(spanPatch).not.toContain('tokens')
+    await new Promise<void>(resolve => terminal.write(spanPatch, resolve))
+    expect(terminal.buffer.active.getLine(0).translateToString(true)).toBe(' ✻ 正在回复… (2s · ↓ 128 tokens · esc 中断)')
+    renderer.dispose(); terminal.dispose()
+  })
 })
 
 describe('terminal ownership', () => {
@@ -190,6 +218,23 @@ describe('terminal ownership', () => {
     expect(input.isRaw).toBe(false)
     expect(process.listenerCount('SIGHUP')).toBe(previousHangup)
     expect(process.listenerCount('SIGCONT')).toBe(previousContinue)
+  })
+  it('suspends and restores raw mode, alternate screen, mouse and paste protocols around external editor', async () => {
+    const input = new Input(), output = new Output(), resumed = vi.fn()
+    const session = new TerminalSession({ input, output, onInput() {}, mouseTracking: true, onResume: resumed, handleSignals: false })
+    session.start()
+    let rawInside = true
+    const result = await session.suspendAround(async () => {
+      rawInside = input.isRaw
+      return 'edited prompt'
+    })
+    expect(result).toBe('edited prompt')
+    expect(rawInside).toBe(false)
+    expect(input.isRaw).toBe(true)
+    expect(resumed).toHaveBeenCalledTimes(1)
+    expect(output.writes.some(w => w.includes('\x1b[?1049l'))).toBe(true)
+    expect(output.writes.at(-1)).toContain('\x1b[?1049h')
+    session.stop()
   })
 })
 

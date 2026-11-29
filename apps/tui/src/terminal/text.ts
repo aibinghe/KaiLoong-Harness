@@ -3,7 +3,15 @@ import stringWidth from 'string-width'
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 const RESET = '\x1b[0m'
+const OSC8_CLOSE = '\x1b]8;;\x07'
 const SGR = /^\x1b\[[0-9;:]*m$/
+const SGR_GLOBAL = /\x1b\[[0-9;:]*m/g
+const SAFE_OSC8 = /^\x1b\]8;;(?:(?:https?|file):\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+)?\x07$/
+const SAFE_OSC8_GLOBAL = /\x1b\]8;;(?:(?:https?|file):\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+)?\x07/g
+
+function isZeroWidthToken(token: string): boolean {
+  return SGR.test(token) || SAFE_OSC8.test(token)
+}
 
 function updateStyle(state: Map<string, string>, token: string): string {
   const parts = token.slice(2, -1).split(';')
@@ -26,7 +34,6 @@ function updateStyle(state: Map<string, string>, token: string): string {
       if (!count || index + count >= parts.length) continue
       value = parts.slice(index, index + count + 1).join(';'); index += count
     }
-    // Unknown SGR parameters are harmless, but do not grow replay state without bound.
     if (code > 107) continue
     if (code === 10 || parameter === '4:0') state.delete(key)
     else state.set(key, value)
@@ -34,8 +41,8 @@ function updateStyle(state: Map<string, string>, token: string): string {
   return state.size ? `\x1b[${[...state.values()].join(';')}m` : ''
 }
 
-/** Only SGR is carried into a framebuffer: model output cannot move the cursor. */
-function tokens(source: string): string[] {
+/** Only SGR (and internal validated OSC-8 when `allowOsc8` is true) enters a framebuffer. */
+function tokens(source: string, allowOsc8 = false): string[] {
   const result: string[] = []
   let plain = ''
   const flush = () => { for (const { segment } of segmenter.segment(plain)) result.push(segment); plain = '' }
@@ -48,8 +55,13 @@ function tokens(source: string): string[] {
         || /^(?:\x1b\]|\x9d)[^\x07\x1b]*(?:\x07|\x1b\\|$)/.exec(rest)?.[0]
         || /^\x1b[PX^_][\s\S]*?(?:\x1b\\|$)/.exec(rest)?.[0]
         || /^\x1b[ -/]*[@-~]/.exec(rest)?.[0]
-      if (sequence) { if (SGR.test(sequence)) result.push(sequence); index += sequence.length }
-      else { index++; while (index < source.length && '[0123456789;:?'.includes(source[index]!)) index++ }
+      if (sequence) {
+        if (SGR.test(sequence) || (allowOsc8 && SAFE_OSC8.test(sequence))) result.push(sequence)
+        index += sequence.length
+      } else {
+        index++
+        while (index < source.length && '[0123456789;:?'.includes(source[index]!)) index++
+      }
       continue
     }
     if (code === 9) { flush(); result.push(' ', ' '); index++; continue }
@@ -63,51 +75,164 @@ function tokens(source: string): string[] {
   return result
 }
 
-export function sanitizeText(text: string): string { return tokens(text).join('') }
+export function sanitizeText(text: string): string { return tokens(text, false).join('') }
 
-export function displayWidth(text: string): number {
-  return tokens(text).reduce((sum, token) => sum + (SGR.test(token) || token === '\n' ? 0 : stringWidth(token)), 0)
+export function stripAnsi(text: string): string {
+  return tokens(text, true).join('').replace(SGR_GLOBAL, '').replace(SAFE_OSC8_GLOBAL, '')
 }
 
-/** Graphemes remain whole, and styles are reset at every physical row boundary. */
+export function splitGraphemes(text: string): string[] {
+  return [...segmenter.segment(text)].map(item => item.segment)
+}
+
+export function displayWidth(text: string): number {
+  return tokens(text, true).reduce((sum, token) => sum + (isZeroWidthToken(token) || token === '\n' ? 0 : stringWidth(token)), 0)
+}
+
+/** Graphemes remain whole, and styles + OSC-8 links are isolated at every physical row boundary. */
 export function wrapAnsi(text: string, width: number): string[] {
   const limit = Math.max(0, Number.isFinite(width) ? Math.floor(width) : 0)
   if (!limit) return ['']
   const rows: string[] = []
-  let row = '', occupied = 0, styles = ''
+  let row = '', occupied = 0, styles = '', activeLink = ''
   const style = new Map<string, string>()
-  const emit = () => { rows.push(row + (styles ? RESET : '')); row = styles; occupied = 0 }
-  for (const token of tokens(text)) {
+  const emit = () => {
+    rows.push(row + (activeLink ? OSC8_CLOSE : '') + (styles ? RESET : ''))
+    row = activeLink + styles
+    occupied = 0
+  }
+  for (const token of tokens(text, true)) {
     if (SGR.test(token)) {
       styles = updateStyle(style, token)
       row += token
       continue
     }
+    if (SAFE_OSC8.test(token)) {
+      activeLink = token === OSC8_CLOSE ? '' : token
+      row += token
+      continue
+    }
     if (token === '\n') { emit(); continue }
     const cells = stringWidth(token)
-    if (cells > limit) { if (occupied) emit(); row += '�'; occupied++; continue }
+    if (cells > limit) { if (occupied) emit(); row += '\uFFFD'; occupied++; continue }
     if (occupied + cells > limit) emit()
     row += token
     occupied += cells
   }
-  rows.push(row + (styles ? RESET : ''))
+  rows.push(row + (activeLink ? OSC8_CLOSE : '') + (styles ? RESET : ''))
   return rows
 }
 
 export function truncateAnsi(text: string, width: number, ellipsis = ''): string {
   const limit = Math.max(0, Number.isFinite(width) ? Math.floor(width) : 0)
-  const all = tokens(text), newline = all.indexOf('\n')
+  const all = tokens(text, true), newline = all.indexOf('\n')
   const first = all.slice(0, newline < 0 ? undefined : newline)
   if (!limit) return ''
-  const total = first.reduce((sum, token) => sum + (SGR.test(token) ? 0 : stringWidth(token)), 0)
+  const total = first.reduce((sum, token) => sum + (isZeroWidthToken(token) ? 0 : stringWidth(token)), 0)
   const suffix = total > limit ? truncateAnsi(ellipsis, limit) : ''
   const available = limit - displayWidth(suffix)
-  let result = '', occupied = 0, styled = false
+  let result = '', occupied = 0, styled = false, linkOpen = false
   for (const token of first) {
     if (SGR.test(token)) { result += token; styled = true; continue }
+    if (SAFE_OSC8.test(token)) { result += token; linkOpen = token !== OSC8_CLOSE; continue }
     const cells = stringWidth(token)
     if (occupied + cells > available) break
     result += token; occupied += cells
   }
-  return result + (styled ? RESET : '') + suffix
+  return result + (linkOpen ? OSC8_CLOSE : '') + (styled ? RESET : '') + suffix
+}
+
+/** Truncates or pads with spaces to an exact cell width. */
+export function padEndAnsi(text: string, width: number, ellipsis = '…'): string {
+  const limit = Math.max(0, Number.isFinite(width) ? Math.floor(width) : 0)
+  if (!limit) return ''
+  const fitted = truncateAnsi(text, limit, ellipsis)
+  return fitted + ' '.repeat(Math.max(0, limit - displayWidth(fitted)))
+}
+
+/** Joins left and right cells on one row; drops right cleanly when gap < minGap. */
+export function alignSides(left: string, right: string, width: number, minGap = 3): string {
+  const limit = Math.max(0, Number.isFinite(width) ? Math.floor(width) : 0)
+  if (!limit) return ''
+  if (!right) return truncateAnsi(left, limit, '…')
+  const leftWidth = displayWidth(left)
+  const rightWidth = displayWidth(right)
+  const gap = limit - leftWidth - rightWidth
+  if (gap >= minGap) return left + ' '.repeat(gap) + right
+  if (limit - rightWidth >= minGap + 6) {
+    const trimmedLeft = truncateAnsi(left, limit - rightWidth - minGap, '…')
+    return trimmedLeft + ' '.repeat(Math.max(minGap, limit - displayWidth(trimmedLeft) - rightWidth)) + right
+  }
+  return truncateAnsi(left, limit, '…')
+}
+
+/** Middle-truncates plain text (paths, IDs) preserving both head and basename/tail. */
+export function middleTruncate(text: string, width: number): string {
+  const clean = stripAnsi(text)
+  const limit = Math.max(0, Math.floor(width))
+  if (displayWidth(clean) <= limit) return clean
+  if (limit <= 1) return limit === 1 ? '…' : ''
+  if (limit < 8) return truncateAnsi(clean, limit, '…')
+  const headBudget = Math.max(2, Math.floor((limit - 1) * 0.38))
+  const head = truncateAnsi(clean, headBudget)
+  const tailBudget = Math.max(1, limit - displayWidth(head) - 1)
+  const graphemes = splitGraphemes(clean)
+  let tail = ''
+  for (let index = graphemes.length - 1; index >= 0; index--) {
+    const candidate = graphemes[index]! + tail
+    if (displayWidth(candidate) > tailBudget) break
+    tail = candidate
+  }
+  return `${head}…${tail}`
+}
+
+/**
+ * Paints a seamless full-width background bar (user prompt bars, diff rows, pills).
+ * Re-establishes `bgSequence` after any inner SGR reset (`0` or `49`) so foreground
+ * spans never punch holes into the surface background.
+ */
+export function paintSurface(content: string, width: number, bgSequence: string): string {
+  const limit = Math.max(0, Math.floor(width))
+  if (!limit) return ''
+  const fitted = padEndAnsi(content, limit)
+  if (!bgSequence) return fitted
+  let output = bgSequence
+  for (const token of tokens(fitted, true)) {
+    output += token
+    if (SGR.test(token)) {
+      const codes = new Set(token.slice(2, -1).split(';').map(part => Number(part.split(':')[0] || '0')))
+      if (codes.has(0) || codes.has(49)) output += bgSequence
+    }
+  }
+  return output + RESET
+}
+
+interface VisualCell {
+  readonly char: string
+  readonly width: number
+  readonly style: string
+  readonly link: string
+}
+
+/** Decomposes a single line into grapheme cells with canonical SGR & OSC-8 state for span diffing. */
+export function decomposeLineCells(line: string): VisualCell[] {
+  const cells: VisualCell[] = []
+  const styleMap = new Map<string, string>()
+  let currentStyle = ''
+  let currentLink = ''
+  for (const token of tokens(line, true)) {
+    if (SGR.test(token)) {
+      currentStyle = updateStyle(styleMap, token)
+      continue
+    }
+    if (SAFE_OSC8.test(token)) {
+      currentLink = token === OSC8_CLOSE ? '' : token
+      continue
+    }
+    if (token === '\n') break
+    const width = stringWidth(token)
+    if (width <= 0) continue
+    cells.push({ char: token, width, style: currentStyle, link: currentLink })
+  }
+  return cells
 }

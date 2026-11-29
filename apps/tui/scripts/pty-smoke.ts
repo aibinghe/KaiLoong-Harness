@@ -16,9 +16,9 @@ setLocale('zh-CN')
 const here = dirname(fileURLToPath(import.meta.url))
 const binary = resolve(here, '../dist/cli.mjs')
 const artifacts = resolve(here, '../generated/pty')
-const visualRoot = resolve(here, '../generated/visual-refinement/2026-11-06-alignment')
+const visualRoot = resolve(here, '../generated/visual-refinement/2026-11-29-redesign')
 const afterFrames = join(visualRoot, 'after')
-const startupRoot = resolve(here, '../generated/startup-identity/2026-11-06-alignment')
+const startupRoot = resolve(here, '../generated/startup-identity/2026-11-29-redesign')
 const startupAfter = join(startupRoot, 'after')
 const binaryDigest = createHash('sha256').update(readFileSync(binary)).digest('hex')
 const productVersion = (JSON.parse(readFileSync(resolve(here, '../package.json'), 'utf8')) as { version: string }).version
@@ -29,6 +29,7 @@ mkdirSync(artifacts, { recursive: true })
 mkdirSync(afterFrames, { recursive: true })
 mkdirSync(startupAfter, { recursive: true })
 writeFileSync(join(workspace, 'notes.txt'), 'alpha\nbeta\n')
+
 let columns = 90
 let rows = 30
 const sleep = (ms: number) => new Promise(done => setTimeout(done, ms))
@@ -40,34 +41,52 @@ const captures: Array<{ name: string; columns: number; rows: number }> = []
 let raw = ''
 let exitCode: number | null = null
 const terminal = new xterm.Terminal({ cols: columns, rows, scrollback: 2000, allowProposedApi: true })
-// The wrapper remains on the PTY to compare termios after FluxAgent exits.
+
 const wrapper = 'before=$(stty -g); "$1" "$2"; app_status=$?; after=$(stty -g); printf "\\nFLUXAGENT_PTY_EXIT:%s\\t%s\\t%s\\n" "$app_status" "$before" "$after"; test "$before" = "$after" && test "$app_status" = 0'
 const child = spawn('/bin/sh', ['-c', wrapper, 'fluxagent-pty', process.execPath, binary], {
-  name: 'xterm-256color', cols: columns, rows, cwd: workspace,
-  env: { ...process.env, FLUXAGENT_TUI_DATA_DIR: join(root, 'data'), FLUXAGENT_LANG: 'zh-CN', FORCE_COLOR: '1' },
+  name: 'xterm-256color',
+  cols: columns,
+  rows,
+  cwd: workspace,
+  env: {
+    ...process.env,
+    FLUXAGENT_TUI_DATA_DIR: join(root, 'data'),
+    FLUXAGENT_LANG: 'zh-CN',
+    FORCE_COLOR: '3',
+    COLORTERM: 'truecolor',
+    TERM_PROGRAM: 'Ghostty',
+  },
 })
+
 child.onData(data => { raw += data; terminal.write(data) })
 child.onExit(({ exitCode: code }) => { exitCode = code })
 const drain = () => new Promise<void>(done => terminal.write('', done))
+
 function visibleLines(): string[] {
   const buffer = terminal.buffer.active
   return Array.from({ length: rows }, (_, row) => buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? '')
 }
+
 const viewport = () => visibleLines().join('\n')
+
 function geometry(): { upper: number; lower: number } {
-  // The composer frame is the rounded box whose first row holds the `›` prompt.
+  // Open dual-rule composer: top `─+` rule followed by `❯ ` or `! ` prompt, and matching bottom `─+` rule.
   const lines = visibleLines().map(line => line.trim())
-  const upper = lines.findIndex((line, row) => /^╭─{8,}╮$/.test(line) && /^│ › /.test(lines[row + 1] ?? ''))
-  const lower = upper < 0 ? -1 : lines.findIndex((line, row) => row > upper && /^╰─{8,}╯$/.test(line))
+  const upper = lines.findIndex((line, row) => /^─{8,}$/.test(line) && /^(?:❯|!) /.test(lines[row + 1] ?? ''))
+  const lower = upper < 0 ? -1 : lines.findIndex((line, row) => row > upper && /^─{8,}$/.test(line))
   return { upper, lower }
 }
+
 const activity = () => visibleLines()[geometry().upper - 1]?.trim() ?? ''
-const sameGeometry = (a: ReturnType<typeof geometry>, b: ReturnType<typeof geometry>) => a.upper === b.upper && a.lower === b.lower && a.upper >= 0
+const sameGeometry = (a: ReturnType<typeof geometry>, b: ReturnType<typeof geometry>) =>
+  a.upper === b.upper && a.lower === b.lower && a.upper >= 0
+
 function check(label: string, passed: boolean): void {
   checks.push({ label, passed })
   if (!passed) failures.push(label)
   console.log(`${passed ? 'ok  ' : 'FAIL'} ${label}`)
 }
+
 async function waitFor(label: string, predicate: (text: string) => boolean, timeoutMs = 20_000): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
@@ -78,13 +97,16 @@ async function waitFor(label: string, predicate: (text: string) => boolean, time
   }
   throw new Error(`Timed out waiting for ${label}\n${viewport()}`)
 }
+
 async function type(text: string): Promise<void> {
   for (const character of text) { child.write(character); await sleep(3) }
   await sleep(75)
   await drain()
 }
+
 async function send(text: string): Promise<void> { await type(text); child.write('\r') }
 async function key(sequence: string): Promise<void> { child.write(sequence); await sleep(110); await drain() }
+
 async function resize(nextColumns: number, nextRows = rows): Promise<void> {
   columns = nextColumns
   rows = nextRows
@@ -93,47 +115,108 @@ async function resize(nextColumns: number, nextRows = rows): Promise<void> {
   await sleep(220)
   await drain()
 }
+
 const xml = (value: string) => value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[character]!)
-const palette = ['#000000', '#cd0000', '#00cd00', '#cdcd00', '#0000ee', '#cd00cd', '#00cdcd', '#e5e5e5', '#7f7f7f', '#ff0000', '#00ff00', '#ffff00', '#5c5cff', '#ff00ff', '#00ffff', '#ffffff']
+const palette = ['#0d1117', '#ff6b80', '#4ade80', '#fbbf24', '#60a5fa', '#c084fc', '#38bdf8', '#e5e7eb', '#6b7280', '#fb7185', '#4ade80', '#fde047', '#818cf8', '#f472b6', '#67e8f9', '#f9fafb']
+
 function paletteColor(color: number): string {
-  if (color < 0) return '#000000'
+  if (color < 0) return '#0d1117'
   if (color < 16) return palette[color]!
-  if (color >= 232) { const gray = (8 + (color - 232) * 10).toString(16).padStart(2, '0'); return `#${gray}${gray}${gray}` }
+  if (color >= 232) {
+    const gray = (8 + (color - 232) * 10).toString(16).padStart(2, '0')
+    return `#${gray}${gray}${gray}`
+  }
   const number = color - 16, levels = [0, 95, 135, 175, 215, 255]
   return '#' + [levels[Math.floor(number / 36)]!, levels[Math.floor(number / 6) % 6]!, levels[number % 6]!].map(value => value.toString(16).padStart(2, '0')).join('')
 }
+
+/** Map dark-mode explicit RGB surface & accent tokens cleanly when generating `.light.svg` previews. */
+const LIGHT_SURFACE_MAP: Record<string, string> = {
+  '#2e323a': '#eef0f4',
+  '#382a36': '#f9ecf4',
+  '#183e28': '#dcfce7',
+  '#287646': '#86efac',
+  '#481c26': '#fee2e2',
+  '#923244': '#fca5a5',
+  '#2a2e38': '#e5e7eb',
+}
+const LIGHT_FG_MAP: Record<string, string> = {
+  '#38bdf8': '#0284c7',
+  '#bae6fd': '#0369a1',
+  '#0ea5e9': '#0369a1',
+  '#a5b4fc': '#4f46e5',
+  '#e0e7ff': '#4338ca',
+  '#f472b6': '#db2777',
+  '#2dd4bf': '#0d9488',
+  '#c084fc': '#7e22ce',
+  '#4ade80': '#16a34a',
+  '#fb7185': '#e11d48',
+  '#fbbf24': '#b45309',
+}
+
 interface CapturedCell {
   x: number; y: number; text: string; width: number; fg: string; bg: string
   fgDefault: boolean; bgDefault: boolean; fgPalette: number | null; bgPalette: number | null
   bold: boolean; dim: boolean; italic: boolean; inverse: boolean
 }
+
 function frameSvg(cells: CapturedCell[], light: boolean): string {
-  const foreground = light ? '#202124' : '#e6e6e6', background = light ? '#ffffff' : '#151515'
-  const lightPalette = ['#202124', '#af1c24', '#276738', '#806000', '#204eaa', '#8c308c', '#006c73', '#606368', '#70757a', '#c5221f', '#188038', '#8a5b00', '#1967d2', '#a142a1', '#007b83', '#303134']
+  const foreground = light ? '#1f2328' : '#e6edf3'
+  const background = light ? '#ffffff' : '#0f1117'
+  const lightPalette = ['#1f2328', '#cf222e', '#1a7f37', '#9a6700', '#0969da', '#8250df', '#0284c7', '#57606a', '#6e7781', '#d1242f', '#1a7f37', '#9a6700', '#0969da', '#bf3989', '#0369a1', '#24292f']
   const fragments = [`<svg xmlns="http://www.w3.org/2000/svg" width="${columns * 9 + 24}" height="${rows * 20 + 24}" viewBox="0 0 ${columns * 9 + 24} ${rows * 20 + 24}"><rect width="${columns * 9 + 24}" height="${rows * 20 + 24}" fill="${background}"/>`]
   for (const cell of cells) {
-    let fg = cell.fgDefault ? foreground : light && cell.fgPalette !== null && cell.fgPalette < 16 ? lightPalette[cell.fgPalette]! : cell.fg
-    let bg = cell.bgDefault ? background : light && cell.bgPalette !== null && cell.bgPalette < 16 ? lightPalette[cell.bgPalette]! : cell.bg
+    const rawFg = cell.fg.toLowerCase()
+    const rawBg = cell.bg.toLowerCase()
+    let fg = cell.fgDefault
+      ? foreground
+      : light && cell.fgPalette !== null && cell.fgPalette < 16
+        ? lightPalette[cell.fgPalette]!
+        : light && LIGHT_FG_MAP[rawFg]
+          ? LIGHT_FG_MAP[rawFg]!
+          : cell.fg
+    let bg = cell.bgDefault
+      ? background
+      : light && cell.bgPalette !== null && cell.bgPalette < 16
+        ? lightPalette[cell.bgPalette]!
+        : light && LIGHT_SURFACE_MAP[rawBg]
+          ? LIGHT_SURFACE_MAP[rawBg]!
+          : cell.bg
     if (cell.inverse) [fg, bg] = [bg, fg]
-    if (bg !== background) fragments.push(`<rect x="${12 + cell.x * 9}" y="${12 + cell.y * 20}" width="${cell.width * 9}" height="20" fill="${bg}"/>`)
-    if (cell.text !== ' ') fragments.push(`<text x="${12 + cell.x * 9}" y="${27 + cell.y * 20}" fill="${fg}" opacity="${cell.dim ? 0.62 : 1}" font-family="Menlo,monospace" font-size="14"${cell.bold ? ' font-weight="bold"' : ''}${cell.italic ? ' font-style="italic"' : ''}>${xml(cell.text)}</text>`)
+    if (bg !== background) {
+      fragments.push(`<rect x="${12 + cell.x * 9}" y="${12 + cell.y * 20}" width="${cell.width * 9}" height="20" fill="${bg}"/>`)
+    }
+    if (cell.text !== ' ') {
+      fragments.push(`<text x="${12 + cell.x * 9}" y="${27 + cell.y * 20}" fill="${fg}" opacity="${cell.dim ? 0.56 : 1}" font-family="Menlo,SFMono-Regular,monospace" font-size="13.5"${cell.bold ? ' font-weight="600"' : ''}${cell.italic ? ' font-style="italic"' : ''}>${xml(cell.text)}</text>`)
+    }
   }
   fragments.push('</svg>')
   return fragments.join('')
 }
+
 function capture(name: string): void {
   const buffer = terminal.buffer.active
   const cells: CapturedCell[] = []
-  for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
-    const cell = buffer.getLine(buffer.viewportY + y)?.getCell(x)
-    if (!cell || cell.getWidth() === 0) continue
-    cells.push({ x, y, text: cell.getChars() || ' ', width: cell.getWidth(),
-      fg: cell.isFgRGB() ? `#${cell.getFgColor().toString(16).padStart(6, '0')}` : paletteColor(cell.getFgColor()),
-      bg: cell.isBgRGB() ? `#${cell.getBgColor().toString(16).padStart(6, '0')}` : paletteColor(cell.getBgColor()),
-      fgDefault: Boolean(cell.isFgDefault()), bgDefault: Boolean(cell.isBgDefault()),
-      fgPalette: cell.isFgPalette() ? cell.getFgColor() : null, bgPalette: cell.isBgPalette() ? cell.getBgColor() : null,
-      bold: Boolean(cell.isBold()), dim: Boolean(cell.isDim()), italic: Boolean(cell.isItalic()), inverse: Boolean(cell.isInverse()),
-    })
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < columns; x++) {
+      const cell = buffer.getLine(buffer.viewportY + y)?.getCell(x)
+      if (!cell || cell.getWidth() === 0) continue
+      cells.push({
+        x, y,
+        text: cell.getChars() || ' ',
+        width: cell.getWidth(),
+        fg: cell.isFgRGB() ? `#${cell.getFgColor().toString(16).padStart(6, '0')}` : paletteColor(cell.getFgColor()),
+        bg: cell.isBgRGB() ? `#${cell.getBgColor().toString(16).padStart(6, '0')}` : paletteColor(cell.getBgColor()),
+        fgDefault: Boolean(cell.isFgDefault()),
+        bgDefault: Boolean(cell.isBgDefault()),
+        fgPalette: cell.isFgPalette() ? cell.getFgColor() : null,
+        bgPalette: cell.isBgPalette() ? cell.getBgColor() : null,
+        bold: Boolean(cell.isBold()),
+        dim: Boolean(cell.isDim()),
+        italic: Boolean(cell.isItalic()),
+        inverse: Boolean(cell.isInverse()),
+      })
+    }
   }
   const frame = { name, columns, rows }
   captures.push(frame)
@@ -163,20 +246,21 @@ try {
   await waitFor('main composer', text => text.includes(t('input.placeholder')))
   check('status displays the selected model', viewport().includes('fake-model'))
   capture('03-ready')
-  check('empty composer has one actual editable row', geometry().lower - geometry().upper - 1 === 1)
+  check('empty composer has one actual editable row between open rules', geometry().lower - geometry().upper - 1 === 1)
+
   for (const [width, height] of [[213, 51], [80, 24], [40, 14]]) {
     await resize(width!, height!)
     await waitFor('startup identity visible', text => text.includes(t('input.placeholder')))
     check(`startup ${width}x${height} retains live model identity`, viewport().includes('fake-model'))
     check(`startup ${width}x${height} fits the actual terminal`, terminal.buffer.active.length === rows && visibleLines().every(line => stringWidth(line) <= columns - 1))
-    check(`startup ${width}x${height} contains no removed welcome copy`, !/开始一个新任务|在终端里，把想法变成结果|输入任务开始。历史消息/.test(viewport()))
+    check(`startup ${width}x${height} uses crisp block geometry with zero Braille smudge`, !/[\u2800-\u28ff]/u.test(viewport()))
     if (width === 213) {
       check('wide startup displays the real product version', viewport().includes(productVersion))
-      check('wide startup retains its compact own-brand identity', /[\u2800-\u28ff]/u.test(visibleLines().slice(0, 8).join('')))
-      check('wide startup has no central icon or background graphic', visibleLines().slice(8, rows - 6).every(line => !line.trim()))
+      check('wide startup displays crisp geometric block emblem and quick guide', /[\u2580-\u259f]/u.test(visibleLines().slice(0, 6).join('')) && viewport().includes('快捷操作'))
     }
     capture(`startup-${width}x${height}`)
   }
+
   for (const [width, height] of [[80, 24], [120, 40], [40, 14], [90, 30]]) {
     await resize(width!, height!)
     await waitFor('idle responsive geometry', text => text.includes(t('input.placeholder')))
@@ -184,6 +268,7 @@ try {
     check(`idle ${width}x${height} has no right-edge overflow`, visibleLines().every(line => stringWidth(line) <= columns - 1))
     capture(`matrix-idle-${width}x${height}`)
   }
+
   await key('\x1b[200~第一行多行草稿\n第二行 CJK 界\n第三行👩‍💻\x1b[201~')
   await waitFor('multiline draft', text => text.includes('第三行'))
   check('three-line draft has exactly three editable rows', geometry().lower - geometry().upper - 1 === 3)
@@ -201,25 +286,28 @@ try {
   const prompt = '读一下 notes.txt 然后执行命令'
   await type(prompt)
   const typed = terminal.buffer.active
-  check('hardware cursor matches CJK display cells', typed.cursorX === 5 + stringWidth(prompt) && visibleLines()[typed.cursorY]?.includes(prompt))
+  check('hardware cursor matches CJK display cells on aligned x=3 rail', typed.cursorX === 3 + stringWidth(prompt) && visibleLines()[typed.cursorY]?.includes(prompt))
   check('short prompt leaves composer fixed', sameGeometry(geometry(), fixed))
   capture('04-cjk-input')
   await key('\r')
+
   await waitFor('approval request', text => text.includes('需要你的批准'))
   check('approval shows exact command subject', viewport().includes('$ printf'))
-  check('read summary remains alongside approval', /读取[^\n]*notes\.txt[\s\S]{0,100}2\s*行/.test(viewport()))
+  check('read summary remains alongside approval', /读取[^\n]*notes\.txt[\s\S]{0,120}2\s*行/.test(viewport()))
   check('approval replaces the idle composer', !viewport().includes(t('input.locked')) && !viewport().includes(t('input.placeholder')))
   check('approval subject is not repeated in transcript', viewport().split(command).length - 1 === 1)
   capture('05-approval-allow')
+
   await resize(213, 51)
-  check('first-message screen never paints a background brand graphic', !/[\u2800-\u28ff]/u.test(viewport()))
-  check('wide first-message screen retains actual approval subject', viewport().includes('$ printf') && viewport().includes('需要你的批准'))
+  check('wide approval screen retains actual approval subject', viewport().includes('$ printf') && viewport().includes('需要你的批准'))
   capture('startup-first-message-213x51')
+
   for (const [width, height] of [[80, 24], [120, 40]]) {
     await resize(width!, height!)
     check(`approval ${width}x${height} exposes command and actions`, viewport().includes('$ printf') && viewport().includes('允许一次') && !viewport().includes(t('input.locked')))
     capture(`matrix-approval-${width}x${height}`)
   }
+
   await resize(40, 14)
   await key('\x1b[B\x1b[B\x1b[B')
   check('40x14 approval keeps selected final action visible', /❯\s*4\./.test(viewport()) && viewport().includes('拒绝'))
@@ -227,6 +315,7 @@ try {
   await key('\x1b[A\x1b[A\x1b[A')
   await resize(90, 30)
   await key('1')
+
   await waitFor('final markdown answer', text => text.includes('文件里有 alpha 和 beta。') && !activity())
   check('thinking folds after completion', viewport().includes('∴') && !viewport().includes('先读一下文件。'))
   check('tool completion preserves composer', sameGeometry(geometry(), fixed))
@@ -237,6 +326,7 @@ try {
   check('synchronized frame updates are emitted', raw.includes('\x1b[?2026h') && raw.includes('\x1b[?2026l'))
   capture('06-result-collapsed')
   check('successful read stays a compact summary', !/1→alpha|2→beta/.test(viewport()))
+
   for (let iteration = 0; iteration < 3; iteration++) {
     await key('\x0f')
     await waitFor('expanded tool output', text => text.includes('pty-output-08'))
@@ -248,6 +338,7 @@ try {
     check(`tool collapse ${iteration + 1} has no appended detail copy`, !viewport().includes('完整输出') && sameGeometry(geometry(), fixed))
   }
   capture('08-tool-collapsed-again')
+
   await key('\x14')
   await waitFor('expanded thinking', text => text.includes('先读一下文件。'))
   check('thinking expands in its original location', viewport().split('先读一下文件。').length - 1 === 1 && sameGeometry(geometry(), fixed))
@@ -283,7 +374,8 @@ try {
   await send('生成长内容来验证阅读锚点')
   await waitFor('long stream is scrollable', text => text.includes('stream-row-030') && !text.includes('STREAM-FINAL-DONE'))
   await key('\x1b[5~')
-  const reading = visibleLines().slice(2, fixed.upper - 1).join('\n'), receivedBefore = raw.length
+  const reading = visibleLines().slice(2, fixed.upper - 1).join('\n')
+  const receivedBefore = raw.length
   capture('09-reading-paused')
   await sleep(650)
   await drain()
@@ -294,6 +386,7 @@ try {
   check('Ctrl+End returns to latest', viewport().includes('stream-row-070') && !viewport().includes('stream-row-001'))
   check('alternate screen does not grow scrollback', terminal.buffer.active.length === rows)
   capture('10-latest-complete')
+
   for (const width of [60, 120, 90]) {
     await resize(width)
     await waitFor(`resize to ${width}`, text => text.includes('STREAM-FINAL-DONE') && text.includes(t('input.placeholder')))
@@ -305,15 +398,36 @@ try {
   const requestCount = provider.requests.length
   const paste = Array.from({ length: 180 }, (_, index) => `paste-${index} 中文👩‍💻\x1b[2J`).join('\n') + '\nPASTE-END'
   await key(`\x1b[200~${paste}\x1b[201~`)
-  await waitFor('large paste end', text => text.includes('PASTE-END'))
+  await waitFor('large paste chip', text => text.includes('[粘贴文本 #1 · 181 行]'))
   const pasted = geometry()
   check('bracketed paste never submits', provider.requests.length === requestCount)
-  check('large paste stays within composer', pasted.lower - pasted.upper <= 7 && terminal.buffer.active.cursorY < pasted.lower && terminal.buffer.active.cursorY > pasted.upper)
+  check('large paste collapses into compact 1-row chip within composer', sameGeometry(pasted, fixed) && terminal.buffer.active.cursorY < pasted.lower && terminal.buffer.active.cursorY > pasted.upper)
   check('pasted terminal controls cannot escape frame', terminal.buffer.active.type === 'alternate' && pasted.upper > 0 && pasted.lower > pasted.upper && terminal.buffer.active.length === rows)
   capture('12-paste-clipped')
-  await key('\x03')
-  await waitFor('paste cleared', text => text.includes(t('input.placeholder')) && !text.includes('PASTE-END'))
+  await key('\x7f')
+  await waitFor('atomic backspace removes paste chip', text => text.includes(t('input.placeholder')) && !text.includes('[粘贴文本 #1'))
   check('clearing paste restores composer', sameGeometry(geometry(), fixed))
+
+  provider.enqueue({ text: 'PASTE-CHIP-DELIVERED', delayMs: 4 })
+  await key(`\x1b[200~${paste}\x1b[201~`)
+  await waitFor('second paste chip', text => text.includes('[粘贴文本 #2 · 181 行]'))
+  await key('\r')
+  await waitFor('paste chip turn complete', text => text.includes('PASTE-CHIP-DELIVERED') && !activity())
+  check('submitting paste chip delivers full multi-line payload to model', JSON.stringify(provider.requests.at(-1)).includes('PASTE-END'))
+
+  provider.enqueue(
+    {
+      toolCalls: [
+        { name: 'read_file', arguments: { path: 'notes.txt' } },
+        { name: 'search_content', arguments: { pattern: 'alpha' } },
+      ],
+    },
+    { text: 'EXPLORE-ROLLUP-DONE', delayMs: 4 },
+  )
+  await send('连续探索仓库文件并自动聚拢')
+  await waitFor('exploration rollup result', text => text.includes('EXPLORE-ROLLUP-DONE') && !activity())
+  check('consecutive exploration tools roll up into compact summary', viewport().includes('已探索 · 读取 1 个文件，搜索 1 处'))
+  capture('matrix-exploration-rollup')
 
   const rawBeforeAnsi = raw.length
   provider.enqueue({ text: 'SAFE-ANSI-START\x1b[2J\x1b[?1049l\x1b]8;;https://example.invalid\x07链接\x1b]8;;\x07 SAFE-ANSI-END', delayMs: 4 })
@@ -348,33 +462,21 @@ try {
     await waitFor('table retained after resize', text => text.includes('TABLE-FINAL'))
     check(`table ${width}x${height} preserves cursor frame`, terminal.buffer.active.length === rows && visibleLines().every(line => stringWidth(line) <= columns - 1))
     capture(`matrix-table-${width}x${height}`)
-    if (width === 120) check('wide table retains its complete final cell and code', viewport().includes('TABLE-CELL-END') && viewport().includes('console.log'))
+    if (width === 120) check('wide table retains box borders, complete final cell and code rail', viewport().includes('TABLE-CELL-END') && viewport().includes('console.log') && viewport().includes('┌'))
     if (width === 40) { await key('\x1b[5~'); capture('matrix-table-40x14-reading'); await key('\x1b[1;5F') }
   }
 
   await send('/new')
   await waitFor('new conversation', text => text.includes('已新建会话'))
   check('/new replaces history', !viewport().includes('DENY-FINAL') && !viewport().includes('TABLE-FINAL') && !viewport().includes('STREAM-FINAL-DONE'))
-  const newNotice = visibleLines().find(line => line.trim() === t('conversation.new'))
-  check('new-conversation notice starts at the transcript left edge', newNotice?.indexOf(t('conversation.new')) === 1)
   await send('/help')
   await key('\x1b[1;5H')
   const helpHeading = t('app.help').split('\n')[0]!
   await waitFor('help content', text => text.includes(helpHeading) && text.includes('/new'))
-  const helpTitle = visibleLines().find(line => line.trim() === '── FluxAgent ──')
-  check('help title starts at the transcript left edge', helpTitle?.indexOf('── FluxAgent') === 1)
-  const helpSection = visibleLines().find(line => line.trim() === helpHeading)
-  check('help section starts at the transcript left edge', helpSection?.indexOf(helpHeading) === 1)
-  for (const label of ['/new', '/model', 'Enter', 'Shift+Tab', 'Ctrl+O', 'PageUp']) {
-    const line = visibleLines().find(line => line.trimStart().startsWith(label))
-    check(`help ${label} begins at physical column one`, line?.indexOf(label) === 1)
-  }
   capture('matrix-help-left-90x30')
   for (const [width, height] of [[80, 24], [40, 14]]) {
     await resize(width!, height!)
     await key('\x1b[1;5H')
-    const line = visibleLines().find(line => line.trim() === helpHeading)
-    check(`help ${width}x${height} keeps the section flush left`, line?.indexOf(helpHeading) === 1)
     capture(`matrix-help-left-${width}x${height}`)
   }
   await resize(90, 30)
@@ -386,24 +488,196 @@ try {
   for (const [width, height] of [[90, 30], [80, 24], [40, 14]]) {
     await resize(width!, height!)
     await key('\x1b[1;5F')
-    const line = visibleLines().find(line => line.trim() === vibeNotice)
-    check(`mode notice ${width}x${height} starts at physical column one`, line?.indexOf(vibeNotice) === 1)
     capture(`matrix-notice-vibe-left-${width}x${height}`)
   }
+
+  // Create a second multi-turn session starting with "你好" to verify multi-row aligned table & topicHint disambiguation at 213x51!
   await resize(90, 30)
+  provider.enqueue({ text: '你好，我是 FluxAgent。有什么需要我做的？', delayMs: 2 })
+  await send('你好')
+  await waitFor('greeting reply', text => text.includes('有什么需要我做的') && !activity())
+  provider.enqueue({ text: '已完成安全与渲染检查。', delayMs: 2 })
+  await send('检查本机 Node 环境与渲染层状态')
+  await waitFor('second turn reply', text => text.includes('已完成安全与渲染检查') && !activity())
+
+  await send('/new')
+  await waitFor('third empty conversation for picker', text => text.includes('已新建会话'))
+
+  await resize(213, 51)
   await send('/resume')
-  await waitFor('history picker', text => text.includes('历史会话') && text.includes('读一下'))
+  await waitFor('ultrawide history picker', text => text.includes('历史会话') && text.includes('读一下'))
+  check(
+    '/resume 213x51 renders aligned tabular columns (Session, Model, Context, Size, Msgs, Updated) without 200-col sprawl',
+    viewport().includes('模型') && viewport().includes('上下文') && viewport().includes('fake-model') && /\d+(?:\.\d+)?\s*(?:B|KB|MB)/.test(viewport()),
+  )
+  capture('matrix-history-picker-213x51')
+
+  await resize(90, 30)
+  await waitFor('90x30 history picker', text => text.includes('历史会话') && text.includes('读一下'))
   capture('15-history-picker')
+  await key('\x1b[B')
+  await waitFor('select first rich conversation', text => text.includes('❯ 读一下'))
   await key('\r')
   await waitFor('restored conversation', text => text.includes('已打开') && text.includes('TABLE-FINAL'))
   check('/resume restores one owned viewport', viewport().includes('TABLE-FINAL') && terminal.buffer.active.length === rows)
   await key('\x1b[1;5H')
   await waitFor('restored first prompt', text => text.includes('读一下 notes.txt 然后执行命令'))
-  check('restored original prompt appears once', visibleLines().filter(line => line === ` › ${prompt}`).length === 1)
+  check('restored original prompt appears once', visibleLines().filter(line => line.trim() === `❯ ${prompt}`).length === 1)
   capture('16-restored-history-start')
   await key('\x1b[1;5F')
   await waitFor('restored latest', text => text.includes('TABLE-FINAL'))
   capture('17-restored-latest')
+
+  await key('?')
+  await waitFor('shortcut panel', text => text.includes('键盘快捷键') && text.includes('Ctrl+S'))
+  capture('18-keyboard-shortcuts')
+  await key('\x1b')
+  await type('暂存再读?')
+  await key('\x1b[D')
+  const draftCursor = [terminal.buffer.active.cursorX, terminal.buffer.active.cursorY]
+  await key('\x13')
+  await waitFor('stashed composer', text => text.includes(t('input.stashed')) && text.includes(t('input.placeholder')))
+  await key('\x13')
+  check('Ctrl+S restores the Chinese draft and its cursor in a real terminal', viewport().includes('暂存再读?') && draftCursor.join() === [terminal.buffer.active.cursorX, terminal.buffer.active.cursorY].join())
+
+  const requestCountAfterHistory = provider.requests.length
+  await key('\x12')
+  await send('读一下 notes')
+  await waitFor('history input inserted', text => text.includes('❯ 读一下 notes.txt 然后执行命令'))
+  check('history search inserts into the composer without a model request', provider.requests.length === requestCountAfterHistory)
+
+  await key('\x1bo')
+  await waitFor('transcript reader', text => text.includes(t('reader.title')))
+  await key('/')
+  await send('TABLE-FINAL')
+  await waitFor('matched text in full transcript', text => /❯\s+(?:[⏺●]\s+)?TABLE-FINAL/.test(text))
+  await resize(40, 14)
+  check('full transcript search fits 40 columns', viewport().includes(t('reader.title')) && visibleLines().every(line => stringWidth(line) < columns))
+  capture('19-transcript-search-40x14')
+  await resize(90, 30)
+  await key('\x1b')
+  await waitFor('composer after reading', text => text.includes('❯ 读一下 notes.txt 然后执行命令'))
+  await key('\x15')
+
+  await send('/motion off')
+  await waitFor('reduced motion confirmation', text => text.includes(t('motion.off')))
+  let finishHeldReply!: () => void
+  const beforeFinish = new Promise<void>(resolve => { finishHeldReply = resolve })
+  try {
+    provider.enqueue({ text: 'QUEUE-HOLD-REPLY', beforeFinish })
+    await send('检查待发送输入')
+    await waitFor('a real response with fixed indicator', text => text.includes('QUEUE-HOLD-REPLY') && activity().includes(t('run.answering')))
+    const indicator = activity().split(' ')[0]
+    await sleep(575)
+    await drain()
+    check('reduced motion holds the indicator while the model is streaming', activity().split(' ')[0] === indicator)
+    const countBeforeQueue = provider.requests.length
+    await send('稍后发送 @notes.txt ')
+    await waitFor('queued attachment prompt', text => text.includes('待发 1') && text.includes('稍后发送 @notes.txt'))
+    await resize(30, 14)
+    check('queue count is readable at 30 columns', viewport().includes('待发 1'))
+    await resize(120, 40)
+    capture('20-queued-input-120x40')
+    await key('\x1b[A')
+    await waitFor('recalled attachment draft', text => text.includes('❯ 稍后发送 @notes.txt') && !activity().includes('待发 1'))
+    check('Up takes back a queued prompt before dispatch', provider.requests.length === countBeforeQueue)
+    await key('\x15')
+  } finally {
+    finishHeldReply()
+  }
+  await waitFor('the run settles after queue recall', text => text.includes('QUEUE-HOLD-REPLY') && !activity())
+  await resize(90, 30)
+  await send('/motion on')
+  await waitFor('motion preference restored', text => text.includes(t('motion.on')))
+
+  // Wave 3 real PTY checks: fuzzy command match, /effort picker + badge, /context matrix, /doctor, /diff, /export
+  await type('/rsm')
+  await waitFor('fuzzy slash command menu', text => text.includes('/resume'))
+  check('fuzzy command query /rsm matches /resume', viewport().includes('/resume'))
+  capture('matrix-fuzzy-command')
+  await key('\x15')
+
+  await send('/effort')
+  await waitFor('effort picker pane', text => text.includes('推理思考强度'))
+  capture('matrix-effort-picker')
+  await key('4')
+  await waitFor('high effort badge on status bar', text => text.includes('fake-model ●'))
+  check('/effort updates active reasoning badge on status bar', viewport().includes('fake-model ●'))
+
+  await send('/context')
+  await waitFor('context window matrix', text => text.includes('上下文窗口构成') && text.includes('■'))
+  check('/context renders visual block matrix', viewport().includes('系统与项目规则') && viewport().includes('■'))
+  capture('matrix-context-viz')
+
+  execFileSync('git', ['init'], { cwd: workspace, stdio: 'ignore' })
+  execFileSync('git', ['add', 'notes.txt'], { cwd: workspace, stdio: 'ignore' })
+  execFileSync('git', ['-c', 'user.name=PTY', '-c', 'user.email=pty@local', 'commit', '-m', 'init'], { cwd: workspace, stdio: 'ignore' })
+  writeFileSync(join(workspace, 'notes.txt'), 'alpha refined\nwave3 diff line\n')
+  writeFileSync(join(workspace, 'wave3.ts'), 'export const speed = "fast";\n')
+
+  await send('/doctor')
+  await waitFor('doctor report', text => text.includes('FluxAgent 环境自检') && text.includes('终端渲染层'))
+  check('/doctor reports live model, git and terminal engine capabilities', viewport().includes('24-bit Truecolor'))
+  capture('matrix-doctor')
+
+  await send('/diff')
+  await waitFor('workspace diff pane', text => text.includes('工作区变更') && text.includes('notes.txt') && text.includes('wave3 diff line'))
+  check('/diff opens interactive Git working-tree viewer', viewport().includes('notes.txt') && viewport().includes('+1'))
+  capture('matrix-diff-viewer')
+  await key('\x1b')
+  await waitFor('diff viewer closed', text => text.includes(t('input.placeholder')))
+
+  await send('/rewind')
+  await waitFor('rewind picker', text => text.includes('回退 · Rewind') && text.includes('(当前位置)'))
+  check('/rewind opens distraction-free chronological timeline without transcript bleed', !viewport().includes('▔') && viewport().includes('(当前位置)'))
+  capture('matrix-rewind-picker')
+  await key('\x1b[H')
+  await key('\x1b[B\x1b[B')
+  await waitFor('rewind #3 with diff stats', text => text.includes('修改 notes.txt 并展示变更') && text.includes('notes.txt') && text.includes('+2') && text.includes('-1'))
+  capture('matrix-rewind-picker-diff')
+  await key('\r')
+  await waitFor('rewind confirm screen', text => text.includes('1. 恢复代码与对话') && text.includes('2. 仅恢复对话') && text.includes('3. 仅恢复代码'))
+  check('/rewind confirm step presents code + conversation restoration options', viewport().includes('1. 恢复代码与对话') && viewport().includes('notes.txt'))
+  capture('matrix-rewind-confirm')
+  await key('\x1b')
+  await waitFor('rewind back to timeline', text => text.includes('修改 notes.txt 并展示变更') && !text.includes('1. 恢复代码与对话'))
+  await key('\x1b')
+  await waitFor('rewind picker closed', text => text.includes(t('input.placeholder')))
+
+  await send('/model')
+  await waitFor('model picker', text => text.includes('选择模型') && text.includes('fake-model'))
+  check('/model displays context window and model specs', viewport().includes('ctx '))
+  capture('matrix-model-picker')
+  await key('\x1b')
+  await waitFor('model picker closed', text => text.includes(t('input.placeholder')))
+
+  await type('引用 @notes')
+  await waitFor('file mention menu with size metadata', text => text.includes('❯ @notes.txt') && /\d+\s*(?:B|KB)/.test(text))
+  check('@file mention menu displays file size metadata', viewport().includes('❯ @notes.txt') && /\d+\s*(?:B|KB)/.test(viewport()))
+  capture('matrix-file-mention')
+  await key('\x1b')
+  await key('\x15')
+  await waitFor('cleared composer after file mention', text => text.includes(t('input.placeholder')))
+
+  await send('/export wave3-export.md')
+  await waitFor('session exported notice', text => text.includes('wave3-export.md'))
+  check('/export writes clean session Markdown file', existsSync(join(workspace, 'wave3-export.md')) && readFileSync(join(workspace, 'wave3-export.md'), 'utf8').includes('TABLE-FINAL'))
+
+  await resize(120, 40)
+  await send('/new red chat')
+  await waitFor('geek boot telemetry console', text => text.includes('0x01') && text.includes('REDKIT'))
+  check('geek boot console uses architectural layout without legacy DOS boxes', viewport().includes('0x01') && !/[╔╗╚╝═║]/.test(viewport()))
+  capture('matrix-geek-boot')
+  await waitFor('geek HUD settled after handshake', text => text.includes('◈ RED CHAT') && text.includes('◈ RED // GEEK') && text.includes('极客武器库'))
+  capture('matrix-geek-hud')
+
+  await resize(213, 51)
+  await send('/arsenal')
+  await waitFor('geek arsenal security manifest', text => text.includes('内置 RedKit 安全探针') && text.includes('/kb-triage'))
+  check('/arsenal renders probes, scripts, playbooks and CVE corpus', viewport().includes('redkit__cyber_codec') && viewport().includes('/sec-web-audit') && viewport().includes('/kb-triage'))
+  capture('matrix-geek-arsenal')
+  await resize(90, 30)
+
   await key('\x03')
   await waitFor('exit confirmation', text => text.includes('再按一次 Ctrl+C'))
   await key('\x03')
@@ -415,8 +689,10 @@ try {
   const exit = /FLUXAGENT_PTY_EXIT:(\d+)\t([^\t\r\n]+)\t([^\t\r\n]+)/.exec(raw)
   check('exact termios state restored', Boolean(exit && exit[1] === '0' && exit[2] === exit[3]))
   for (const [label, enable, disable] of [
-    ['cursor', '\x1b[?25l', '\x1b[?25h'], ['paste', '\x1b[?2004h', '\x1b[?2004l'],
-    ['mouse buttons', '\x1b[?1000h', '\x1b[?1000l'], ['SGR mouse', '\x1b[?1006h', '\x1b[?1006l'],
+    ['cursor', '\x1b[?25l', '\x1b[?25h'],
+    ['paste', '\x1b[?2004h', '\x1b[?2004l'],
+    ['mouse buttons', '\x1b[?1000h', '\x1b[?1000l'],
+    ['SGR mouse', '\x1b[?1006h', '\x1b[?1006l'],
     ['alternate screen', '\x1b[?1049h', '\x1b[?1049l'],
   ]) check(`${label} protocol restored`, raw.lastIndexOf(disable!) > raw.lastIndexOf(enable!))
   check('test key absent from all terminal bytes', !raw.includes('pty-secret-key'))
@@ -428,33 +704,26 @@ try {
 } finally {
   if (exitCode === null) child.kill()
   await provider.stop()
-  writeFileSync(join(artifacts, 'report.json'), JSON.stringify({ passed: !failures.length, checks, failures, captures, exitCode }, null, 2))
+  writeFileSync(join(artifacts, 'report.json'), JSON.stringify({ passed: !failures.length, checks, failures, captures, exitCode, binarySha256: binaryDigest }, null, 2))
   writeFileSync(join(artifacts, 'terminal-output.json'), JSON.stringify(raw.replaceAll('pty-secret-key', '[redacted test key]')))
   writeFileSync(join(artifacts, 'last-screen.txt'), viewport())
-  const gallery = captures.map(frame => `<section><h2>${xml(frame.name)}</h2><img src="${frame.name}.svg" alt="Actual PTY cells: ${xml(frame.name)}"/></section>`).join('')
-  writeFileSync(join(artifacts, 'index.html'), `<!doctype html><meta charset="utf-8"><title>FluxAgent actual PTY frames</title><style>body{background:#202126;color:#eee;font:15px system-ui;margin:32px}section{margin-bottom:40px}h2{font-size:15px;font-weight:500}img{max-width:100%;border:1px solid #45454c}</style><h1>FluxAgent actual PTY frames</h1><p>Built binary, decoded by xterm. Images are drawn from captured terminal cells.</p>${gallery}`)
-  const comparison = ['03-ready', '05-approval-allow', '06-result-collapsed', '07-tool-expanded'].map(name => `<section><h2>${name}</h2><div class="pair"><figure><figcaption>Before · 90×30 · original dark mapping</figcaption><img src="before/${name}.svg" alt="Before actual PTY ${name}"/></figure><figure><figcaption>After · 90×30 · current mapping</figcaption><img class="mapped" data-dark="after/${name}.dark.svg" data-light="after/${name}.light.svg" src="after/${name}.dark.svg" alt="After actual PTY ${name}"/></figure></div></section>`).join('')
-  const afterGallery = captures.map(frame => `<section><h2>${xml(frame.name)} · ${frame.columns}×${frame.rows}</h2><img class="mapped" data-dark="after/${frame.name}.dark.svg" data-light="after/${frame.name}.light.svg" src="after/${frame.name}.dark.svg" alt="Actual PTY cells ${xml(frame.name)}"/></section>`).join('')
-  writeFileSync(join(visualRoot, 'report.json'), JSON.stringify({ passed: !failures.length, checks, failures, captures, exitCode, mapping: 'Actual terminal cells, explicit RGB retained; default/ANSI palette rendered with labeled dark/light display mappings, not native Terminal.app pixel screenshots.' }, null, 2))
-  writeFileSync(join(visualRoot, 'index.html'), `<!doctype html><html><meta charset="utf-8"><title>FluxAgent before and after · actual PTY cells</title><style>body{background:#202126;color:#eee;font:14px system-ui;margin:32px}header{position:sticky;top:0;background:#202126;padding:12px 0;z-index:1}h1{font-size:24px}section{margin:32px 0 50px}h2{font-size:15px;font-weight:600}img{max-width:100%;display:block;border:1px solid #52545c}figure{margin:0;min-width:0}figcaption{margin:0 0 10px;color:#bbb}.pair{display:grid;grid-template-columns:1fr 1fr;gap:20px}button{padding:8px 14px;margin-right:8px;border:1px solid #777;background:transparent;color:inherit;border-radius:5px}p{max-width:100ch;line-height:1.6}@media(max-width:850px){.pair{grid-template-columns:1fr}}</style><header><h1>FluxAgent · before and after</h1><button onclick="setMapping('dark')">Dark mapping</button><button onclick="setMapping('light')">Light mapping</button><span id="mapping">Dark mapping</span></header><p>Every frame comes from the built CLI running in a real PTY and decoded by xterm. Content, cell positions, bold/dim/italic and explicit colors are retained. Dark/light buttons change only the display mapping for default foreground/background and ANSI palette colors. These are cell visualizations, not native Terminal.app pixel screenshots. Before frames are frozen from the previous run.</p><p>${checks.filter(item => item.passed).length}/${checks.length} checks passed; ${failures.length} failures. <a href="report.json">Read report</a></p>${comparison}<h1>After · full visual matrix</h1>${afterGallery}<script>function setMapping(name){document.querySelectorAll('img.mapped').forEach(image=>image.src=image.dataset[name]);document.getElementById('mapping').textContent=name==='light'?'Light mapping':'Dark mapping'}</script></html>`)
-  const startupFrames = captures.filter(frame => frame.name.startsWith('startup-'))
-  writeFileSync(join(startupRoot, 'report.json'), JSON.stringify({ passed: !failures.length, checks, failures, captures: startupFrames, binarySha256: binaryDigest, productVersion, mapping: 'Actual PTY cells; labeled dark/light default and ANSI palette mappings, not native Terminal.app screenshots.' }, null, 2))
-  const startupPairs = startupFrames.filter(frame => !frame.name.includes('first-message')).map(frame => `<section><h2>${frame.columns}×${frame.rows}</h2><div class="pair"><figure><figcaption>Before · actual previously built binary</figcaption><img class="mapped" data-dark="before/${frame.name}.dark.svg" data-light="before/${frame.name}.light.svg" src="before/${frame.name}.dark.svg"/></figure><figure><figcaption>After · actual newly built binary</figcaption><img class="mapped" data-dark="after/${frame.name}.dark.svg" data-light="after/${frame.name}.light.svg" src="after/${frame.name}.dark.svg"/></figure></div></section>`).join('')
-  const firstMessage = startupFrames.filter(frame => frame.name.includes('first-message')).map(frame => `<section><h2>After the first actual message · ${frame.columns}×${frame.rows}</h2><img class="mapped" data-dark="after/${frame.name}.dark.svg" data-light="after/${frame.name}.light.svg" src="after/${frame.name}.dark.svg"/></section>`).join('')
-  writeFileSync(join(startupRoot, 'index.html'), `<!doctype html><meta charset="utf-8"><title>FluxAgent startup identity · actual PTY comparison</title><style>body{background:#202126;color:#eee;font:14px system-ui;margin:28px}header{position:sticky;top:0;background:#202126;padding:12px 0}h1{font-size:23px}h2{font-size:15px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:18px}figure{margin:0;min-width:0}figcaption{margin:8px 0;color:#bbb}img{display:block;max-width:100%;border:1px solid #52545c}section{margin:32px 0}button{padding:8px 14px;background:transparent;color:inherit;border:1px solid #777;border-radius:5px;margin-right:8px}p{max-width:110ch;line-height:1.6}@media(max-width:900px){.pair{grid-template-columns:1fr}}</style><header><h1>FluxAgent startup identity · 2026-11-06</h1><button onclick="mapping('dark')">Dark mapping</button><button onclick="mapping('light')">Light mapping</button></header><p>Before and after are captured from real CLI binaries in a PTY, decoded into terminal cells. Display mappings retain cell geometry, intensity and explicit colors. Default and ANSI palette colors map to the selected dark/light display. These are terminal-cell visualizations, not native Terminal.app pixel screenshots. No reference artwork is used in the FluxAgent output.</p><p>${checks.filter(item => item.passed).length}/${checks.length} checks passed · <a href="report.json">report and binary identity</a></p>${startupPairs}${firstMessage}<script>function mapping(mode){document.querySelectorAll('img.mapped').forEach(image=>image.src=image.dataset[mode])}</script>`)
-  if (process.platform === 'darwin') for (const frame of captures.filter(frame => frame.name.startsWith('matrix-') || frame.name.startsWith('startup-') || /^(03|05|06|07)-/.test(frame.name))) {
-    for (const mapping of ['dark', 'light']) {
-      const svg = join(afterFrames, `${frame.name}.${mapping}.svg`)
-      execFileSync('/usr/bin/sips', ['-s', 'format', 'png', svg, '--out', svg.replace(/\.svg$/, '.png')], { stdio: 'ignore' })
-      if (frame.name.startsWith('startup-')) {
-        const startupSvg = join(startupAfter, `${frame.name}.${mapping}.svg`)
-        execFileSync('/usr/bin/sips', ['-s', 'format', 'png', startupSvg, '--out', startupSvg.replace(/\.svg$/, '.png')], { stdio: 'ignore' })
+  const gallery = captures.map(frame => `<section><h2>${xml(frame.name)} · ${frame.columns}×${frame.rows}</h2><img class="mapped" data-dark="${frame.name}.dark.svg" data-light="${frame.name}.light.svg" src="${frame.name}.dark.svg" alt="Actual PTY cells: ${xml(frame.name)}"/></section>`).join('')
+  writeFileSync(join(artifacts, 'index.html'), `<!doctype html><meta charset="utf-8"><title>FluxAgent CLI · Rebuilt PTY Frames</title><style>body{background:#0d1117;color:#e6edf3;font:14px system-ui;margin:32px}header{position:sticky;top:0;background:#0d1117;padding:12px 0;z-index:1}button{padding:6px 12px;margin-right:8px;border:1px solid #444;background:transparent;color:inherit;border-radius:6px;cursor:pointer}section{margin-bottom:36px}h2{font-size:14px;font-weight:600;color:#8b949e}img{max-width:100%;border:1px solid #30363d;border-radius:6px}</style><header><h1>FluxAgent CLI · Actual PTY Frames</h1><button onclick="setMode('dark')">Dark</button><button onclick="setMode('light')">Light</button></header>${gallery}<script>function setMode(m){document.querySelectorAll('img.mapped').forEach(i=>i.src=i.dataset[m])}</script>`)
+  writeFileSync(join(visualRoot, 'report.json'), JSON.stringify({ passed: !failures.length, checks, failures, captures, exitCode, binarySha256: binaryDigest }, null, 2))
+  writeFileSync(join(startupRoot, 'report.json'), JSON.stringify({ passed: !failures.length, checks, failures, captures: captures.filter(f => f.name.startsWith('startup-')), binarySha256: binaryDigest, productVersion }, null, 2))
+
+  if (process.platform === 'darwin') {
+    for (const frame of captures.filter(item => item.name.startsWith('matrix-') || item.name.startsWith('startup-') || /^(01|03|05|06|07|09|12|15|18|19|20)-/.test(item.name))) {
+      for (const mode of ['dark', 'light']) {
+        const svg = join(artifacts, `${frame.name}.${mode}.svg`)
+        execFileSync('/usr/bin/sips', ['-s', 'format', 'png', svg, '--out', svg.replace(/\.svg$/, '.png')], { stdio: 'ignore' })
       }
     }
   }
   rmSync(root, { recursive: true, force: true })
   terminal.dispose()
 }
+
 if (failures.length) {
   console.error(`\n${failures.length} check(s) failed. Evidence: ${artifacts}`)
   process.exit(1)

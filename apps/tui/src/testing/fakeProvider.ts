@@ -10,6 +10,7 @@ export interface FakeReply {
   text?: string
   toolCalls?: FakeToolCall[]
   delayMs?: number
+  beforeFinish?: Promise<void>
 }
 
 /** OpenAI-compatible chat-completions stream used only by local tests and smoke runs. */
@@ -44,7 +45,9 @@ export class FakeProvider {
       if (!forcedMode) this.requests.push(input)
       const reply = forcedMode
         ? { toolCalls: [{ name: 'set_response_mode', arguments: { mode: 'task' } }] }
-        : this.replies.shift() ?? { text: 'Done.' }
+        : this.isGeekBootHandshake(input)
+          ? { text: 'OK' }
+          : this.replies.shift() ?? { text: 'Done.' }
       response.writeHead(200, { 'Content-Type': 'text/event-stream' })
       const send = (delta: unknown) => response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`)
       const pause = () => new Promise(resolve => setTimeout(resolve, reply.delayMs ?? 0))
@@ -63,6 +66,7 @@ export class FakeProvider {
       reply.toolCalls?.forEach((call, index) => {
         send({ tool_calls: [{ index, id: `call-${++this.sequence}`, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.arguments) } }] })
       })
+      await reply.beforeFinish
       const finish = reply.toolCalls?.length ? 'tool_calls' : 'stop'
       response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: finish }], usage: { prompt_tokens: 1200, completion_tokens: 40, total_tokens: 1240 } })}\n\n`)
       response.end('data: [DONE]\n\n')
@@ -70,6 +74,18 @@ export class FakeProvider {
     await new Promise<void>(resolve => this.server!.listen(0, '127.0.0.1', resolve))
     const address = this.server.address() as { port: number }
     return `http://127.0.0.1:${address.port}/v1`
+  }
+
+  /**
+   * The RED CHAT boot handshake asks for a single `OK` token. Tests that do not care about the
+   * handshake still need it to complete, so it is answered without consuming a queued reply.
+   */
+  private isGeekBootHandshake(input: Record<string, unknown>): boolean {
+    const messages = input.messages
+    if (!Array.isArray(messages) || messages.length === 0) return false
+    const last = messages[messages.length - 1] as { role?: string; content?: unknown }
+    if (last?.role !== 'user' || typeof last.content !== 'string') return false
+    return last.content.includes('<geek_boot_handshake>')
   }
 
   async stop(): Promise<void> {

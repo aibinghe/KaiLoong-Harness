@@ -21,6 +21,9 @@
         "scripts/**/*.ts",
         "scripts/**/*.tsx",
         "scripts/**/*.mjs"
+      ],
+      "ignoreDependencies": [
+        "@fluxos/geek"
       ]
     },
     "apps/desktop": {
@@ -28,6 +31,7 @@
         "main.mjs",
         "preload.cjs",
         "packagedBootstrap.mjs",
+        "profileRecoveryWorker.mjs",
         "computer/computerActivityOverlayPreload.cjs",
         "*.entry.ts"
       ],

@@ -303,4 +303,24 @@ describe('TerminalHost', () => {
     expect((await other.listConversations()).map(item => item.id)).not.toContain(id)
     await expect(other.switchConversation(id)).rejects.toThrow(/another FluxAgent terminal/)
   })
+
+  it('takes a pending draft back with its original attachment labels and shell output', async () => {
+    const host = await openHost()
+    let release!: () => void
+    const beforeFinish = new Promise<void>(resolve => { release = resolve })
+    provider.enqueue({ text: 'Held response', beforeFinish })
+    const done = waitFor(host, settled)
+    host.submit('Start the held response')
+    try {
+      const image = { id: 'image-1', type: 'image' as const, path: join(root, 'example.png'), filename: 'example.png', mime: 'image/png', size: 12 }
+      const shellResults = [{ command: 'echo fixture', exitCode: 0, output: 'fixture' }]
+      const options = { images: [image], imageLabels: ['[Image #4]'], shellResults }
+      expect(host.submit('Look at [Image #4]', options)).toBe('queued')
+      expect(host.takeQueuedDraft()).toEqual({ text: 'Look at [Image #4]', options })
+      expect(host.takeQueuedDraft()).toBeUndefined()
+    } finally { release() }
+    await done
+    expect(provider.requests).toHaveLength(1)
+    expect(host.turns().filter(turn => turn.role === 'user').map(turn => turn.content)).toEqual(['Start the held response'])
+  })
 })

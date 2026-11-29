@@ -20,6 +20,7 @@ export interface TerminalSessionOptions {
   onInterrupt?(signal: string): void
   handleSignals?: boolean
   mouseTracking?: boolean
+  probeBackground?: boolean
 }
 
 /** Own raw mode and screen state as a reversible resource, including partial startup failure. */
@@ -66,7 +67,8 @@ export class TerminalSession {
         process.on('SIGHUP', this.sighup)
         process.on('SIGCONT', this.sigcont)
       }
-      this.options.output.write('\x1b[?1049h\x1b[?25l\x1b[?2004h' + (this.options.mouseTracking ? '\x1b[?1000h\x1b[?1006h' : '') + '\x1b[0m\x1b[2J\x1b[H')
+      const osc11 = this.options.probeBackground ? '\x1b]11;?\x07' : ''
+      this.options.output.write('\x1b[?1049h\x1b[?25l\x1b[?2004h' + (this.options.mouseTracking ? '\x1b[?1000h\x1b[?1006h' : '') + '\x1b[0m\x1b[2J\x1b[H' + osc11)
       this.options.input.resume?.()
     } catch (error) { try { this.stop() } catch {} throw error }
   }
@@ -75,6 +77,38 @@ export class TerminalSession {
     this.stop()
     if (this.options.onInterrupt) this.options.onInterrupt(signal)
     else process.exit(code)
+  }
+
+  /** Safely suspends alternate screen, raw mode & mouse protocols around an external interactive editor. */
+  async suspendAround<T>(task: () => Promise<T> | T): Promise<T> {
+    if (!this.active) return await task()
+    this.options.input.removeListener('data', this.data)
+    try {
+      this.options.output.write(
+        '\x1b[?2026l\x1b[0m'
+        + (this.options.mouseTracking ? '\x1b[?1000l\x1b[?1006l' : '')
+        + '\x1b[?2004l\x1b[?25h\x1b[?1049l',
+      )
+      this.options.input.setRawMode?.(false)
+      this.options.input.pause?.()
+    } catch {}
+    try {
+      return await task()
+    } finally {
+      if (this.active) {
+        this.decoder = new StringDecoder('utf8')
+        this.options.input.setRawMode?.(true)
+        this.options.input.on('data', this.data)
+        this.options.output.write(
+          '\x1b[?1049h\x1b[?25l\x1b[?2004h'
+          + (this.options.mouseTracking ? '\x1b[?1000h\x1b[?1006h' : '')
+          + '\x1b[0m\x1b[2J\x1b[H',
+        )
+        this.options.input.resume?.()
+        this.resize()
+        this.options.onResume?.()
+      }
+    }
   }
 
   stop(): void {
