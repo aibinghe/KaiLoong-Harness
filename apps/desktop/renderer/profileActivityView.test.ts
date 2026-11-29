@@ -33,10 +33,13 @@ describe('personal activity calendar and identity', () => {
     expect(markup).toContain('活跃 2 天')
     expect(activityDayLabel('2024-02-29', 1200)).toBe('2024年2月29日 · 1,200 Token')
   })
-  it('keeps initials and image data safe in markup', () => {
+  it('keeps initials and images, using the profile icon for pictographic initials', () => {
     expect(profileAvatarMarkup({ displayName: '<script>' })).toBe('&lt;')
     expect(profileAvatarMarkup({ displayName: '小明', avatarDataUrl: 'https://example.com/avatar' })).toBe('小')
-    expect(profileAvatarMarkup({ displayName: '🙂' })).toBe('🙂')
+    expect(profileAvatarMarkup({ displayName: '2号' })).toBe('2')
+    expect(profileAvatarMarkup({ displayName: '🙂' })).toContain('data-flux-icon="user"')
+    expect(profileAvatarMarkup({ displayName: '🇨🇳小明' })).toContain('data-flux-icon="user"')
+    expect(profileAvatarMarkup({ displayName: '1️⃣用户' })).toContain('data-flux-icon="user"')
   })
   it('renders a complete year in one grid for wide account pages', () => {
     const markup = profileActivityMarkup({ recordedSince: 1, days: {} }, 2024, new Date(2024, 11, 31, 12), 'year')

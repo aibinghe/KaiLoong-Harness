@@ -14,7 +14,7 @@ const argument = name => process.argv.find(value => value.startsWith(`--${name}=
 const baseline = argument('baseline') && resolve(argument('baseline'))
 const rendererDirectory = argument('renderer') && resolve(argument('renderer'))
 const selectedScenario = argument('only') || ''
-assert.ok(!selectedScenario || ['continuation','focus','font-reflow','spacing'].includes(selectedScenario), '--only supports continuation, focus, font-reflow, or spacing')
+assert.ok(!selectedScenario || ['send','continuation','focus','font-reflow','spacing'].includes(selectedScenario), '--only supports send, continuation, focus, font-reflow, or spacing')
 assert.ok(!(baseline && rendererDirectory), '--baseline and --renderer select different validation modes')
 const output = resolve(argument('output') || '/Users/apple/Documents/Codex/fluxagent-transcript-viewport-v3-20261026/evidence/source-qa')
 await mkdir(output, { recursive: true })
@@ -117,13 +117,46 @@ app.whenReady().then(async()=>{
  const paragraph=()=>evaluate('(()=>{const a=window.__qaParagraph;if(!a)return null;const t=document.querySelector("#transcript"),r=Array.from(t.querySelectorAll("[data-turn-id]")).find(r=>r.dataset.turnId===a.id),e=r?.querySelector(".message-content")?.children[a.index];return e?{...a,top:e.getBoundingClientRect().top-t.getBoundingClientRect().top,text:e.textContent.slice(0,100)}:null})()');
  const runHeldReflow=async width=>{await reset(4);const holdReflowBefore=await selectTurn('user-1');await edit('user-1','编辑锚点在窗口和字体变化时保留');await pressResend();await until(()=>evaluate('transcriptQa.pending().rewrite'),'reflow pending');await evaluate('transcriptQa.commitRewrite()');await frames();const heldOffset=row(await measure(),'user-1').top;window.setContentSize(width===1440?1100:900,760);const resized=await stage(width+' held input width resize');steady(resized,m=>row(m,'user-1')?.top,heldOffset,'held edit survives a viewport resize');const fontHeld=await stage(width+' held input font change','transcriptQa.font("mono","large")');steady(fontHeld,m=>row(m,'user-1')?.top,heldOffset,'held edit survives font reflow');window.setContentSize(width,900);await evaluate('transcriptQa.font("times","default")');await evaluate('transcriptQa.status("completed")');return {case:'held-edit-reflow',width,holdReflowBefore,resized,fontHeld};};
  await until(()=>evaluate('Boolean(window.transcriptQa)&&document.querySelectorAll("#transcript [data-turn-id]").length>=8'),'mount complete');await frames(14);
+ if(!selectedScenario||selectedScenario==='send')for(const width of [1440,760]){
+  window.setContentSize(width,900);
+  for(const count of [0,4]){
+   await reset(count);
+   const empty=await measure();
+   const prompt=Array.from({length:20},(_,index)=>'第 '+(index+1)+' 行草稿').join(String.fromCharCode(10));
+   await evaluate('(()=>{const i=document.querySelector("#task-input");i.focus();i.value='+JSON.stringify(prompt)+';i.dispatchEvent(new Event("input",{bubbles:true}))})()');await frames();
+   const draft=await measure();
+   check(draft.geometry.composerInput.height===220&&await evaluate('document.querySelector("#task-input").scrollHeight>220'),'long drafts stop expanding at 220px and remain scrollable',{width,count});
+   if(count===0)check(Math.abs(draft.geometry.composerStack.bottom-empty.geometry.composerStack.bottom)<=1,'long home drafts expand upwards from the bottom dock',{width});
+   const sent=await stage(width+' send multiline draft with '+count+' prior turns','document.querySelector("#run-button").click()');
+   check(await evaluate('transcriptQa.pending().submit'),'submission reaches the bridge',{width,count});
+   const composerAfterSend=count===0?sent.final.geometry.composer:empty.geometry.composer;
+   if(count===0)check(sent.final.geometry.conversationMode&&Math.abs(sent.final.geometry.composerStack.bottom-empty.geometry.composerStack.bottom)<=1,'first send enters conversation mode with the composer still docked',{width,composerAfterSend});
+   for(const edge of ['left','right','bottom']) steady(sent,m=>m.geometry.composer[edge],composerAfterSend[edge],'conversation composer '+edge+' stays fixed after sending');
+   steady(sent,m=>m.geometry.composerInput.height,38,'the input collapses to one line on the first presented frame');
+   check(sent.final.activeElement.id==='task-input','sending preserves input focus',{width,count});
+   if(count===0){
+    const rejected=await stage(width+' restore rejected first draft','transcriptQa.rejectSubmission()');
+    check(!rejected.final.geometry.conversationMode&&await evaluate('document.querySelector("#task-input").value')===prompt,
+      'failed first send restores the draft and home mode',{width});
+   }else{
+    await commit();
+    const partial=await stage(width+' stream a partial DSML closing tag','transcriptQa.phase();transcriptQa.think("检查输入框位置");transcriptQa.answer("回复开始。</ | | DSML | | para")');
+    check(partial.final.rows.some(row=>row.text?.trim()==='回复开始。'),'a partial DSML closing tag stays out of the visible reply',{width});
+    const streamed=await stage(width+' stream after multiline send','transcriptQa.answer("meter></｜｜DSML｜｜invoke></｜｜DSML｜｜calls>这是后续内容。")');
+    steady(streamed,m=>m.geometry.composer.bottom,sent.final.geometry.composer.bottom,'waiting and reply share the same composer baseline');
+    check(streamed.final.rows.some(row=>row.text?.trim()==='回复开始。这是后续内容。'),'ordered deltas reach the visible reply',{width});
+    await shot(width+'-sent-multiline');
+    const settled=await stage(width+' settle and replay the reply','transcriptQa.streamEnded("answer");transcriptQa.status("completed")');
+    check(settled.final.rows.some(row=>row.text?.trim()==='回复开始。这是后续内容。'),'the settled reply stays clean on replay',{width});
+   }
+   records.push({case:'send-multiline-draft',width,count,empty,draft,sent});
+  }
+ }
  if(!selectedScenario){
  for(const width of [1440,1040,760]){
   window.setContentSize(width,900);await reset(0);const home=await stage(width+' empty home');const g=home.final.geometry;
   check(!g.conversationMode&&g.transcriptDisplay==='none',width+' empty home is not a conversation',{g});
-  check(g.welcome?.height>0,width+' empty home keeps its welcome',{g});
-  const center=g.main.top+g.main.height/2,composerCenter=g.composer.top+g.composer.height/2;
-  check(Math.abs(composerCenter-center)<=g.main.height*.16,width+' empty home keeps the input near the center',{center,composerCenter,g});
+  check(g.welcome.height>0&&g.welcome.bottom<g.composerStack.top&&Math.abs((g.composerStack.left+g.composerStack.right-g.main.left-g.main.right)/2)<=1&&g.main.bottom-g.composerStack.bottom<=24,width+' empty home shows the welcome above the bottom dock',{g});
   records.push({case:'empty-home',width,home});await shot(width+'-empty-home');
  }
  for(const width of [1440,760]){

@@ -1,7 +1,7 @@
 import { brandIcon, type BrandIconName } from '@fluxagent/renderer/brandIcons'
 
 const icons: Record<string, BrandIconName> = {
-  user: 'user', settings: 'settings', palette: 'palette', spark: 'spark', model: 'model', shield: 'shield',
+  user: 'user', settings: 'settings', appearance: 'appearance', personalization: 'personalization', model: 'model', shield: 'shield',
   memory: 'memory', plugin: 'plugin', computer: 'computer', phone: 'phone', storage: 'storage', keyboard: 'keyboard',
   info: 'info', signout: 'signout', chevron: 'chevron', back: 'back', close: 'close', search: 'search',
   check: 'check', copy: 'copy', refresh: 'refresh',

@@ -1,16 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import {
-  anchoredComposerPopoverPosition,
-  composerPopoverPlacement,
-} from './composerPopoverPlacement'
+import { anchoredComposerPopoverPosition } from './composerPopoverPlacement'
 
 describe('composer popover placement', () => {
-  it('opens below the floating welcome composer and above the docked conversation composer', () => {
-    expect(composerPopoverPlacement(false)).toBe('below')
-    expect(composerPopoverPlacement(true)).toBe('above')
-  })
-
-  it('keeps a welcome picker below its anchor without covering the composer', () => {
+  it('keeps a popover below its anchor when there is room', () => {
     const position = anchoredComposerPopoverPosition(
       { top: 320, right: 760, bottom: 360, left: 680, width: 80 },
       { width: 1200, height: 900 },
@@ -22,7 +14,7 @@ describe('composer popover placement', () => {
     expect(position.transformOrigin).toBe('top right')
   })
 
-  it('keeps a conversation picker above its anchor and inside the viewport', () => {
+  it('keeps a bottom composer picker above its anchor and inside the viewport', () => {
     const position = anchoredComposerPopoverPosition(
       { top: 820, right: 1160, bottom: 850, left: 1080, width: 80 },
       { width: 1200, height: 900 },

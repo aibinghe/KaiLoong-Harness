@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto'
 import { statSync } from 'node:fs'
-import { sep } from 'node:path'
+import { join, sep } from 'node:path'
 import { extractFile, getRawHeader, listPackage, statFile, uncache } from '@electron/asar'
+
+import { desktopEdition } from '../apps/desktop/desktopEdition.mjs'
 
 function invariant(condition, message) {
   if (!condition) throw new Error(`Desktop ASAR verification failed: ${message}`)
@@ -11,7 +13,7 @@ export function archiveLookupPath(entry, separator = sep) {
   return String(entry).split(/[\\/]+/u).filter(Boolean).join(separator)
 }
 
-export function verifyDesktopAsar(asarPath) {
+export function verifyDesktopAsar(asarPath, expectedEdition) {
   // Re-read the index even if the same output path was checked before a rebuild.
   uncache(asarPath)
   const entries = listPackage(asarPath).map(entry => entry.replaceAll('\\', '/'))
@@ -32,9 +34,13 @@ export function verifyDesktopAsar(asarPath) {
     const hash = createHash('sha256').update(content).digest('hex')
     invariant(hash === metadata.integrity.hash, `content hash mismatch: ${entry}; a source file may have changed during packaging`)
   }
-  for (const required of ['/package.json', '/generated/packagedBootstrap.mjs', '/generated/packagedBootstrapRuntime.mjs', '/generated/main.mjs', '/preload.cjs']) {
+  for (const required of ['/package.json', '/generated/packagedBootstrap.mjs', '/generated/packagedBootstrapRuntime.mjs', '/generated/profileRecoveryWorker.mjs', '/generated/main.mjs', '/generated/edition.json', '/preload.cjs']) {
     invariant(entries.includes(required), `missing application entry: ${required}`)
   }
+  const historyWorker = '/node_modules/@fluxos/conversations/dist/conversations/conversationMemoryHistoryWorker.js'
+  invariant(entries.includes(historyWorker), `missing conversation history worker: ${historyWorker}`)
+  const contextBudgetWorker = '/node_modules/@fluxos/models/dist/contextBudgetWorker.js'
+  invariant(entries.includes(contextBudgetWorker), `missing context budget worker: ${contextBudgetWorker}`)
   let manifest
   try {
     manifest = JSON.parse(extractFile(asarPath, 'package.json').toString('utf8'))
@@ -44,5 +50,13 @@ export function verifyDesktopAsar(asarPath) {
   invariant(manifest?.name === '@fluxagent/desktop'
     && manifest.type === 'module'
     && manifest.main === 'generated/packagedBootstrap.mjs', 'invalid application startup manifest')
+  let edition
+  try {
+    const descriptor = extractFile(asarPath, join('generated', 'edition.json')).toString('utf8')
+    edition = desktopEdition(JSON.parse(descriptor).edition)
+  } catch {
+    throw new Error('Desktop ASAR verification failed: invalid desktop edition')
+  }
+  invariant(!expectedEdition || edition.id === expectedEdition, `expected ${expectedEdition} edition, found ${edition.id}`)
   return entries
 }

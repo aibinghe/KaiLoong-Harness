@@ -88,7 +88,7 @@ async function run(): Promise<void> {
       eventId: 'event-user-smoke', profileId: sourceProfile.id, conversationId, workspaceId, turnId: 'turn-user', itemId: 'item-user',
       source: 'user', provenance: 'live', type: 'item.created', at: 121, payload: { item: {
         schemaVersion: 1, id: 'item-user', conversationId, turnId: 'turn-user', kind: 'user_message', status: 'completed',
-        createdAt: 121, updatedAt: 121, payload: { text: '第一条历史消息', attachmentIds: [] },
+        createdAt: 121, updatedAt: 121, payload: { text: '第一条历史消息' },
       } },
     }, {
       eventId: 'event-assistant-smoke', profileId: sourceProfile.id, conversationId, workspaceId, turnId: 'turn-assistant', itemId: 'item-assistant',

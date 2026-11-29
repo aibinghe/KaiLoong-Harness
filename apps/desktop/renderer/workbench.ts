@@ -4,6 +4,7 @@ import type { FileEditorPanel } from './fileEditor'
 import type { RetrievalFileTarget } from '@fluxagent/renderer/retrievalView'
 import { createChildAgentPanel } from './childAgentPanel'
 import { workbenchShellMarkup } from './workbenchShell'
+import { revealNavigatedView } from './navigationMotion'
 import { RenderLifetime } from '@fluxagent/renderer'
 import { TranscriptIndex } from '@fluxos/presentation'
 import {
@@ -110,26 +111,26 @@ import { createConversationNavigatorMarkers } from './conversationNavigatorView'
 import {
   createFallbackLinearMessage,
   createTaskExecutionFlowRenderer,
-} from './executionFlow'
+} from '@fluxagent/renderer/taskExecutionFlow'
 import { SerializedAsyncQueue, SingleFlightGuard } from './interactionConcurrency'
 import { createWorkspaceTaskList } from './workspaceTaskList'
 import { projectWorkspaceConversationGroups, UNGROUPED_WORKSPACE_KEY } from './workspaceConversationProjection'
-import { composerPopoverPlacement } from './composerPopoverPlacement'
 import { createTerminalPanel } from './terminalPanel'
 import { presentComposerRunButton, type ComposerRunButtonPresentation } from './composerRunButton'
 import { openWorkspaceDialog } from './workspaceDialog'
+import { createVpsWorkspacePicker } from './vpsWorkspacePicker'
 import { createWorkbenchDialog } from './workbenchDialog'
 import {
   activeConversationNavigatorIndices,
   conversationNavigatorMinimumItems,
   conversationNavigatorDirectory,
 } from './conversationNavigator'
+import { artifactIconName } from '@fluxagent/renderer/brandIcons'
 import { icon, approvalPolicyIcon } from './workbenchIcons'
-import { composerInputSize } from './composerInputSizing'
 // Run states during which managed calls may still be settling on the account service.
 const ACTIVE_RUN_STATUSES = new Set(['running', 'paused', 'awaiting-action'])
 
-type InspectorTab = 'activity' | 'outputs' | 'browser' | 'context' | 'git' | 'agents'
+type InspectorTab = 'activity' | 'outputs' | 'browser' | 'terminal' | 'files' | 'context' | 'git' | 'agents'
 type InspectorPanelTab = {
   id: string
   kind: 'module' | 'browser' | 'artifact' | 'change' | 'file' | 'landing'
@@ -149,6 +150,8 @@ const INSPECTOR_PRIMARY_NAVIGATION: ReadonlyArray<{ tab: InspectorTab; label: st
 ]
 
 const INSPECTOR_UTILITY_NAVIGATION: ReadonlyArray<{ tab: InspectorTab; label: string; iconName: string }> = [
+  { tab: 'terminal', label: t('desktop.terminal'), iconName: 'terminal' },
+  { tab: 'files', label: t('workbench.inspector.file'), iconName: 'folder' },
   { tab: 'agents', label: t('workbench.nav.agents'), iconName: 'parallel' },
   { tab: 'context', label: t('workbench.nav.context'), iconName: 'context' },
   { tab: 'git', label: t('workbench.nav.git'), iconName: 'git' },
@@ -174,14 +177,14 @@ function escapeHtml(value: string): string {
 export function mountWorkbench(app: HTMLDivElement): () => void {
   const lifetime = new RenderLifetime()
   let snapshotPaintFrame: number | null = null
-  let transcriptPaintTimer: number | null = null
+  let transcriptPaintFrame: number | null = null
   let conversationDeltaTimer: number | null = null
   const STREAM_DELIVERY_WINDOW_MS = 30
   const platform = navigator.platform || navigator.userAgent
   document.documentElement.classList.toggle('platform-macos', /Mac/i.test(platform))
-  app.innerHTML = workbenchShellMarkup(INSPECTOR_UTILITY_NAVIGATION)
-
   const bridge = window.fluxAgentDesktop
+  const hasAccount = bridge?.edition === 'official'
+  app.innerHTML = workbenchShellMarkup(INSPECTOR_PRIMARY_NAVIGATION, INSPECTOR_UTILITY_NAVIGATION, hasAccount)
   const childPanel = bridge ? createChildAgentPanel(app, bridge, { open: () => {
     inspectorUserFullWidth = false
     openInspector('agents')
@@ -203,6 +206,9 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   const conversationNavigatorPopoverTitle = app.querySelector<HTMLElement>('#conversation-navigator-popover-title')!
   const conversationNavigatorPopoverSummary = app.querySelector<HTMLElement>('#conversation-navigator-popover-summary')!
   const toast = app.querySelector<HTMLDivElement>('#toast')!
+  const startupStatus = app.querySelector<HTMLElement>('#workbench-startup-status')!
+  const startupMessage = app.querySelector<HTMLElement>('#workbench-startup-message')!
+  const startupRetry = app.querySelector<HTMLButtonElement>('#workbench-startup-retry')!
   const runButton = app.querySelector<HTMLButtonElement>('#run-button')!
   const recoveryBanner = app.querySelector<HTMLElement>('#recovery-banner')!
   const draftTray = app.querySelector<HTMLElement>('#draft-tray')!
@@ -212,6 +218,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   const capabilityMenu = app.querySelector<HTMLElement>('#capability-menu')!
   const reasoningTab = app.querySelector<HTMLButtonElement>('#reasoning-tab')!
   const approvalPill = app.querySelector<HTMLButtonElement>('#approval-pill')!
+  const approvalTooltip = app.querySelector<HTMLElement>('#approval-tooltip')!
   const approvalIcon = app.querySelector<HTMLElement>('#approval-icon')!
   const composerMenu = app.querySelector<HTMLElement>('#composer-menu')!
   const approvalMenu = app.querySelector<HTMLElement>('#approval-menu')!
@@ -220,6 +227,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   const inspectorContent = app.querySelector<HTMLDivElement>('#inspector-content')!
   const inspectorToggle = app.querySelector<HTMLButtonElement>('#inspector-toggle')!
   const terminalToggle = app.querySelector<HTMLButtonElement>('#terminal-toggle')!
+  const conversationTools = app.querySelector<HTMLElement>('#conversation-tools')!
   const terminalPanelElement = app.querySelector<HTMLElement>('#terminal-panel')!
   const mainPanel = app.querySelector<HTMLElement>('#main-panel')!
   const inspectorTabs = app.querySelector<HTMLElement>('#inspector-tabs')!
@@ -232,6 +240,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   const draftRecordQueue = new SerializedAsyncQueue()
   const conversationNavigationGuard = new SingleFlightGuard()
   let currentSnapshot: WorkbenchSnapshot | null = null
+  let initialSnapshotPainted = false
   let indexedExecution: WorkbenchSnapshot['activity']['execution'] | null = null
   let indexedRuns = new Map<string, WorkbenchSnapshot['activity']['execution']['runs'][number]>()
   function resolveExecutionRun(runId: string) {
@@ -243,12 +252,14 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     return indexedRuns.get(runId)
   }
   let renderedConversationMode: boolean | undefined
-  let pendingSnapshotPaint: { conversationChanged: boolean; firstSnapshot: boolean; renderConversation: boolean } | null = null
+  let pendingSnapshotPaint: { conversationChanged: boolean; renderConversation: boolean } | null = null
   let closeSidebarMenu: ((restoreFocus?: boolean) => void) | null = null
   let workflowSurface: HTMLElement | null = null
   let workflowSurfaceRequestId = ''
   let workflowSurfaceReturnFocus: HTMLElement | null = null
   let currentInspectorTab: InspectorTab = 'activity'
+  let inspectorEntryTrigger: HTMLButtonElement | null = null
+  let inspectorFilePicker: { workspacePath: string; element: HTMLElement } | undefined
   let inspectorPanelTabs: InspectorPanelTab[] = []
   let activeInspectorPanelTabId: string | null = null
   let inspectorUserFullWidth = false
@@ -408,7 +419,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   let snapshotRefreshTimer: number | null = null
   let snapshotRefreshInFlight = false
   let snapshotRefreshPending = false
-  let renderedConversationSignature = ''
+  let renderedTranscriptVersion = -1
   let renderedConversationListSignature = ''
   const workspaceTaskQuery = ''
   let expandedWorkspaceTaskGroups = new Set<string>()
@@ -436,7 +447,6 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   let fullScreenSurfaceDepth = 0
   let browserBoundsFrame: number | null = null
   let inspectorChromeResizeFrame: number | null = null
-  let taskInputResizeFrame: number | null = null
   const liveToolCalls = transcriptIndex.calls
   const liveToolResults = transcriptIndex.results
   let pendingOptimisticUserElement: HTMLElement | null = null
@@ -452,11 +462,10 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   let pendingConversationNavigationId = ''
   let conversationTransitionKind: 'switch' | 'new' | null = null
   let conversationTransitionTargetId = ''
+  let conversationBeforeTransition: string | undefined
   let conversationTransitionSource: HTMLElement | null = null
   let conversationTransitionSequence = 0
   let activeConversationTransitionId = 0
-  let conversationTransitionSettleTimer: number | null = null
-  let conversationTransitionFrame: number | null = null
   const workbenchDialog = createWorkbenchDialog(app)
   const openWorkbenchDialog = workbenchDialog.open
   lifetime.add(workbenchDialog.dispose)
@@ -790,17 +799,26 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     return tab
   }
 
-  function activateInspectorPanelTab(tabId: string, render = true) {
+  function renderInspectorSelection(previousId: string | null, wasOpen: boolean) {
+    renderInspector()
+    if (wasOpen && previousId !== activeInspectorPanelTabId) {
+      revealNavigatedView(inspectorContent.hidden ? terminalPanelElement.querySelector('.terminal-stage') : inspectorContent)
+    }
+  }
+
+  function activateInspectorPanelTab(tabId: string) {
     const tab = inspectorPanelTabs.find(candidate => candidate.id === tabId)
     if (!tab) return
+    const wasOpen = shell.classList.contains('inspector-open')
+    const previousId = activeInspectorPanelTabId
     activeInspectorPanelTabId = tab.id
     reflectActiveInspectorPanelTab()
     if (tab.inspectorTab !== 'browser') browserLayoutMode = 'portrait'
     if (tab.kind === 'browser' && tab.browserTabId && browserSnapshot?.activeTabId !== tab.browserTabId) {
       void bridge?.browserActivateTab(tab.browserTabId).then(renderBrowserSnapshot).catch(error => showToast(errorMessage(error)))
     }
-    if (shell.classList.contains('inspector-open')) applyInspectorWidthForCurrentTab()
-    if (render) renderInspector()
+    if (wasOpen) applyInspectorWidthForCurrentTab()
+    renderInspectorSelection(previousId, wasOpen)
   }
 
   function syncInspectorBrowserTabs(snapshot: BrowserSystemSnapshot) {
@@ -900,6 +918,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
 
   function renderInspectorChrome() {
     const activePanelTab = activeInspectorPanelTab()
+    const tabFocused = Boolean(inspectorTabs.querySelector('.inspector-tab:focus'))
     inspectorPanel.classList.toggle('inspector-landing-mode', !activePanelTab)
     const fallbackWidth = Math.max(180, inspectorPanel.getBoundingClientRect().width - 156)
     const layout = inspectorTabLayout(
@@ -925,7 +944,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       tab.setAttribute('role', 'tab')
       tab.setAttribute('aria-selected', String(panelTab.id === activeInspectorPanelTabId))
       tab.setAttribute('aria-label', panelTab.title)
-      tab.setAttribute('aria-controls', 'inspector-content')
+      tab.setAttribute('aria-controls', panelTab.inspectorTab === 'terminal' ? 'terminal-panel' : 'inspector-content')
       const browserState = panelTab.browserTabId
         ? browserSnapshot?.tabs.find(candidate => candidate.id === panelTab.browserTabId)
         : null
@@ -985,6 +1004,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       fragment.append(slot)
     }
     inspectorTabs.replaceChildren(fragment)
+    if (tabFocused) inspectorTabs.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus({ preventScroll: true })
     lifetime.frame(() => inspectorTabs.querySelector<HTMLElement>('.inspector-tab-slot.active')?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' }))
 
     if (browserSnapshot) updateBrowserActivity(inspectorBrowserActivity, browserSnapshot)
@@ -1055,7 +1075,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       && fullScreenSurfaceDepth === 0
     ) {
       lastAutoOpenedBrowserToolCallId = agentToolCallId
-      openInspector('browser')
+      openInspector('browser', undefined, false)
     }
     if (shell.classList.contains('inspector-open')) {
       if (activeInspectorPanelTab()?.kind !== 'browser' || !updateInspectorBrowser(snapshot)) renderInspector()
@@ -1151,11 +1171,55 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
 
   const terminalPanel = bridge ? createTerminalPanel(
     terminalPanelElement,
-    terminalToggle,
-    mainPanel,
     bridge,
     showToast,
+    closeInspector,
   ) : null
+
+  const executionPicker = bridge?.listVpsWorkspaces ? createVpsWorkspacePicker({
+    trigger: app.querySelector<HTMLButtonElement>('#composer-start-runtime')!,
+    menu: app.querySelector<HTMLElement>('#vps-execution-menu')!,
+    bridge,
+    current: () => (currentSnapshot as DesktopWorkbenchSnapshot | null)?.workspace.vps,
+    switchTo: id => changeExecutionLocation(() => bridge.selectVpsWorkspace(id)),
+    onAdded: () => scheduleSnapshotRefresh(0),
+    remove: changeExecutionLocation,
+    notify: showToast,
+    error: errorMessage,
+  }) : null
+  lifetime.add(() => executionPicker?.dispose())
+
+  if (bridge?.onVpsNavigationRequested) {
+    lifetime.add(bridge.onVpsNavigationRequested(request => {
+      void (async () => {
+        try {
+          if (currentSnapshot?.conversation.id === request.conversationId) {
+            await changeExecutionLocation(() => bridge.respondVpsNavigation(
+              request.requestId, currentSnapshot?.conversation.id === request.conversationId,
+            ))
+          } else {
+            await bridge.respondVpsNavigation(request.requestId, false)
+          }
+        } catch {
+          // The originating tool reports failures; release any request that was not accepted.
+          await bridge.respondVpsNavigation(request.requestId, false).catch(() => undefined)
+        }
+      })()
+    }))
+  }
+
+  async function changeExecutionLocation(request: () => Promise<DesktopWorkbenchSnapshot | null>) {
+    if (composerActionGuard.active) throw new Error(t('desktop.vps.switching'))
+    const release = conversationNavigationGuard.tryAcquire()
+    if (!release) throw new Error(t('desktop.vps.switching'))
+    try {
+      await persistDraftNow()
+      const snapshot = await request()
+      if (snapshot) applySnapshot(snapshot)
+    } finally {
+      finishConversationNavigation(release)
+    }
+  }
 
   async function enterFullScreenSurface() {
     if (!bridge) return
@@ -1189,7 +1253,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       try {
         const snapshot = await bridge.browserShow()
         renderBrowserSnapshot(snapshot)
-        if (restoreInspector) openInspector('browser')
+        if (restoreInspector) openInspector('browser', undefined, false)
       } catch (error) {
         showToast(errorMessage(error))
       }
@@ -1198,28 +1262,36 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
 
   const modelPicker = bridge ? createComposerModelPicker(app, bridge, {
     showToast,
-    getComposerPopoverPlacement: () => composerPopoverPlacement(mainScroll.classList.contains('conversation-mode')),
     onSnapshot: snapshot => applySnapshot(snapshot),
   }) : null
 
   let activeProfileIdentity: AccountSnapshot['user'] = null
   let profileIdentityRevision = 0
-  const userProfile = bridge ? createUserProfile(app, bridge, {
+  const userProfile = bridge && hasAccount ? createUserProfile(app, bridge, {
     showToast,
     onIdentityChanged: renderProfileIdentity,
     onOpen: enterFullScreenSurface,
     onClose: leaveFullScreenSurface,
   }) : null
-  const settingsCenter = bridge && userProfile ? createSettingsCenter(app, bridge, {
+  const settingsCenter = bridge ? createSettingsCenter(app, bridge, {
     showToast, onSnapshot: snapshot => applySnapshot(snapshot),
-    onOpen: enterFullScreenSurface, onClose: leaveFullScreenSurface,
-    account: userProfile,
+    onOpen: enterFullScreenSurface,
+    onClose(revealWorkbench) {
+      leaveFullScreenSurface()
+      if (revealWorkbench) revealConversationView()
+    },
+    account: userProfile ?? undefined,
     openConversation: async conversationId => { await switchConversation(conversationId) },
   }) : null
-  const profileMenu = bridge ? createProfileMenu(app, bridge, {
+  const profileMenu = bridge && hasAccount ? createProfileMenu(app, bridge, {
     showToast, openSettings: section => void settingsCenter?.open(section),
     onSignedOut: async () => { settingsCenter?.close(); await userProfile?.initialize() },
   }) : null
+
+  if (settingsCenter && !hasAccount) {
+    const settingsButton = app.querySelector<HTMLButtonElement>('#profile-center-button')!
+    lifetime.listen(settingsButton, 'click', () => void settingsCenter.open('models', settingsButton))
+  }
 
   function renderProfileIdentity(snapshot: AccountSnapshot): void {
     if (lifetime.disposed) return
@@ -1274,6 +1346,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   void userProfile?.initialize()
 
   const commandPalette = bridge ? createCommandPalette(app, bridge, {
+    getConversationId: () => currentSnapshot?.conversation.id,
     showToast,
     onResult: result => handleCommandResult(result),
   }) : null
@@ -1558,11 +1631,10 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   function setConversationMode(active: boolean) {
     if (renderedConversationMode === active) return
     renderedConversationMode = active
+    if (active) executionPicker?.close()
     mainScroll.classList.toggle('conversation-mode', active)
     mainPanel.classList.toggle('has-conversation', active)
-    app.querySelector('#composer-start-context')?.setAttribute('aria-hidden', String(active))
-    syncComposerMenuPlacement()
-    resizeTaskInput()
+    updateConversationTools()
     scheduleConversationNavigatorSync()
   }
 
@@ -1585,69 +1657,35 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   function beginConversationTransition(kind: 'switch' | 'new', targetId = '', source: HTMLElement | null = null): number {
     const transitionId = ++conversationTransitionSequence
     activeConversationTransitionId = transitionId
+    conversationBeforeTransition = currentSnapshot?.conversation.id
     conversationTransitionKind = kind
     conversationTransitionTargetId = targetId
     conversationTransitionSource = source || (kind === 'new' ? newTaskButton : null)
-    if (conversationTransitionSettleTimer !== null) lifetime.clearTimeout(conversationTransitionSettleTimer)
-    if (conversationTransitionFrame !== null) lifetime.cancelFrame(conversationTransitionFrame)
-    conversationTransitionSettleTimer = null
-    conversationTransitionFrame = null
     closeComposerMenus()
-    shell.classList.add('conversation-transitioning')
-    shell.classList.toggle('conversation-transition-new', kind === 'new')
-    mainScroll.classList.remove('conversation-transition-entering', 'conversation-transition-recovering')
     mainScroll.setAttribute('aria-busy', 'true')
     refreshConversationTransitionTargets()
-    conversationTransitionFrame = lifetime.frame(() => {
-      conversationTransitionFrame = null
-      if (activeConversationTransitionId === transitionId) mainScroll.classList.add('conversation-transition-leaving')
-    })
     return transitionId
+  }
+
+  function revealConversationView() {
+    revealNavigatedView(mainScroll.classList.contains('conversation-mode') ? transcript : mainScroll.querySelector('.welcome-block'))
   }
 
   function finishConversationTransition(transitionId: number, succeeded: boolean) {
     if (activeConversationTransitionId !== transitionId) return
     activeConversationTransitionId = 0
-    if (conversationTransitionFrame !== null) lifetime.cancelFrame(conversationTransitionFrame)
-    conversationTransitionFrame = null
-    shell.classList.remove('conversation-transitioning', 'conversation-transition-new')
-    mainScroll.classList.remove('conversation-transition-leaving', 'conversation-transition-entering', 'conversation-transition-recovering')
     mainScroll.removeAttribute('aria-busy')
     conversationTransitionKind = null
     conversationTransitionTargetId = ''
     conversationTransitionSource = null
     refreshConversationTransitionTargets()
-    const settleClass = succeeded ? 'conversation-transition-entering' : 'conversation-transition-recovering'
-    mainScroll.classList.add(settleClass)
-    conversationTransitionSettleTimer = lifetime.timeout(() => {
-      mainScroll.classList.remove(settleClass)
-      conversationTransitionSettleTimer = null
-    }, 140)
-  }
-
-  function resizeTaskInput() {
-    const maximumHeight = 220
-    taskInput.style.height = 'auto'
-    const size = composerInputSize(
-      taskInput.scrollHeight,
-      mainScroll.classList.contains('conversation-mode'),
-      maximumHeight,
-    )
-    taskInput.style.height = `${size.height}px`
-    taskInput.style.overflowY = size.overflowY
-    syncComposerMenuPlacement()
-    modelPicker?.repositionComposerPicker()
-    // height:auto 的临时测量会扩大消息视口并触发浏览器夹紧 scrollTop。
-    // 最终高度可能没变，ResizeObserver 不一定再回调，必须在同次调整中恢复位置。
-    transcriptViewport.commit()
-  }
-
-  function scheduleTaskInputResize() {
-    if (taskInputResizeFrame !== null) return
-    taskInputResizeFrame = lifetime.frame(() => {
-      taskInputResizeFrame = null
-      resizeTaskInput()
-    })
+    const destination = currentSnapshot?.conversation.id
+    if (succeeded && destination && destination !== conversationBeforeTransition) {
+      // applySnapshot queues its paint before this frame. Read the surface after its mode has changed.
+      lifetime.frame(() => {
+        if (transitionId === conversationTransitionSequence && currentSnapshot?.conversation.id === destination) revealConversationView()
+      })
+    }
   }
 
   function resetTranscriptViewport() {
@@ -1959,7 +1997,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       // flow that still contains the edited input and its abandoned answers.
       taskFlowProjection = projectTaskFlowSnapshot(currentSnapshot)
     }
-    renderTurns(retainedTurns)
+    renderTurns()
   }
 
   function refreshExecutionVisualEvidence(snapshot: WorkbenchSnapshot) {
@@ -2155,8 +2193,8 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       }
       if (pendingConversationRender && currentSnapshot) {
         pendingConversationRender = false
-        renderTurns(currentSnapshot.conversation.turns)
-        renderedConversationSignature = conversationRenderSignature(currentSnapshot.conversation.turns, latestConversationFailure(currentSnapshot))
+        renderTurns()
+        renderedTranscriptVersion = transcriptIndex.version
       }
       if (viewportAnchor) transcriptViewport.restore(viewportAnchor)
     }
@@ -2223,7 +2261,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     editingTurnId = ''
     cancelMessageEditor = null
     pendingConversationRender = false
-    renderedConversationSignature = ''
+    renderedTranscriptVersion = -1
     resendingTurnId = turnId
     updateRunButton(currentSnapshot)
     clearHistoryRewriteOptimisticTurn()
@@ -2346,9 +2384,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
 
   function renderCanonicalTaskFlow(force = false) {
     if (!taskFlowProjection) return
-    if (transcriptPaintTimer !== null) lifetime.clearTimeout(transcriptPaintTimer)
-    transcriptPaintTimer = null
-    canonicalTaskFlowForce = false
+    cancelCanonicalTaskFlowRender()
     const { structureChanged } = taskExecutionFlowRenderer.render(taskFlowProjection, force)
     for (const wrapper of transcript.querySelectorAll(':scope > [data-optimistic-input="true"]:empty')) wrapper.remove()
     reconcileHistoryRewriteProjection()
@@ -2379,21 +2415,18 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   }
 
   function cancelCanonicalTaskFlowRender() {
-    if (transcriptPaintTimer !== null) lifetime.clearTimeout(transcriptPaintTimer)
-    transcriptPaintTimer = null
+    if (transcriptPaintFrame !== null) lifetime.cancelFrame(transcriptPaintFrame)
+    transcriptPaintFrame = null
     canonicalTaskFlowForce = false
   }
 
   function scheduleCanonicalTaskFlowRender(force = false) {
     canonicalTaskFlowForce ||= force
-    // Delivery cadence belongs to the event adapter; React owns reconciliation.
-    if (transcriptPaintTimer !== null || document.visibilityState === 'hidden') return
-    transcriptPaintTimer = lifetime.timeout(() => {
-      transcriptPaintTimer = null
-      const shouldForce = canonicalTaskFlowForce
-      canonicalTaskFlowForce = false
-      renderCanonicalTaskFlow(shouldForce)
-    }, STREAM_DELIVERY_WINDOW_MS)
+    if (transcriptPaintFrame !== null || document.visibilityState === 'hidden') return
+    transcriptPaintFrame = lifetime.frame(() => {
+      transcriptPaintFrame = null
+      renderCanonicalTaskFlow(canonicalTaskFlowForce)
+    })
   }
 
   function reconcileHistoryRewriteUserTurn(turn: AgentTurn): HTMLElement | null {
@@ -2553,7 +2586,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     clearPendingOptimisticUserTurn()
     // 上一轮的历史整理与本次用户提交同帧完成；不能等 ACK 后再折叠旧内容。
     taskExecutionFlowRenderer.prepareForInput()
-    renderCanonicalTaskFlow()
+    if (taskFlowProjection?.order.length) renderCanonicalTaskFlow(canonicalTaskFlowForce)
     const turn: AgentTurn = {
       id: `optimistic-user-${Date.now()}`,
       role: 'user',
@@ -2591,14 +2624,14 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     submissionPending = false
   }
 
-  function renderTurns(turns: AgentTurn[], animate = false) {
+  function renderTurns() {
     cancelCanonicalTaskFlowRender()
     const activeWorkflowSurface = workflowSurface
     const viewportAnchor = !transcriptViewport.following
       ? transcriptViewport.capture()
       : null
     pendingConversationRender = false
-    transcript.classList.toggle('restoring', !animate)
+    transcript.classList.add('restoring')
     // Reconcile owned keyed rows in place. Detaching the whole transcript loses
     // native scroll anchors, focus, disclosure state and decoded image geometry.
     for (const child of Array.from(transcript.children)) {
@@ -2619,7 +2652,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     activeTaskStartedAt = currentSnapshot?.runtime.runState.startedAt || 0
     if (viewportAnchor) transcriptViewport.restore(viewportAnchor)
     else transcriptViewport.commit()
-    if (!animate) lifetime.frame(() => transcript.classList.remove('restoring'))
+    lifetime.frame(() => transcript.classList.remove('restoring'))
   }
   function beginRequestStatusAttempt() {
     transcript.querySelector('.conversation-failure')?.remove()
@@ -2661,6 +2694,12 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       } finally { finishConversationTransition(transitionId, succeeded); finishConversationNavigation(release) }
     },
     workspaceMenu(group) {
+      if (group.projectId?.startsWith('vps-')) return [{
+        label: t('workbench.conversation.copyPath'), glyph: 'copy', run: async () => {
+          const host = (await bridge?.listVpsWorkspaces())?.find(item => item.id === group.projectId)
+          if (host) await copyMessageText(host.path)
+        },
+      }]
       return [
         { label: t('workbench.conversation.rename'), glyph: 'edit', run: async () => {
           if (!bridge || !group.projectId) return
@@ -2673,9 +2712,18 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     },
     async removeWorkspace(group) {
       if (!bridge || !group.projectId) return
-      const confirmed = await openWorkbenchDialog({ title: t('workbench.conversation.removeWorkspaceTitle'),
-        message: t('workbench.conversation.removeWorkspaceDescription', { name: group.name }), confirmLabel: t('common.remove'), danger: true })
+      const vps = group.projectId.startsWith('vps-')
+      const confirmed = await openWorkbenchDialog({
+        title: t(vps ? 'desktop.vps.removeTitle' : 'workbench.conversation.removeWorkspaceTitle', { name: group.name }),
+        message: t(vps ? 'desktop.vps.removeBody' : 'workbench.conversation.removeWorkspaceDescription', { name: group.name }),
+        confirmLabel: t('common.remove'), danger: true,
+      })
       if (confirmed !== true) return
+      if (vps) {
+        await changeExecutionLocation(() => bridge.removeVpsWorkspace(group.projectId!))
+        showToast(t('desktop.vps.removed'))
+        return
+      }
       const next = await bridge.removeProject(group.projectId)
       delete workspaceGroupExpansion[group.key]; expandedWorkspaceTaskGroups.delete(group.key)
       localStorage.setItem(workspaceGroupExpansionStorageKey, JSON.stringify(workspaceGroupExpansion))
@@ -2780,7 +2828,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       expanded: workspaceGroupExpansion, showAll: expandedWorkspaceTaskGroups })
   }
 
-  function showInspectorPanelTab(panelTab: InspectorPanelTab, workRunId?: string) {
+  function showInspectorPanelTab(panelTab: InspectorPanelTab, workRunId?: string, revealSelection = true) {
     const wasOpen = shell.classList.contains('inspector-open')
     const previousTab = activeInspectorPanelTab()
     if (previousTab?.kind === 'landing' && panelTab.kind !== 'landing') {
@@ -2799,8 +2847,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     inspectorPanel.setAttribute('aria-hidden', 'false')
     if (wasOpen) applyInspectorWidthForCurrentTab()
     setInspectorModuleMenu(false)
-    renderInspector()
-    updateInspectorToggleState()
+    renderInspectorSelection(previousTab?.id ?? null, wasOpen && revealSelection)
   }
 
   function renderInspectorLanding() {
@@ -2817,10 +2864,9 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     inspectorPanel.setAttribute('aria-hidden', 'false')
     setInspectorModuleMenu(false)
     renderInspector()
-    updateInspectorToggleState()
   }
 
-  function openInspector(tab: InspectorTab, workRunId?: string) {
+  function openInspector(tab: InspectorTab, workRunId?: string, revealSelection = true) {
     if (tab === 'browser') {
       const browserTab = browserSnapshot?.tabs.find(candidate => candidate.id === browserSnapshot?.activeTabId)
       showInspectorPanelTab(browserTab
@@ -2838,17 +2884,19 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
             inspectorTab: 'browser',
             title: t('workbench.browser.newTab'),
             iconName: 'browser',
-          })
+          }, workRunId, revealSelection)
       return
     }
-    showInspectorPanelTab(inspectorModuleDescriptor(tab), workRunId)
+    showInspectorPanelTab(inspectorModuleDescriptor(tab), workRunId, revealSelection)
   }
 
   function openFileInspectorTab(target: RetrievalFileTarget) {
     if (!currentSnapshot) return
     const workspacePath = currentSnapshot.workspace.path
+    const vps = (currentSnapshot as DesktopWorkbenchSnapshot).workspace.vps
+    const fileRoot = vps?.path ?? workspacePath
     const path = target.path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(target.path)
-      ? target.path : `${workspacePath}/${target.path.replace(/^\.\//, '')}`
+      ? target.path : `${fileRoot.replace(/\/$/, '')}/${target.path.replace(/^\.\//, '')}`
     const id = `file:${workspacePath}:${path}`
     const file = { ...target, path }
     showInspectorPanelTab({ id, kind: 'file', inspectorTab: 'outputs', title: path.split(/[\\/]/).at(-1) || path,
@@ -2878,10 +2926,6 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       const label = document.createElement('span'); label.textContent = title; button.append(label)
       button.addEventListener('click', action); choices.append(button)
     }
-    choose(t('workbench.inspector.file'), 'folder', () => {
-      if (!bridge) return
-      landing.replaceChildren(createWorkspaceFilePicker(bridge, path => openFileInspectorTab({ path })))
-    })
     choose(t('workbench.inspector.browser'), 'browser', () => { void openBrowserInInspector('about:blank') })
     for (const item of INSPECTOR_UTILITY_NAVIGATION) choose(item.label, item.iconName, () => openInspector(item.tab))
     landing.append(heading, choices)
@@ -2898,7 +2942,10 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     fileEditorLoads.add(tab.id)
     void import('./fileEditor').then(({ createFileEditorPanel }) => {
       if (lifetime.disposed || !inspectorPanelTabs.some(item => item.id === tab.id)) return
-      const panel = createFileEditorPanel(tab.file!, bridge!, () => renderInspectorChrome(), path => openFileInspectorTab({ path }), tab.workspacePath!)
+      if (tab.workspacePath !== currentSnapshot?.workspace.path) return
+      const vps = (currentSnapshot as DesktopWorkbenchSnapshot).workspace.vps
+      const panel = createFileEditorPanel(tab.file!, bridge!, () => renderInspectorChrome(), path => openFileInspectorTab({ path }),
+        vps?.path ?? tab.workspacePath!, Boolean(vps))
       fileEditorPanels.set(tab.id, panel)
       if (activeInspectorPanelTabId === tab.id) renderInspector()
     }).catch(error => {
@@ -2936,7 +2983,11 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   }
 
   function closeInspector() {
+    const returnFocus = inspectorPanel.contains(document.activeElement)
+    const trigger = inspectorEntryTrigger
+    inspectorEntryTrigger = null
     childPanel?.hide()
+    terminalPanel?.setVisible(false)
     shell.classList.remove('inspector-open')
     inspectorPanel.setAttribute('aria-hidden', 'true')
     setInspectorModuleMenu(false)
@@ -2944,15 +2995,31 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     inspectorUserFullWidth = false
     scheduleBrowserBoundsSync()
     updateInspectorToggleState()
+    if (returnFocus) (trigger && !conversationTools.hidden ? trigger : inspectorToggle).focus({ preventScroll: true })
+  }
+
+  function updateConversationTools() {
+    conversationTools.hidden = !mainPanel.classList.contains('has-conversation') || shell.classList.contains('inspector-open')
+  }
+
+  function toggleTerminalDrawer() {
+    if (shell.classList.contains('inspector-open') && activeInspectorPanelTab()?.inspectorTab === 'terminal') closeInspector()
+    else openInspector('terminal')
   }
 
   function updateInspectorToggleState() {
     const open = shell.classList.contains('inspector-open')
+    const terminalOpen = open && activeInspectorPanelTab()?.inspectorTab === 'terminal'
     mainPanel.inert = open && currentInspectorWidthMode() === 'full'
     inspectorToggle.classList.toggle('active', open)
     inspectorToggle.setAttribute('aria-pressed', String(open))
     inspectorToggle.title = open ? t('workbench.inspector.closeDrawer') : t('workbench.inspector.openDrawer')
     inspectorToggle.setAttribute('aria-label', inspectorToggle.title)
+    terminalToggle.classList.toggle('active', terminalOpen)
+    terminalToggle.setAttribute('aria-pressed', String(terminalOpen))
+    terminalToggle.title = terminalOpen ? t('terminal.hide') : t('terminal.show')
+    terminalToggle.setAttribute('aria-label', terminalToggle.title)
+    updateConversationTools()
   }
 
   function artifactKindLabel(kind: WorkbenchSnapshot['artifacts']['artifacts'][number]['kind']): string {
@@ -2967,15 +3034,6 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   function artifactSourceLabel(source: WorkbenchSnapshot['artifacts']['artifacts'][number]['source']): string {
     const key = ({ agent: 'workbench.artifact.source.agent', browser: 'workbench.artifact.source.browser', 'browser-download': 'workbench.artifact.source.browserDownload', import: 'workbench.artifact.source.import', plugin: 'workbench.artifact.source.plugin' } as const)[source]
     return t(key)
-  }
-
-  function artifactIconName(kind: WorkbenchSnapshot['artifacts']['artifacts'][number]['kind']): string {
-    if (kind === 'image') return 'image'
-    if (kind === 'presentation') return 'slides'
-    if (kind === 'spreadsheet' || kind === 'data') return 'table'
-    if (kind === 'code') return 'code'
-    if (kind === 'archive') return 'archive'
-    return 'file'
   }
 
   function renderArtifactDetail(artifactId: string) {
@@ -3090,12 +3148,20 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
 
   function renderInspector() {
     renderInspectorChrome()
+    updateInspectorToggleState()
     const activePanelTab = activeInspectorPanelTab()
+    const terminalView = activePanelTab?.inspectorTab === 'terminal'
+    inspectorContent.hidden = terminalView
+    terminalPanel?.setVisible(terminalView && shell.classList.contains('inspector-open'))
     inspectorContent.classList.toggle('file-editor-content', activePanelTab?.kind === 'file')
     const childView = activePanelTab?.kind === 'module' && activePanelTab.inspectorTab === 'agents'
     inspectorContent.classList.toggle('child-session-content', childView)
     shell.classList.toggle('child-inspector-open', childView)
     if (!childView) childPanel?.hide()
+    if (terminalView) {
+      scheduleBrowserBoundsSync()
+      return
+    }
     if (!activePanelTab) {
       renderInspectorLanding()
       scheduleBrowserBoundsSync()
@@ -3106,8 +3172,24 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       inspectorContent.innerHTML = `<div class="empty-inspector"><p>${t('workbench.inspector.coreStarting')}</p></div>`
       return
     }
-    if (!activePanelTab) {
-      inspectorContent.innerHTML = `<div class="empty-inspector"><p>${t('workbench.inspector.noPanels')}</p></div>`
+    if (activePanelTab.kind === 'file' && activePanelTab.workspacePath !== snapshot.workspace.path) {
+      inspectorContent.innerHTML = `<div class="empty-inspector"><p>${t('desktop.vps.fileLocationChanged')}</p></div>`
+      return
+    }
+    if (activePanelTab.inspectorTab === 'git' && (snapshot as DesktopWorkbenchSnapshot).workspace.vps) {
+      inspectorContent.innerHTML = `<div class="empty-inspector"><p>${t('desktop.vps.gitThroughTerminal')}</p></div>`
+      return
+    }
+    if (activePanelTab.inspectorTab === 'files' && bridge) {
+      inspectorContent.classList.remove('browser-content')
+      if (inspectorFilePicker?.workspacePath !== snapshot.workspace.path) {
+        inspectorFilePicker = {
+          workspacePath: snapshot.workspace.path,
+          element: createWorkspaceFilePicker(bridge, path => openFileInspectorTab({ path })),
+        }
+      }
+      if (inspectorContent.firstElementChild !== inspectorFilePicker.element) inspectorContent.replaceChildren(inspectorFilePicker.element)
+      scheduleBrowserBoundsSync()
       return
     }
     if (childView) {
@@ -3176,8 +3258,11 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       },
       stopRun: async () => {
         if (!bridge) return
-        await bridge.stop()
-        applySnapshot(await bridge.getSnapshot(), false)
+        try {
+          await bridge.stop(snapshot.conversation.id)
+        } catch (error) {
+          showToast(errorMessage(error))
+        }
       },
       selectWorkRun: (id: string) => {
         selectedWorkRunId = id
@@ -3597,7 +3682,6 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
 
   function loadDraft(snapshot: WorkbenchSnapshot) {
     taskInput.value = snapshot.draft.text || ''
-    resizeTaskInput()
     draftAttachments = snapshot.draft.attachments.map(attachment => ({ ...attachment }))
     draftFiles = snapshot.draft.files.map(file => ({ ...file }))
     pendingPastes = snapshot.draft.pendingPastes.map(paste => ({ ...paste }))
@@ -3662,7 +3746,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     const presentation = currentRunButtonPresentation(snapshot)
     computerControls?.setRuntimeActive(active)
     runButton.classList.toggle('runtime-active', presentation.action !== 'send')
-    runButton.disabled = presentation.disabled
+    runButton.disabled = presentation.disabled || (snapshot as DesktopWorkbenchSnapshot).workspace.vps?.available === false
     runButton.title = presentation.title
     runButton.setAttribute('aria-label', presentation.title)
     if (runButton.dataset.action !== presentation.action) {
@@ -3692,11 +3776,12 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       runState: snapshot.runtime.runState,
       status: snapshot.runtime.status,
     })
-    if (nextView === conversationView) return
+    if (nextView === conversationView && initialSnapshotPainted) return
     if (rewriteCommitted) resendingTurnId = ''
     const conversationChanged = currentSnapshot?.conversation.id !== snapshot.conversation.id
-    const firstSnapshot = currentSnapshot === null
+    const firstSnapshot = !initialSnapshotPainted
     if (conversationChanged) {
+      cancelCanonicalTaskFlowRender()
       historyRewriteRevision++
       // A new conversation opens at its latest content. Reading/expansion
       // anchors and in-flight scroll gestures belong to the previous one.
@@ -3716,30 +3801,51 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     }
     transcriptIndex.setWorkProjection(snapshot.work.projection)
     if (currentSnapshot && ACTIVE_RUN_STATUSES.has(currentSnapshot.runtime.status) && !ACTIVE_RUN_STATUSES.has(nextView.status)) scheduleAccountRefresh()
+    const vps = (snapshot as DesktopWorkbenchSnapshot).workspace.vps
+    const previousVps = (currentSnapshot as DesktopWorkbenchSnapshot | null)?.workspace.vps
     currentSnapshot = snapshot
+    if (vps?.id !== previousVps?.id) terminalPanel?.setLocation(vps?.id)
     childPanel?.update(snapshot.conversation.id, snapshot.activity.childSessions || [])
     conversationView = nextView
     taskFlowProjection = nextView.flow
     snapshot.runtime.status = nextView.status
-    if (snapshot.activity.execution.runs.some(run => run.responseMode === 'task')) scheduleCanonicalTaskFlowRender()
+    // Conversation changes render the new transcript inside paintSnapshot.
+    if (!conversationChanged && !firstSnapshot && snapshot.activity.execution.runs.some(run => run.responseMode === 'task')) {
+      scheduleCanonicalTaskFlowRender()
+    }
+    if (firstSnapshot) {
+      // A window opened in the background may not receive animation frames yet.
+      paintSnapshot(snapshot, { conversationChanged, firstSnapshot, renderConversation })
+      initialSnapshotPainted = true
+      startupStatus.hidden = true
+      return
+    }
     pendingSnapshotPaint = {
       conversationChanged: conversationChanged || pendingSnapshotPaint?.conversationChanged || false,
-      firstSnapshot: firstSnapshot || pendingSnapshotPaint?.firstSnapshot || false,
       renderConversation: renderConversation || pendingSnapshotPaint?.renderConversation || false,
     }
     if (snapshotPaintFrame === null) snapshotPaintFrame = lifetime.frame(() => {
       snapshotPaintFrame = null
       const pending = pendingSnapshotPaint
       pendingSnapshotPaint = null
-      if (pending && currentSnapshot) paintSnapshot(currentSnapshot, pending)
+      if (pending && currentSnapshot) paintSnapshot(currentSnapshot, { ...pending, firstSnapshot: false })
     })
   }
 
   function paintSnapshot(snapshot: WorkbenchSnapshot, flags: { conversationChanged: boolean; firstSnapshot: boolean; renderConversation: boolean }) {
     const { conversationChanged, firstSnapshot, renderConversation } = flags
     const hasWorkspace = workspaceSpecified(snapshot)
-    app.querySelector('#composer-start-workspace-name')!.textContent = hasWorkspace ? snapshot.workspace.name : t('workbench.composer.chooseWorkspace')
-    app.querySelector('#composer-start-workspace-action')!.textContent = hasWorkspace ? t('workbench.composer.change') : t('workbench.composer.choose')
+    const vps = (snapshot as DesktopWorkbenchSnapshot).workspace.vps
+    executionPicker?.update(vps)
+    const workspaceButton = app.querySelector<HTMLButtonElement>('#composer-start-workspace')!
+    workspaceButton.title = vps?.path || t(vps ? 'desktop.vps.connectionRemoved' : 'desktop.chooseWorkspace')
+    workspaceButton.disabled = vps?.available === false
+    app.querySelector('#composer-start-workspace-name')!.textContent = vps
+      ? vps.path || t('desktop.vps.connectionRemoved')
+      : hasWorkspace ? snapshot.workspace.name : t('workbench.composer.chooseWorkspace')
+    app.querySelector('#composer-start-workspace-action')!.textContent = vps
+      ? vps.available ? t('desktop.vps.browse') : ''
+      : hasWorkspace ? t('workbench.composer.change') : t('workbench.composer.choose')
     renderBreadcrumb()
     app.querySelector('#model-name')!.textContent = snapshot.runtime.model || t('workbench.composer.chooseModel')
     renderComposerModelIdentity()
@@ -3750,18 +3856,11 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     const approvalLabel = approvalPolicyName(snapshot.runtime.approvalPolicy)
     const accessLabel = ({ 'read-only': t('workbench.access.readOnly'), 'workspace-write': t('workbench.access.workspace'), 'danger-full-access': t('workbench.access.full') } as Record<string, string>)[snapshot.runtime.capabilityProfile || ''] || t('workbench.access.default')
     app.querySelector('#runtime-policy')!.textContent = `${approvalLabel} · ${accessLabel}`
-    const previousPolicy = approvalPill.dataset.policy
     const approvalName = app.querySelector<HTMLElement>('#approval-name')!
     approvalName.textContent = approvalLabel
     approvalIcon.innerHTML = approvalPolicyIcon(snapshot.runtime.approvalPolicy)
     approvalPill.dataset.policy = snapshot.runtime.approvalPolicy
     approvalPill.setAttribute('aria-label', t('workbench.approval.changeLabel', { name: approvalLabel }))
-    if (previousPolicy && previousPolicy !== snapshot.runtime.approvalPolicy && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      for (const element of [approvalIcon, approvalName]) {
-        element.getAnimations().forEach(animation => animation.cancel())
-        element.animate([{ opacity: .65 }, { opacity: 1 }], { duration: 110, easing: 'ease-out' })
-      }
-    }
     if (firstSnapshot || conversationChanged) loadDraft(snapshot)
     else {
       renderCapabilityTray()
@@ -3769,18 +3868,18 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     renderConversationList(snapshot)
     const canRenderConversation = renderConversation || snapshot.runtime.status === 'error'
     if (conversationChanged || canRenderConversation) {
-      const nextConversationSignature = conversationRenderSignature(snapshot.conversation.turns, latestConversationFailure(snapshot))
-      if (conversationChanged || nextConversationSignature !== renderedConversationSignature) {
+      const nextTranscriptVersion = transcriptIndex.version
+      if (conversationChanged || nextTranscriptVersion !== renderedTranscriptVersion) {
         if (editingTurnId && !conversationChanged) {
           pendingConversationRender = true
         } else {
           pendingConversationRender = false
           if (conversationChanged || firstSnapshot) {
-            renderTurns(snapshot.conversation.turns, conversationChanged && !firstSnapshot)
+            renderTurns()
           } else {
             scheduleCanonicalTaskFlowRender()
           }
-          renderedConversationSignature = nextConversationSignature
+          renderedTranscriptVersion = nextTranscriptVersion
         }
       }
     }
@@ -3968,7 +4067,6 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
             reconcileHistoryRewriteUserTurn(turn)
           }
         }
-        if (event.type === 'turn.completed') scheduleSnapshotRefresh(32)
         break
       }
       case 'tool.proposed':
@@ -4014,10 +4112,11 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       case 'run.completed':
         activeTaskStartedAt = 0
         if (currentSnapshot) updateRunButton(currentSnapshot)
-        scheduleSnapshotRefresh(32)
         break
       case 'runtime.event':
-        scheduleSnapshotRefresh()
+        // Model request diagnostics carry no workbench state. The settled run
+        // still publishes its authoritative snapshot after releasing ownership.
+        if (event.payload.kind !== 'model:protocol') scheduleSnapshotRefresh()
         break
     }
   }
@@ -4039,11 +4138,12 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     currentSnapshot.activity.execution = next.execution
     currentSnapshot.runtime.runState = next.runState
     currentSnapshot.runtime.status = next.status
-    if (document.visibilityState === 'visible') renderCanonicalTaskFlow()
+    scheduleCanonicalTaskFlowRender()
   }
 
   function handleRuntimeEvent(event: WorkbenchEvent) {
     if (lifetime.disposed) return
+    if (event.type === 'conversation-event' && event.conversationId !== currentSnapshot?.conversation.id) return
     const isDelta = event.type === 'conversation-event'
       && (event.event.type === 'stream.delta' || event.event.type === 'tool.delta')
     // Control facts and snapshots fence the stream queue, preserving the exact
@@ -4065,7 +4165,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     }
     if (shouldPlayTaskCompletionSound(event) && readUiPreferences().completionSound) void playTaskCompletionChime()
     if (event.type === 'conversation-event') {
-      if (event.conversationId !== currentSnapshot?.conversation.id) return
+      if (!currentSnapshot) return
       if (isDelta && conversationView) {
         const tail = pendingConversationDeltas.at(-1)
         const expectedSeq = (tail?.seq ?? conversationView.flow.lastSeq) + 1
@@ -4192,29 +4292,21 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   }
 
   function closeComposerMenus() {
+    executionPicker?.close()
     composerMenu.classList.remove('visible')
     composerMenu.setAttribute('aria-hidden', 'true')
     composerAddButton.setAttribute('aria-expanded', 'false')
     capabilityMenu.classList.remove('visible')
     capabilityMenu.setAttribute('aria-hidden', 'true')
+    if (approvalMenu.classList.contains('visible')) approvalTooltip.hidden = true
     approvalMenu.classList.remove('visible')
     approvalMenu.setAttribute('aria-hidden', 'true')
     approvalPill.setAttribute('aria-expanded', 'false')
   }
 
   function syncComposerMenuPlacement() {
-    const placement = composerPopoverPlacement(mainScroll.classList.contains('conversation-mode'))
-    const cardRect = composerCard.getBoundingClientRect()
-    composerCard.parentElement?.style.setProperty('--composer-menu-anchor-offset', `${composerCard.offsetHeight}px`)
-    const availableHeight = cardRect
-      ? placement === 'below'
-        ? window.innerHeight - cardRect.bottom - 14
-        : cardRect.top - 14
-      : window.innerHeight - 150
-    for (const menu of [composerMenu, capabilityMenu, approvalMenu]) {
-      menu.dataset.placement = placement
-      menu.style.setProperty('--composer-menu-max-height', `${Math.max(96, availableHeight)}px`)
-    }
+    const availableHeight = composerCard.getBoundingClientRect().top - mainScroll.getBoundingClientRect().top - 16
+    composerCard.parentElement?.style.setProperty('--composer-menu-max-height', `${Math.max(96, availableHeight)}px`)
   }
 
   function createComposerMenuRow(options: {
@@ -4298,12 +4390,14 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
           void chooseDraftFiles()
         },
       }),
-      createComposerMenuRow({
+    )
+    if (!(currentSnapshot as DesktopWorkbenchSnapshot | null)?.workspace.vps) {
+      composerMenu.append(createComposerMenuRow({
         glyph: icon('spark'),
         title: t('workbench.menu.chooseSkill'),
         onClick: openSkillMenu,
-      }),
-    )
+      }))
+    }
   }
 
   let skillMenuRevision = 0
@@ -4418,7 +4512,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   }
 
   let approvalSelectionPending = false
-  async function selectApprovalPolicy(policy: ApprovalPolicy) {
+  async function selectApprovalPolicy(policy: ApprovalPolicy, source: 'menu' | 'shortcut' = 'shortcut') {
     if (!bridge || approvalSelectionPending || currentSnapshot?.runtime.approvalPolicy === policy) return
     approvalSelectionPending = true
     approvalPill.setAttribute('aria-busy', 'true')
@@ -4429,8 +4523,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       if (policy === 'full') update.capabilityProfile = 'danger-full-access'
       const result = await bridge.saveSettings(update)
       applySnapshot(result.snapshot, false)
-      closeComposerMenus()
-      showToast(t('workbench.approval.changed', { name: approvalPolicyName(policy) }))
+      if (source === 'shortcut') showToast(t('workbench.approval.changed', { name: approvalPolicyName(policy) }))
     } catch (error) {
       showToast(errorMessage(error))
     } finally {
@@ -4439,12 +4532,17 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     }
   }
 
-  function toggleApprovalMenu() {
+  function dismissApprovalMenu() {
+    approvalPill.focus({ preventScroll: true })
+    closeComposerMenus()
+  }
+
+  function toggleApprovalMenu(event: MouseEvent) {
+    if (approvalSelectionPending) return
     const opening = !approvalMenu.classList.contains('visible')
     closeComposerMenus()
     if (!opening || !currentSnapshot) return
     approvalMenu.replaceChildren()
-    approvalMenu.setAttribute('role', 'menu')
     const label = document.createElement('div')
     label.className = 'composer-menu-label'
     label.textContent = t('workbench.approval.label')
@@ -4455,8 +4553,12 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
         title: approvalPolicyName(policy),
         detail: approvalDescription(policy),
         selected: currentSnapshot.runtime.approvalPolicy === policy,
-        onClick: () => void selectApprovalPolicy(policy),
+        onClick: () => {
+          dismissApprovalMenu()
+          void selectApprovalPolicy(policy, 'menu')
+        },
       })
+      row.setAttribute('role', 'menuitemradio')
       row.dataset.policy = policy
       approvalMenu.append(row)
     }
@@ -4464,6 +4566,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     approvalMenu.classList.add('visible')
     approvalMenu.setAttribute('aria-hidden', 'false')
     approvalPill.setAttribute('aria-expanded', 'true')
+    if (event.detail === 0) approvalMenu.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus({ preventScroll: true })
   }
 
   async function submitCurrentPrompt() {
@@ -4498,7 +4601,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
           await commandPalette?.open()
           return
         }
-        const result = await bridge.executeCommand(command.id)
+        const result = await bridge.executeCommand(command.id, currentSnapshot?.conversation.id)
         taskInput.value = ''
         await persistDraftNow()
         if (result.message) showToast(result.message)
@@ -4525,13 +4628,6 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
         ? { items: draftCapabilities.map(capability => ({ ...capability })) }
         : undefined
       beginRequestStatusAttempt()
-      const optimisticElement = !active
-        ? mountOptimisticUserTurn(
-            expandedPrompt,
-            submittedAttachments.length > 0 ? submittedAttachments : undefined,
-            submittedCapabilities,
-          )
-        : null
       if (draftTimer !== null) {
         lifetime.clearTimeout(draftTimer)
         draftTimer = null
@@ -4543,7 +4639,13 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       draftFiles = []
       pendingPastes = []
       renderDraftTray()
-      resizeTaskInput()
+      const optimisticElement = !active
+        ? mountOptimisticUserTurn(
+            expandedPrompt,
+            submittedAttachments.length > 0 ? submittedAttachments : undefined,
+            submittedCapabilities,
+          )
+        : null
       if (currentSnapshot) updateRunButton(currentSnapshot)
       void draftRecordQueue.enqueue(() => bridge.recordDraft(currentDraft())).catch(() => undefined)
       const result = await bridge.submitPrompt(
@@ -4558,6 +4660,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
           scheduleCanonicalTaskFlowRender()
         } else {
           clearPendingOptimisticUserTurn()
+          scheduleCanonicalTaskFlowRender()
         }
       }
       if (result.status === 'started' && !activeTaskStartedAt) {
@@ -4590,7 +4693,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       pendingPastes = [...submittedDraft.pendingPastes.filter(item => !pasteIds.has(item.placeholder)), ...pendingPastes]
       draftCapabilities = submittedDraft.capabilities.items.map(item => ({ ...item }))
       renderDraftTray()
-      resizeTaskInput()
+      scheduleCanonicalTaskFlowRender()
       void draftRecordQueue.enqueue(() => bridge.recordDraft(currentDraft())).catch(() => undefined)
       if (currentSnapshot) updateRunButton(currentSnapshot)
       showToast(errorMessage(error))
@@ -4720,11 +4823,44 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       finishConversationNavigation(release)
     }
   })
-  app.querySelector('#composer-start-workspace')?.addEventListener('click', () => void chooseTaskWorkspace())
+  app.querySelector('#composer-start-workspace')?.addEventListener('click', () => {
+    if ((currentSnapshot as DesktopWorkbenchSnapshot | null)?.workspace.vps) openInspector('files')
+    else void chooseTaskWorkspace()
+  })
   app.querySelector('#composer-add')?.addEventListener('click', toggleComposerMenu)
-  app.querySelector('#approval-pill')?.addEventListener('click', toggleApprovalMenu)
+  approvalPill.addEventListener('click', toggleApprovalMenu)
+  const allowApprovalTooltip = () => { approvalTooltip.hidden = false }
+  approvalPill.addEventListener('pointerenter', allowApprovalTooltip)
+  approvalPill.addEventListener('focus', allowApprovalTooltip)
+  approvalMenu.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const row = event.target
+    if (!(row instanceof HTMLButtonElement)) return
+    let next: Element | null
+    switch (event.key) {
+      case 'ArrowDown': next = row.nextElementSibling ?? approvalMenu.querySelector('button'); break
+      case 'ArrowUp': next = row.previousElementSibling instanceof HTMLButtonElement ? row.previousElementSibling : approvalMenu.lastElementChild; break
+      case 'Home': next = approvalMenu.querySelector('button'); break
+      case 'End': next = approvalMenu.lastElementChild; break
+      default: return
+    }
+    event.preventDefault()
+    if (next instanceof HTMLButtonElement) next.focus()
+  })
   app.querySelector('#model-pill')?.addEventListener('click', event => void modelPicker?.openModelPicker(event.currentTarget as HTMLElement))
   app.querySelector('#reasoning-tab')?.addEventListener('click', event => void modelPicker?.openReasoningPicker(event.currentTarget as HTMLElement))
+  terminalToggle.addEventListener('click', toggleTerminalDrawer)
+  for (const button of conversationTools.querySelectorAll<HTMLButtonElement>('[data-drawer-tab]')) {
+    button.addEventListener('click', () => {
+      const tab = button.dataset.drawerTab as InspectorTab
+      inspectorEntryTrigger = button
+      openInspector(tab)
+      inspectorTabs.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus({ preventScroll: true })
+      if (tab === 'browser' && !browserSnapshot?.visible) {
+        void bridge?.browserShow().then(renderBrowserSnapshot).catch(error => showToast(errorMessage(error)))
+      }
+    })
+  }
   inspectorToggle.addEventListener('click', () => shell.classList.contains('inspector-open') ? closeInspector() : reopenInspector())
   app.querySelector('#inspector-scrim')?.addEventListener('click', () => closeInspector())
   function setInspectorFullWidth(full: boolean) {
@@ -4844,13 +4980,10 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   })
   lifetime.listen(window, 'resize', () => {
     if (shell.classList.contains('inspector-open')) applyInspectorWidthForCurrentTab()
-    resizeTaskInput()
-    syncComposerMenuPlacement()
-    modelPicker?.repositionComposerPicker()
+    transcriptViewport.commit()
   })
   lifetime.listen(window, 'fluxagent:ui-preferences-change', () => {
     // 字体、字号和内容宽度先重排，再在同一次偏好变更中恢复阅读位置。
-    resizeTaskInput()
     transcriptViewport.commit()
   })
   const inspectorObserver = new ResizeObserver(() => {
@@ -4864,16 +4997,22 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   })
   inspectorObserver.observe(inspectorPanel)
   lifetime.add(() => inspectorObserver.disconnect())
-  const composerResizeObserver = new ResizeObserver(() => scheduleTaskInputResize())
-  composerResizeObserver.observe(composerCard)
-  lifetime.add(() => {
-    composerResizeObserver.disconnect()
-    if (taskInputResizeFrame !== null) lifetime.cancelFrame(taskInputResizeFrame)
-    taskInputResizeFrame = null
+  const composerResizeObserver = new ResizeObserver(() => {
+    if (composerMenu.classList.contains('visible') || capabilityMenu.classList.contains('visible') || approvalMenu.classList.contains('visible')) syncComposerMenuPlacement()
+    modelPicker?.repositionComposerPicker()
   })
-  resizeTaskInput()
+  composerResizeObserver.observe(composerCard)
+  composerResizeObserver.observe(mainScroll)
+  lifetime.add(() => composerResizeObserver.disconnect())
+  lifetime.listen(composerCard, 'click', event => {
+    const target = event.target
+    if (!(target instanceof Element)
+      || target.closest('button, a[href], label, input, select, textarea, [contenteditable], [tabindex]')) return
+    taskInput.focus({ preventScroll: true })
+  })
   taskInput.addEventListener('input', () => {
-    resizeTaskInput()
+    // Native field sizing can change the message viewport within this event.
+    if (renderedConversationMode) transcriptViewport.commit()
     if (currentSnapshot) updateRunButton(currentSnapshot)
     scheduleDraftRecord()
   })
@@ -4964,6 +5103,8 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
       if (event.repeat) return
       const policies: ApprovalPolicy[] = ['ask', 'agent', 'full']
       const nextPolicy = policies[(policies.indexOf(currentSnapshot.runtime.approvalPolicy) + 1) % policies.length]
+      if (approvalMenu.contains(document.activeElement)) dismissApprovalMenu()
+      else closeComposerMenus()
       void selectApprovalPolicy(nextPolicy)
       return
     }
@@ -4975,7 +5116,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     )
     if (!event.defaultPrevented && (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'j') {
       event.preventDefault()
-      terminalPanel?.toggle()
+      toggleTerminalDrawer()
       return
     }
     if (
@@ -5031,9 +5172,9 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     if (event.key === 'Escape') {
       if (commandPalette?.isOpen()) commandPalette.close()
       else if (workflowSurface) void resolveRequest(workflowSurfaceRequestId, 'cancelled', workflowSurface)
-      else if (composerMenu.classList.contains('visible') || capabilityMenu.classList.contains('visible') || approvalMenu.classList.contains('visible')) closeComposerMenus()
+      else if (approvalMenu.classList.contains('visible')) dismissApprovalMenu()
+      else if (composerMenu.classList.contains('visible') || capabilityMenu.classList.contains('visible')) closeComposerMenus()
       else if (inspectorModuleMenu.classList.contains('visible')) setInspectorModuleMenu(false)
-      else if (terminalPanel?.isOpen()) terminalPanel.close()
       else if (shell.classList.contains('inspector-open')) closeInspector()
     }
   })
@@ -5041,7 +5182,7 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   lifetime.listen(document, 'click', event => {
     const target = event.target
     if (!(target instanceof Element) || !target.closest('.conversation-menu')) closeSidebarMenu?.()
-    if (target instanceof Element && !target.closest('#composer-menu, #composer-add, #capability-menu, #approval-menu, #approval-pill')) closeComposerMenus()
+    if (target instanceof Element && !target.closest('#composer-menu, #composer-add, #capability-menu, #approval-menu, #approval-pill, #composer-start-runtime, #vps-execution-menu')) closeComposerMenus()
     if (target instanceof Element && !target.closest('#inspector-module-menu, #inspector-module-menu-toggle')) setInspectorModuleMenu(false)
   })
 
@@ -5075,17 +5216,39 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   })
 
   lifetime.listen(document, 'visibilitychange', () => {
-    if (document.visibilityState !== 'visible') return
+    if (document.visibilityState !== 'visible') {
+      if (transcriptPaintFrame !== null) lifetime.cancelFrame(transcriptPaintFrame)
+      transcriptPaintFrame = null
+      return
+    }
     flushConversationDeltas()
-    if (taskFlowProjection) renderCanonicalTaskFlow()
+    if (taskFlowProjection) scheduleCanonicalTaskFlowRender()
   })
+  async function loadInitialSnapshot() {
+    if (!bridge || initialSnapshotPainted || startupRetry.disabled) return
+    startupStatus.hidden = false
+    startupMessage.textContent = t('workbench.desktop.loadingWorkspace')
+    startupRetry.disabled = true
+    try {
+      const snapshot = await bridge.getSnapshot()
+      applySnapshot(snapshot)
+    } catch (error) {
+      if (lifetime.disposed || initialSnapshotPainted) return
+      startupMessage.textContent = t('workbench.desktop.startupFailed', { error: errorMessage(error) })
+      startupRetry.hidden = false
+    } finally {
+      startupRetry.disabled = false
+    }
+  }
   if (bridge) {
     lifetime.add(bridge.onRuntimeEvent(handleRuntimeEvent))
     lifetime.add(bridge.onBrowserEvent(handleBrowserEvent))
-    void bridge.getSnapshot().then(snapshot => applySnapshot(snapshot)).catch(error => showToast(errorMessage(error)))
+    lifetime.listen(startupRetry, 'click', () => void loadInitialSnapshot())
+    void loadInitialSnapshot()
     void bridge.browserGetState().then(renderBrowserSnapshot).catch(error => showToast(errorMessage(error)))
   } else {
-    showToast(t('workbench.desktop.bridgeUnavailable'))
+    startupStatus.hidden = false
+    startupMessage.textContent = t('workbench.desktop.bridgeUnavailable')
   }
   lifetime.add(() => {
     taskExecutionFlowRenderer.dispose()
@@ -5100,10 +5263,10 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
     profileMenu?.dispose()
     settingsCenter?.dispose()
     userProfile?.dispose()
-    for (const timer of [snapshotRefreshTimer, draftTimer, conversationTransitionSettleTimer]) {
+    for (const timer of [snapshotRefreshTimer, draftTimer]) {
       if (timer !== null) lifetime.clearTimeout(timer)
     }
-    for (const frame of [browserBoundsFrame, inspectorChromeResizeFrame, conversationTransitionFrame, conversationNavigatorSyncFrame]) {
+    for (const frame of [browserBoundsFrame, inspectorChromeResizeFrame, conversationNavigatorSyncFrame]) {
       if (frame !== null) lifetime.cancelFrame(frame)
     }
     computerControls?.dispose()

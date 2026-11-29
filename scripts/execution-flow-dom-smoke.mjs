@@ -8,7 +8,6 @@ import { promisify } from 'node:util'
 import { repositoryRoot, workspaceSourceAliases } from './workspace-packages.mjs'
 
 const evidence = resolve(process.env.FLUXAGENT_EXECUTION_QA_DIR || join(repositoryRoot, 'apps/desktop/generated/execution-flow-dom'))
-const spacingBaseline = process.env.FLUXAGENT_EXECUTION_SPACING_BASELINE === '1'
 await mkdir(evidence, { recursive: true })
 const root = await mkdtemp(join(tmpdir(), 'fluxagent-execution-dom-'))
 const require = createRequire(import.meta.url)
@@ -87,10 +86,10 @@ app.whenReady().then(async () => {
     }
   }
   result.checks.push('completed task process has zero collapsed height, retains its ordered children and expands under dark, light and narrow layouts while the final summary stays outside')
-  const identity = await window.webContents.executeJavaScript('executionFixture.runAssistantIdentityChecks()')
-  result.checks.push(...identity.checks)
-  result.failures.push(...identity.failures)
-  const identityLayouts = []
+  const replies = await window.webContents.executeJavaScript('executionFixture.runAssistantReplyChecks()')
+  result.checks.push(...replies.checks)
+  result.failures.push(...replies.failures)
+  const replyLayouts = []
   for (const [scene, theme, width] of [
     ['chat-awaiting', 'dark', 1440], ['chat-streaming', 'dark', 1440],
     ['chat-completed', 'light', 1440], ['chat-completed', 'dark', 1440], ['chat-completed', 'dark', 760],
@@ -99,25 +98,24 @@ app.whenReady().then(async () => {
     window.setSize(width, 1000)
     const metrics = await window.webContents.executeJavaScript(\`(async () => {
       document.documentElement.dataset.theme = '\${theme}'
-      executionFixture.renderAssistantIdentityScene('\${scene}')
+      executionFixture.renderAssistantReplyScene('\${scene}')
       document.querySelector('.main-scroll').scrollTop = 0
       await new Promise(resolve => setTimeout(resolve, 120))
-      const host = document.querySelector('#verification-identity')
-      const palette = document.createElement('span'); palette.style.color = 'var(--text)'; palette.style.backgroundColor = 'var(--surface)'; host.append(palette)
-      const expectedHead = getComputedStyle(palette).color, expectedEyes = getComputedStyle(palette).backgroundColor; palette.remove()
+      const host = document.querySelector('#verification-replies')
       return { width: innerWidth, scrollWidth: document.documentElement.scrollWidth, hostWidth: host.getBoundingClientRect().width, hostScrollWidth: host.scrollWidth,
         headers: host.querySelectorAll('.execution-run-header').length,
-        durations: Array.from(host.querySelectorAll('.execution-run-duration')).filter(element => !element.hidden && getComputedStyle(element).display !== 'none' && element.textContent.trim()).length,
-        avatars: Array.from(host.querySelectorAll('.execution-run-header .fluxbot-avatar')).map(avatar => { const rect = avatar.getBoundingClientRect(); return { width: rect.width, height: rect.height, top: rect.top, bottom: rect.bottom,
-          eyes: avatar.querySelectorAll('[data-bot-eye]').length, head: getComputedStyle(avatar.querySelector('[data-bot-head]')).fill,
-          eyeFill: getComputedStyle(avatar.querySelector('[data-bot-eye]')).fill, expectedHead, expectedEyes } }) }
+        branding: host.querySelectorAll('.execution-agent-name, .execution-agent-brand, .fluxbot-avatar').length,
+        durations: Array.from(host.querySelectorAll('.execution-run-duration')).map(element => {
+          const { height, top, bottom } = element.getBoundingClientRect()
+          return { text: element.textContent.trim(), height, top, bottom }
+        }) }
     })()\`)
-    identityLayouts.push({ scene, theme, ...metrics })
-    const expected = scene === 'history' ? 2 : 1
-    if (metrics.headers !== expected || metrics.avatars.length !== expected || metrics.durations !== (scene === 'task' ? 1 : 0)) result.failures.push('assistant identity count and timing: ' + JSON.stringify({ scene, theme, ...metrics }))
+    replyLayouts.push({ scene, theme, ...metrics })
+    const expected = scene === 'task' ? 1 : 0
+    if (metrics.branding !== 0 || metrics.headers !== expected || metrics.durations.length !== expected) result.failures.push('replies have no branding and only tasks show timing: ' + JSON.stringify({ scene, theme, ...metrics }))
     if (metrics.scrollWidth > metrics.width || metrics.hostScrollWidth > Math.ceil(metrics.hostWidth) + 1
-      || metrics.avatars.some(avatar => avatar.width !== 24 || avatar.height !== 24 || avatar.eyes !== 2 || avatar.head !== avatar.expectedHead || avatar.eyeFill !== avatar.expectedEyes || avatar.top < 0 || avatar.bottom > 1000)) result.failures.push('assistant orb geometry and palette: ' + JSON.stringify({ scene, theme, ...metrics }))
-    writeFileSync(${JSON.stringify(evidence)} + '/identity-' + scene + '-' + theme + '-' + width + '.png', (await window.webContents.capturePage()).toPNG())
+      || metrics.durations.some(duration => !duration.text || duration.height <= 0 || duration.top < 0 || duration.bottom > 1000)) result.failures.push('reply and task timing geometry: ' + JSON.stringify({ scene, theme, ...metrics }))
+    writeFileSync(${JSON.stringify(evidence)} + '/replies-' + scene + '-' + theme + '-' + width + '.png', (await window.webContents.capturePage()).toPNG())
   }
   const replySpacing = []
   for (const [theme, width] of [['light', 1440], ['dark', 1440], ['dark', 760]]) {
@@ -126,51 +124,49 @@ app.whenReady().then(async () => {
     for (const scene of ['chat-thinking-streaming', 'chat-thinking-completed', 'chat-completed']) {
       const metrics = await window.webContents.executeJavaScript(\`(async () => {
         document.documentElement.dataset.theme = '\${theme}'
-        executionFixture.renderAssistantIdentityScene('\${scene}')
+        executionFixture.renderAssistantReplyScene('\${scene}')
         document.querySelector('.main-scroll').scrollTop = 0
         await new Promise(resolve => setTimeout(resolve, 120))
         return executionFixture.measureAssistantReplySpacing()
       })()\`)
       samples[scene] = metrics
       replySpacing.push({ scene, theme, width, ...metrics })
-      const thoughtIdentity = metrics.thoughtIdentity
-      if ((scene.includes('thinking') && !thoughtIdentity) || (thoughtIdentity && (thoughtIdentity.brainIcons !== 0 || thoughtIdentity.svgCount !== 1 || thoughtIdentity.chevrons !== 1
-        || Math.abs(thoughtIdentity.labelLeft - thoughtIdentity.headerLeft) > .1 || Math.abs(thoughtIdentity.labelLeft - thoughtIdentity.contentLeft) > .1))) result.failures.push('thought label has only one chevron and aligns with the reply content rail: ' + JSON.stringify({ scene, theme, width, thoughtIdentity }))
-      if (!${JSON.stringify(spacingBaseline)}) {
-        const gaps = metrics.headerToThought === null ? [metrics.headerToContent] : [metrics.headerToThought, metrics.thoughtToContent]
-        if (gaps.some(gap => Math.abs(gap - 10) > .1) || (metrics.triggerHeight !== null && Math.abs(metrics.triggerHeight - 24) > .1)) result.failures.push('uniform 10 pixel assistant reply spacing and 24 pixel thought trigger: ' + JSON.stringify({ scene, theme, width, ...metrics }))
-      }
+      const label = metrics.thoughtLabel
+      if ((scene.includes('thinking') && !label) || (label && (label.svgCount !== 1 || label.chevrons !== 1
+        || Math.abs(label.labelLeft - label.contentLeft) > .1))) result.failures.push('thought label has only one chevron and aligns with the reply content rail: ' + JSON.stringify({ scene, theme, width, label }))
+      if (Math.abs(metrics.inputToReply - 20) > .1 || (label && (Math.abs(metrics.thoughtToContent - 16) > .1 || Math.abs(metrics.triggerHeight - 24) > .1)))
+        result.failures.push('first response starts 20 pixels after the input and reasoning keeps its spacing: ' + JSON.stringify({ scene, theme, width, ...metrics }))
       if (metrics.collapsedBodyHeight !== null && metrics.collapsedBodyHeight > .5) result.failures.push('collapsed thought body occupies space: ' + JSON.stringify({ scene, theme, width, ...metrics }))
       writeFileSync(${JSON.stringify(evidence)} + '/spacing-' + scene + '-' + theme + '-' + width + '.png', (await window.webContents.capturePage()).toPNG())
       if (scene === 'chat-thinking-completed') {
         const toggled = await window.webContents.executeJavaScript(\`(async () => {
-          executionFixture.toggleAssistantIdentityThought()
+          executionFixture.toggleAssistantReplyThought()
           await new Promise(resolve => setTimeout(resolve, 250))
           const expanded = executionFixture.measureAssistantReplySpacing()
-          executionFixture.toggleAssistantIdentityThought()
+          executionFixture.toggleAssistantReplyThought()
           await new Promise(resolve => setTimeout(resolve, 250))
           return { expanded, collapsed: executionFixture.measureAssistantReplySpacing() }
         })()\`)
         replySpacing.push({ scene: 'thought-expanded-and-restored', theme, width, ...toggled })
         if (!toggled.expanded.thoughtExpanded || toggled.expanded.collapsedBodyHeight <= 0 || toggled.collapsed.thoughtExpanded || toggled.collapsed.collapsedBodyHeight > .5
-          || Math.abs(toggled.collapsed.headerToThought - metrics.headerToThought) > .1 || Math.abs(toggled.collapsed.thoughtToContent - metrics.thoughtToContent) > .1) result.failures.push('thought expansion restores reply spacing: ' + JSON.stringify({ theme, width, ...toggled }))
+          || Math.abs(toggled.collapsed.inputToReply - metrics.inputToReply) > .1 || Math.abs(toggled.collapsed.thoughtToContent - metrics.thoughtToContent) > .1) result.failures.push('thought expansion restores reply spacing: ' + JSON.stringify({ theme, width, ...toggled }))
       }
     }
     const streamed = samples['chat-thinking-streaming'], completed = samples['chat-thinking-completed']
-    if (!${JSON.stringify(spacingBaseline)} && (Math.abs(streamed.thoughtToContent - completed.thoughtToContent) > .1 || Math.abs(streamed.content.top - completed.content.top) > .1)) result.failures.push('reply completion adds blank space: ' + JSON.stringify({ theme, width, streamed, completed }))
+    if (Math.abs(streamed.thoughtToContent - completed.thoughtToContent) > .1 || Math.abs(streamed.content.top - completed.content.top) > .1) result.failures.push('reply completion adds blank space: ' + JSON.stringify({ theme, width, streamed, completed }))
     const taskDelivery = await window.webContents.executeJavaScript(\`(async () => {
-      executionFixture.renderAssistantIdentityScene('task')
+      executionFixture.renderAssistantReplyScene('task')
       await new Promise(resolve => setTimeout(resolve, 120))
       return executionFixture.measureAssistantReplySpacing()
     })()\`)
     replySpacing.push({ scene: 'task-stage-final-delivery', theme, width, ...taskDelivery })
-    if (Math.abs(taskDelivery.previousToContent - 18) > .1) result.failures.push('task stage retains 18 pixel final delivery gap: ' + JSON.stringify({ theme, width, ...taskDelivery }))
+    if (Math.abs(taskDelivery.previousToContent - 20) > .1) result.failures.push('task stage retains 20 pixel final delivery gap: ' + JSON.stringify({ theme, width, ...taskDelivery }))
   }
-  result.checks.push(${JSON.stringify(spacingBaseline ? 'assistant reply spacing baseline is recorded before the visual fix' : 'assistant reply spacing stays uniform through streaming, completion, direct replies and thought expansion')})
-  result.checks.push('thought headers have no brain icon, one chevron, and text aligned with the identity and answer content rail')
-  await window.webContents.executeJavaScript('executionFixture.clearAssistantIdentityScene()')
-  writeFileSync(${JSON.stringify(join(evidence, 'source-dom.json'))}, JSON.stringify({ ...result, layouts, completionLayouts, assistantIdentity: { ...identity, layouts: identityLayouts }, replySpacing, spacingBaseline: ${JSON.stringify(spacingBaseline)} }, null, 2))
-  console.log(JSON.stringify({ passed: result.checks.length, failed: result.failures.length, failures: result.failures, layouts, completionLayouts, identityLayouts, replySpacing, evidence: ${JSON.stringify(evidence)} }))
+  result.checks.push('reply spacing is stable across streaming, completion, direct replies and thought expansion')
+  result.checks.push('thought labels have one chevron and align with the answer content rail')
+  await window.webContents.executeJavaScript('executionFixture.clearAssistantReplyScene()')
+  writeFileSync(${JSON.stringify(join(evidence, 'source-dom.json'))}, JSON.stringify({ ...result, layouts, completionLayouts, replies: { ...replies, layouts: replyLayouts }, replySpacing }, null, 2))
+  console.log(JSON.stringify({ passed: result.checks.length, failed: result.failures.length, failures: result.failures, layouts, completionLayouts, replyLayouts, replySpacing, evidence: ${JSON.stringify(evidence)} }))
   window.destroy()
   if (result.failures.length) app.exit(1)
   else app.quit()

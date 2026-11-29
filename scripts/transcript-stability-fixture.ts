@@ -46,7 +46,7 @@ function buildSnapshot(id: string, count: number, mode: 'task' | 'chat' = 'task'
     schemaVersion: 1, product: 'FluxAgent Workbench', platform: 'darwin', workspace: { path: '/transcript-qa', name: 'Transcript QA', specified: true },
     runtime: { status: 'ready', configured: true, provider: 'openai', model: 'offline-fixture', mode: 'vibe', approvalPolicy: 'full', capabilityProfile: 'danger-full-access', runState: { phase: 'idle', updatedAt: startedAt }, pendingRequests: [] },
     conversation: { id, turns }, conversations: catalog, conversationCatalog: catalog, conversationRuntimes: [],
-    work: { schemaVersion: 1, window: { schemaVersion: 1, conversationId: id, events: [], firstSeq: 1, lastSeq: sequence }, projection: { schemaVersion: 1, sessionId: id, threadId: id, generation, revision: sequence, lastSeq: sequence, nodes, order: Object.keys(nodes) } },
+    work: { schemaVersion: 1, projection: { schemaVersion: 1, sessionId: id, threadId: id, generation, revision: sequence, lastSeq: sequence, nodes, order: Object.keys(nodes) } },
     skills: [], context: { usage: { inputTokens: 1000, outputTokens: 500, totalTokens: 1500 }, contextWindow: 128000, segments: [], compaction: null }, git: { enabled: false, available: false },
     activity: { execution: { schemaVersion: 1, currentRunId: null, runs }, activeTask: null, taskTree: [], runtimeTasks: [], subagents: [], childSessions: [] }, projects: { schemaVersion: 1, warnings: [], projects: [] }, artifacts: { schemaVersion: 1, artifacts: [] }, plugins: { schemaVersion: 1, installed: [], available: [] }, draft: { text: '', attachments: [], files: [], pendingPastes: [], capabilities: { items: [] } }, persistence: { status: 'healthy' },
   } as unknown as DesktopWorkbenchSnapshot
@@ -73,6 +73,7 @@ function addInput(id: string, prompt: string) {
 }
 const account = { configured: true, methods: { email: true, github: false }, user: { id: 'qa', email: 'transcript@example.test', displayName: 'Transcript QA', providers: ['email'], createdAt: startedAt, updatedAt: startedAt }, credits: null }
 const bridge = {
+  edition: 'official',
   getSnapshot: async () => clone(snapshot),
   switchConversation: async (id: string) => {
     const selected = scopeSnapshots.get(id)

@@ -4,6 +4,7 @@ import { presentDesktopError } from './conversationRendering'
 import { t, type MessageKey } from '@fluxagent/i18n'
 
 interface CommandPaletteOptions {
+  getConversationId(): string | undefined
   onResult(result: WorkbenchCommandResult): void | Promise<void>
   showToast(message: string): void
 }
@@ -117,7 +118,12 @@ export function createCommandPalette(
     if (!command) return
     close()
     try {
-      const result = await bridge.executeCommand(command.id)
+      const conversationId = command.id === 'run.stop' ? options.getConversationId() : undefined
+      if (command.id === 'run.stop' && !conversationId) {
+        options.showToast(t('command.run.stop.idle'))
+        return
+      }
+      const result = await bridge.executeCommand(command.id, conversationId)
       if (result.message) options.showToast(result.message)
       await options.onResult(result)
     } catch (error) {

@@ -5,7 +5,7 @@ document.documentElement.dataset.theme = 'dark'
 document.documentElement.dataset.cornerStyle = 'rounded'
 document.body.innerHTML = '<div id="app"></div>'
 const app = document.querySelector<HTMLElement>('#app')!
-app.innerHTML = workbenchShellMarkup([])
+app.innerHTML = workbenchShellMarkup([], [])
 app.querySelector('#main-scroll')!.classList.add('conversation-mode')
 ;(app.querySelector('#welcome-block') as HTMLElement).hidden = true
 app.querySelector('#breadcrumb-title')!.textContent = '一切可视化 · 放大回归验证'

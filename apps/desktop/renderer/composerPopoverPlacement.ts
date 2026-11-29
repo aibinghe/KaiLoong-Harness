@@ -23,10 +23,6 @@ export interface AnchoredPopoverPosition {
   transformOrigin: string
 }
 
-export function composerPopoverPlacement(conversationMode: boolean): ComposerPopoverPlacement {
-  return conversationMode ? 'above' : 'below'
-}
-
 export function anchoredComposerPopoverPosition(
   anchor: AnchorRect,
   viewport: ViewportSize,

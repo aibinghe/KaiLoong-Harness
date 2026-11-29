@@ -8,7 +8,8 @@ Install Git for Windows and Node.js 22.12 or later in the Node 22 release line. 
 
 ```powershell
 npm ci
-npm run dev:desktop
+npm run dev:desktop # Community
+npm run dev:desktop:official # Official
 ```
 
 The terminal uses Windows PowerShell 5.1 by default. To use PowerShell 7, set the executable before starting Desktop:
@@ -27,11 +28,13 @@ Build on a Windows x64 machine:
 ```powershell
 npm run package:win --workspace @fluxagent/desktop
 npm run verify:desktop:package
+npm run package:win:official --workspace @fluxagent/desktop
+npm run verify:desktop:package -- --edition=official
 ```
 
 Hidden profile acceptance against the packaged app needs the account service and runs from the private FluxAgent Cloud repository (`npm run qa:profiles -- --packaged`).
 
-The NSIS installer is written under `release`. It supports choosing the installation directory and creating desktop and Start Menu shortcuts. An installed application does not require Node.js, Git, or a separate ripgrep installation. Git is needed only for Git-backed workspace operations. Native dependency rebuilds may require Visual Studio Build Tools with the Desktop development with C++ workload and Python.
+The Community NSIS installer is written under `release/community`. The Official installer is written under `release`. It supports choosing the installation directory and creating desktop and Start Menu shortcuts. An installed application does not require Node.js, Git, or a separate ripgrep installation. Git is needed only for Git-backed workspace operations. Native dependency rebuilds may require Visual Studio Build Tools with the Desktop development with C++ workload and Python.
 
 Signing certificates are not included. Local builds and CI installers are unsigned unless signing credentials are configured; they are validation builds, not a signed public release. Windows ARM64 has not been qualified by the x64 CI job.
 

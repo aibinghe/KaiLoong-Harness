@@ -140,6 +140,43 @@ async function runChecks() {
     check(afterLateRead.open === false, 'a late settings response cannot reopen the closed overlay', afterLateRead)
     records.push({ case: 'close-during-delayed-load', pending, closed, afterLateRead })
     await shot('after-delayed-load-exit')
+    if (!baseline) {
+      await fresh()
+      await open('general')
+      const motionPreference = value => window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value }],
+      })
+      await motionPreference('no-preference')
+      await evaluate(`(() => {
+        settingsNavigationQa.reveals = []
+        const animate = Element.prototype.animate
+        Element.prototype.animate = function (frames, timing) {
+          const animation = animate.call(this, frames, timing)
+          if (animation.id === 'fluxagent-view-change') settingsNavigationQa.reveals.push({
+            section: this.dataset.section, target: this.className, duration: timing.duration,
+            opacity: frames.map(frame => frame.opacity), moves: frames.some(frame => 'transform' in frame),
+          })
+          return animation
+        }
+      })()`)
+      await evaluate('settingsQa.setDelay(450)')
+      await click('.preferences-sidebar [data-section="models"]')
+      await click('.preferences-sidebar [data-section="appearance"]')
+      await until("document.querySelector('.preferences-content').dataset.section === 'appearance'", 'newest settings selection')
+      await click('.preferences-sidebar [data-section="appearance"]')
+      await pause(500)
+      const reveals = await evaluate('settingsNavigationQa.reveals')
+      const first = reveals[0]
+      check(reveals.length === 1 && first?.section === 'appearance' && first.target === 'preferences-content'
+        && first.duration === 120 && first.opacity[0] > .8 && first.opacity[1] === 1 && !first.moves,
+      'only the latest selected contents fade, including after reselect and a late model response', reveals)
+      await motionPreference('reduce')
+      await click('.preferences-sidebar [data-section="about"]')
+      const reduced = await state()
+      check(reduced.section === 'about' && await evaluate('settingsNavigationQa.reveals.length') === 1,
+        'reduced motion changes settings pages immediately', reduced)
+      records.push({ case: 'selection-motion', reveals, reduced })
+    }
     check(errors.length === 0, 'renderer has no unhandled close errors', errors)
     const report = { ok: failures.length === 0, cases: records.length, checks, failures, errors, records, screenshots, realPointerClicks: true, nativeEscapeKey: true }
     writeFileSync(join(output, 'result.json'), JSON.stringify(report, null, 2))

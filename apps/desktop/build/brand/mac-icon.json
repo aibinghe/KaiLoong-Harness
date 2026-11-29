@@ -1,0 +1,23 @@
+{
+  "fill-specializations": [
+    { "value": { "solid": "srgb:0.96078,0.96078,0.95294,1.00000" } },
+    { "appearance": "dark", "value": "automatic" }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "fill-specializations": [
+            { "value": { "solid": "srgb:0.04706,0.05098,0.05882,1.00000" } },
+            { "appearance": "dark", "value": { "solid": "srgb:0.95686,0.96078,0.96863,1.00000" } }
+          ],
+          "glass": false,
+          "image-name": "mark.png",
+          "name": "FluxAgent mark"
+        }
+      ],
+      "specular": false
+    }
+  ],
+  "supported-platforms": { "squares": ["macOS"] }
+}

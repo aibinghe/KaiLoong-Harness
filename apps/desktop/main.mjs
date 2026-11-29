@@ -1,11 +1,13 @@
 import { registerVisualizationScheme, installVisualizationProtocol, guardVisualizationNavigation } from './visualizationProtocol.mjs'
 import { WorkspaceTextFiles } from './workspaceTextFiles.ts'
+import { registerVpsWorkspaceCapability } from './vpsWorkspaceCapability.ts'
 import { shutdownDesktopResources } from './desktopShutdown.ts'
 import { readModelConfiguration } from '@fluxos/platform/modelConfigurationStorage'
 import { app, BrowserWindow, dialog, ipcMain as electronIpcMain, Menu, nativeImage, nativeTheme, Notification, shell, protocol } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { translateForLocale } from '@fluxagent/i18n'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { Worker } from 'node:worker_threads'
 import { mkdir, readFile, realpath, rm, stat } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
 import { basename, dirname, extname, join, resolve } from 'node:path'
@@ -19,6 +21,7 @@ import { BrowserSystem } from './browser/browserSystem.ts'
 import { ComputerSystem } from './computer/computerSystem.ts'
 import { ComputerActivityOverlay, classifyComputerOverlayRuntimeEvent } from './computer/computerActivityOverlay.ts'
 import { desktopAppRoot } from './desktopPaths.ts'
+import { readBuiltDesktopEdition } from './desktopEdition.mjs'
 import { DesktopTerminalSystem } from './terminal/terminalSystem.ts'
 import { DesktopRemoteHostManager } from './remote/remoteHostManager.ts'
 import { taskCompletionNotificationDelivery, taskCompletionNotificationPresentation } from './taskCompletionNotification.ts'
@@ -64,6 +67,7 @@ function interfaceLocaleForLanguage(language) {
 let desktopInterfaceLocale = interfaceLocaleForLanguage(preferredSystemLanguage())
 let rendererInterfaceLocaleSet = false
 const mainT = (key, values = {}) => translateForLocale(desktopInterfaceLocale, key, values)
+const desktopWindowBackground = theme => theme === 'dark' ? '#171717' : '#f5f5f3'
 const desktopDirectory = desktopAppRoot
 const repositoryRoot = resolve(desktopDirectory, '..', '..')
 const rendererEntryPath = app.isPackaged
@@ -76,11 +80,15 @@ const remoteMobileRoot = app.isPackaged
   ? join(process.resourcesPath, 'remote-mobile')
   : join(repositoryRoot, 'apps', 'remote-mobile', 'dist')
 
-app.setName('FluxAgent')
-// Hidden fixtures must also isolate product credentials, beyond local workspace paths.
-const qaUserDataPath = hiddenQaWindow && app.commandLine.getSwitchValue('user-data-dir')
-if (qaUserDataPath) app.setPath('userData', resolve(qaUserDataPath))
-if (process.platform === 'win32') app.setAppUserModelId('dev.fluxagent.desktop')
+const edition = readBuiltDesktopEdition(desktopDirectory)
+app.setName(edition.productName)
+const isolatedUserDataPath = (!app.isPackaged || hiddenQaWindow) && app.commandLine.getSwitchValue('user-data-dir')
+const userDataPath = isolatedUserDataPath ? resolve(isolatedUserDataPath) : join(app.getPath('appData'), edition.productName)
+mkdirSync(userDataPath, { recursive: true, mode: 0o700 })
+app.setPath('userData', userDataPath)
+app.setPath('sessionData', userDataPath)
+const configRoot = resolve(process.env.FLUXAGENT_CONFIG_DIR || join(homedir(), edition.configDirectory))
+if (process.platform === 'win32') app.setAppUserModelId(edition.appId)
 const ownsSingleInstanceLock = app.requestSingleInstanceLock()
 if (!ownsSingleInstanceLock) app.quit()
 
@@ -94,6 +102,7 @@ if (app.isPackaged) {
 let mainWindow
 let runtimeHost
 let runtimeHostPromise
+let pendingVpsNavigation
 let desktopAccountClient
 let desktopProductModelsPromise
 const desktopUserActivityStores = new Map()
@@ -181,8 +190,16 @@ function broadcastRuntimeEvent(event) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:runtime-event', event)
 }
 
+async function requestConversationStop(host, conversationId) {
+  const browser = browserSystems.get(conversationId)
+  const computer = computerSystems.get(conversationId)
+  if (!host.stopConversation(conversationId)) return false
+  await Promise.all([browser?.finishTask(), computer?.finishTask()])
+  return true
+}
+
 function conversationTitle(conversationId) {
-  const snapshot = runtimeHost?.getSnapshot()
+  const snapshot = runtimeHost?.getNavigationSnapshot()
   return snapshot?.conversationCatalog?.find(conversation => conversation.id === conversationId)?.title
     || snapshot?.conversations?.find(conversation => conversation.id === conversationId)?.title
 }
@@ -221,7 +238,7 @@ async function revealCompletedTask(conversationId) {
   if (!workbenchWindow) return
   try {
     const host = await getRuntimeHost()
-    const result = await host.switchConversation(conversationId)
+    const result = await host.switchConversation(conversationId, { publishSnapshot: false })
     activateConversationSystems(result.id, result.snapshot)
     if (!workbenchWindow.isDestroyed()) workbenchWindow.webContents.send('desktop:runtime-event', { type: 'snapshot', snapshot: result.snapshot })
   } catch (error) {
@@ -312,12 +329,12 @@ function broadcastTerminalEvent(event) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desktop:terminal-event', event)
 }
 
-function syncComputerActivityOverlay(snapshot = runtimeHost?.getSnapshot()) {
+function syncComputerActivityOverlay(snapshot) {
   if (!computerActivityOverlay || !computerSystem) return
   const computerSnapshot = computerSystem.getSnapshot()
   const active = computerSnapshot.sessionActive || computerSnapshot.handoffActive
   const request = active
-    ? snapshot?.runtime?.pendingRequests?.find(candidate => candidate.kind === 'permission')
+    ? (snapshot?.runtime?.pendingRequests ?? runtimeHost?.getPendingInteractionRequests())?.find(candidate => candidate.kind === 'permission')
     : undefined
   computerActivityOverlay.sync(computerSnapshot, request ? {
     id: request.id,
@@ -381,7 +398,7 @@ function ensureConversationSystems(conversationId, workspaceOverlayRoot) {
   return { browser, computer }
 }
 
-function activateConversationSystems(conversationId, snapshot = runtimeHost?.getSnapshot()) {
+function activateConversationSystems(conversationId, snapshot) {
   if (!conversationId || !mainWindow || mainWindow.isDestroyed()) return
   if (activeConversationId && activeConversationId !== conversationId) {
     browserSystems.get(activeConversationId)?.setPresentationEnabled(false)
@@ -466,13 +483,22 @@ function listImportedProfileConversations(context) {
   )).filter(Boolean)
 }
 
+function recoverProfileConversations(root) {
+  return new Promise((resolveRecovery, rejectRecovery) => {
+    const worker = new Worker(join(desktopDirectory, 'generated', 'profileRecoveryWorker.mjs'), { workerData: root })
+    worker.once('error', rejectRecovery)
+    worker.once('exit', code => {
+      if (code === 0) resolveRecovery()
+      else rejectRecovery(new Error(`Conversation recovery worker exited with code ${code}`))
+    })
+  })
+}
+
 async function getActiveProfileContext() {
   requireProfileFeature('conversationDataV2')
   if (activeProfileContext) return activeProfileContext
   if (!profileInitializationPromise) {
     profileInitializationPromise = Promise.resolve().then(async () => {
-      const configRoot = resolve(process.env.FLUXAGENT_CONFIG_DIR || join(homedir(), '.fluxagent'))
-      const userDataPath = app.getPath('userData')
       const registry = new InstallationProfileRegistry(configRoot, {
         deviceRoot: join(userDataPath, 'device'),
       })
@@ -482,17 +508,11 @@ async function getActiveProfileContext() {
       }).recoverTransactions()
       new ProfileLifecycleCoordinator({ registry }).recoverTransactions()
       const context = registry.activeContext()
-      new ConversationRepositoryV2(context.storage.conversationsV2Root).recoverInterruptedConversations()
+      await recoverProfileConversations(context.storage.conversationsV2Root)
       registry.setState(context.profile.id, 'ready')
       const readyContext = registry.activeContext()
-      configureActiveProfilePaths({
-        configRoot: readyContext.storage.configRoot,
-        conversationsRoot: readyContext.storage.conversationsRoot,
-        userSkillsRoot: readyContext.storage.userSkillsRoot,
-        globalMcpSettingsPath: readyContext.storage.settingsPath,
-      })
       profileRegistry = registry
-      activeProfileContext = readyContext
+      applyActiveProfileContext(readyContext)
       return readyContext
     }).catch(error => {
       profileInitializationPromise = null
@@ -724,10 +744,11 @@ async function getRuntimeHost() {
         getActiveProfileContext(),
       ])
         .then(async ([, profileContext]) => DesktopRuntimeHost.create(unscopedWorkspacePath(), {
-          productModels: await getDesktopProductModels(),
+          productModels: edition.accountEnabled ? await getDesktopProductModels() : undefined,
           registerSystemPlugins,
+          registerWorkspaceManagement,
           profileStorage: profileContext.storage,
-          onUsageEvent: recordDesktopUserActivity,
+          onUsageEvent: edition.accountEnabled ? recordDesktopUserActivity : undefined,
           unscopedWorkspacePath: unscopedWorkspacePath(),
         }))
         .then(async host => {
@@ -773,6 +794,8 @@ async function startNewConversation() {
 }
 
 async function chooseWorkspace() {
+  const host = await getRuntimeHost()
+  if (host.activeVpsId) throw new Error(mainT('desktop.vps.chooseThroughLocation'))
   const result = await dialog.showOpenDialog(mainWindow, {
     title: mainT('desktop.dialog.chooseWorkspace'),
     buttonLabel: mainT('desktop.dialog.chooseFolder'),
@@ -780,7 +803,7 @@ async function chooseWorkspace() {
   })
   const workspacePath = result.canceled ? null : result.filePaths[0] || null
   if (!workspacePath) return null
-  const host = await getRuntimeHost()
+  if (host.activeVpsId) throw new Error(mainT('desktop.vps.chooseThroughLocation'))
   try {
     return await host.setWorkspace(workspacePath)
   } finally {
@@ -878,6 +901,7 @@ async function activateLocalProfile(profileId) {
 }
 
 async function shutdownDesktopApplication() {
+  await profileInitializationPromise?.catch(() => undefined)
   await shutdownDesktopResources({
     runtime: () => resetRuntimeHost(),
     activity: async () => { await Promise.all([...desktopUserActivityStores.values()].map(pending => pending.then(store => store.snapshot()))) },
@@ -955,9 +979,9 @@ function createWindow() {
     height: 940,
     minWidth: 1120,
     minHeight: 720,
-    title: 'FluxAgent',
+    title: edition.productName,
     icon: productIconPath,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#181818' : '#f4f5f4',
+    backgroundColor: desktopWindowBackground(nativeTheme.shouldUseDarkColors ? 'dark' : 'light'),
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: process.platform === 'darwin' ? { x: 18, y: 18 } : undefined,
     webPreferences: {
@@ -970,8 +994,10 @@ function createWindow() {
       allowRunningInsecureContent: false,
       webviewTag: false,
       preload: join(desktopDirectory, 'preload.cjs'),
+      additionalArguments: [`--fluxagent-desktop-edition=${edition.id}`],
     },
   })
+  mainWindow.on('page-title-updated', event => event.preventDefault())
   mainWindow.once('ready-to-show', () => {
     if (!hiddenQaWindow && mainWindow && !mainWindow.isDestroyed()) mainWindow.show()
   })
@@ -1203,72 +1229,74 @@ ipcMain.handle('desktop:profiles-list', async () => {
     transitionBlocker: profileLifecycleTransitionBlocker(),
   }
 })
-ipcMain.handle('desktop:account-local', async () => getDesktopAccountClient().localSnapshot())
-ipcMain.handle('desktop:account-get', async () => getDesktopAccountClient().snapshot())
-ipcMain.handle('desktop:account-browser-start', async (_event, mode) => {
-  if (!['login', 'register'].includes(mode)) throw new Error(mainT('desktop.main.error.loginModeInvalid'))
-  const result = await getDesktopAccountClient().startBrowser(mode)
-  try { if (!hiddenQaWindow) await shell.openExternal(result.authorizeUrl) } catch (error) { getDesktopAccountClient().cancelBrowser(); throw error }
-  return { expiresAt: result.expiresAt }
-})
-ipcMain.handle('desktop:account-browser-poll', async () => {
-  const result = await getDesktopAccountClient().pollBrowser()
-  if (!result.pending && result.snapshot?.user) await desktopProductModelsPromise?.then(models => models.invalidate())
-  return result
-})
-ipcMain.handle('desktop:account-browser-cancel', async () => getDesktopAccountClient().cancelBrowser())
-ipcMain.handle('desktop:account-reset-page', async () => {
-  const origin = getDesktopAccountClient().origin
-  if (!origin) throw new Error(mainT('desktop.main.error.accountServiceUnavailable'))
-  await shell.openExternal(`${origin}/reset`)
-})
-// Account-center pages the desktop links to; the page name is checked, never used as a path.
-const ACCOUNT_PAGES = { subscription: '/account/subscription', credits: '/account/credits', usage: '/account/usage', rates: '/account/rates' }
-ipcMain.handle('desktop:account-page', async (_event, page) => {
-  const origin = getDesktopAccountClient().origin
-  if (!origin) throw new Error(mainT('desktop.main.error.accountServiceUnavailable'))
-  if (!Object.hasOwn(ACCOUNT_PAGES, page)) throw new Error('账号中心页面无效')
-  await shell.openExternal(`${origin}${ACCOUNT_PAGES[page]}`)
-})
-// The welcome page and the workbench share one window size; only the native background follows the app theme.
-ipcMain.handle('desktop:window-theme', (_event, theme) => {
-  if (mainWindow && !mainWindow.isDestroyed() && ['light', 'dark'].includes(theme)) mainWindow.setBackgroundColor(theme === 'dark' ? '#181818' : '#f4f5f4')
-})
-ipcMain.handle('desktop:account-update', async (_event, patch) => getDesktopAccountClient().update({ displayName: patch?.displayName }))
-ipcMain.handle('desktop:account-signout-all', async () => {
-  const result = await getDesktopAccountClient().signOutAll()
-  await desktopProductModelsPromise?.then(models => models.invalidate())
-  return result
-})
-ipcMain.handle('desktop:account-signout', async () => {
-  const result = await getDesktopAccountClient().signOut()
-  await desktopProductModelsPromise?.then(models => models.invalidate())
-  return result
-})
-ipcMain.handle('desktop:account-github-start', async (_event, link) => {
-  if (link !== true) throw new Error(mainT('desktop.main.error.githubLoginFromAccountPage'))
-  const result = await getDesktopAccountClient().startGithub(true)
-  try { await shell.openExternal(result.authorizeUrl) } catch (error) { getDesktopAccountClient().cancelGithub(); throw error }
-  return { expiresAt: result.expiresAt }
-})
-ipcMain.handle('desktop:account-github-poll', async () => getDesktopAccountClient().pollGithub())
-ipcMain.handle('desktop:account-github-cancel', async () => getDesktopAccountClient().cancelGithub())
-ipcMain.handle('desktop:user-activity', async () => (await getDesktopUserActivityStore()).snapshot())
-ipcMain.handle('desktop:account-avatar', async () => {
-  const selected = await dialog.showOpenDialog(mainWindow, {
-    title: mainT('desktop.dialog.chooseAvatar'), buttonLabel: mainT('desktop.dialog.useAvatar'), properties: ['openFile'],
-    filters: [{ name: mainT('desktop.dialog.imageFiles'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
+if (edition.accountEnabled) {
+  ipcMain.handle('desktop:account-local', async () => getDesktopAccountClient().localSnapshot())
+  ipcMain.handle('desktop:account-get', async () => getDesktopAccountClient().snapshot())
+  ipcMain.handle('desktop:account-browser-start', async (_event, mode) => {
+    if (!['login', 'register'].includes(mode)) throw new Error(mainT('desktop.main.error.loginModeInvalid'))
+    const result = await getDesktopAccountClient().startBrowser(mode)
+    try { if (!hiddenQaWindow) await shell.openExternal(result.authorizeUrl) } catch (error) { getDesktopAccountClient().cancelBrowser(); throw error }
+    return { expiresAt: result.expiresAt }
   })
-  if (selected.canceled || !selected.filePaths[0]) return null
-  const source = selected.filePaths[0]
-  if ((await stat(source)).size > 10 * 1024 * 1024) throw new Error(mainT('desktop.main.error.avatarTooLarge'))
-  const image = nativeImage.createFromPath(source)
-  if (image.isEmpty()) throw new Error(mainT('desktop.main.error.avatarUnreadable'))
-  const { width, height } = image.getSize()
-  const side = Math.min(width, height)
-  const avatar = image.crop({ x: Math.floor((width - side) / 2), y: Math.floor((height - side) / 2), width: side, height: side })
-    .resize({ width: 256, height: 256, quality: 'best' }).toPNG()
-  return getDesktopAccountClient().update({ avatarDataUrl: `data:image/png;base64,${avatar.toString('base64')}` })
+  ipcMain.handle('desktop:account-browser-poll', async () => {
+    const result = await getDesktopAccountClient().pollBrowser()
+    if (!result.pending && result.snapshot?.user) await desktopProductModelsPromise?.then(models => models.invalidate())
+    return result
+  })
+  ipcMain.handle('desktop:account-browser-cancel', async () => getDesktopAccountClient().cancelBrowser())
+  ipcMain.handle('desktop:account-reset-page', async () => {
+    const origin = getDesktopAccountClient().origin
+    if (!origin) throw new Error(mainT('desktop.main.error.accountServiceUnavailable'))
+    await shell.openExternal(`${origin}/reset`)
+  })
+  // Account-center pages the desktop links to; the page name is checked, never used as a path.
+  const ACCOUNT_PAGES = { subscription: '/account/subscription', credits: '/account/credits', usage: '/account/usage', rates: '/account/rates' }
+  ipcMain.handle('desktop:account-page', async (_event, page) => {
+    const origin = getDesktopAccountClient().origin
+    if (!origin) throw new Error(mainT('desktop.main.error.accountServiceUnavailable'))
+    if (!Object.hasOwn(ACCOUNT_PAGES, page)) throw new Error('账号中心页面无效')
+    await shell.openExternal(`${origin}${ACCOUNT_PAGES[page]}`)
+  })
+  ipcMain.handle('desktop:account-update', async (_event, patch) => getDesktopAccountClient().update({ displayName: patch?.displayName }))
+  ipcMain.handle('desktop:account-signout-all', async () => {
+    const result = await getDesktopAccountClient().signOutAll()
+    await desktopProductModelsPromise?.then(models => models.invalidate())
+    return result
+  })
+  ipcMain.handle('desktop:account-signout', async () => {
+    const result = await getDesktopAccountClient().signOut()
+    await desktopProductModelsPromise?.then(models => models.invalidate())
+    return result
+  })
+  ipcMain.handle('desktop:account-github-start', async (_event, link) => {
+    if (link !== true) throw new Error(mainT('desktop.main.error.githubLoginFromAccountPage'))
+    const result = await getDesktopAccountClient().startGithub(true)
+    try { await shell.openExternal(result.authorizeUrl) } catch (error) { getDesktopAccountClient().cancelGithub(); throw error }
+    return { expiresAt: result.expiresAt }
+  })
+  ipcMain.handle('desktop:account-github-poll', async () => getDesktopAccountClient().pollGithub())
+  ipcMain.handle('desktop:account-github-cancel', async () => getDesktopAccountClient().cancelGithub())
+  ipcMain.handle('desktop:user-activity', async () => (await getDesktopUserActivityStore()).snapshot())
+  ipcMain.handle('desktop:account-avatar', async () => {
+    const selected = await dialog.showOpenDialog(mainWindow, {
+      title: mainT('desktop.dialog.chooseAvatar'), buttonLabel: mainT('desktop.dialog.useAvatar'), properties: ['openFile'],
+      filters: [{ name: mainT('desktop.dialog.imageFiles'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
+    })
+    if (selected.canceled || !selected.filePaths[0]) return null
+    const source = selected.filePaths[0]
+    if ((await stat(source)).size > 10 * 1024 * 1024) throw new Error(mainT('desktop.main.error.avatarTooLarge'))
+    const image = nativeImage.createFromPath(source)
+    if (image.isEmpty()) throw new Error(mainT('desktop.main.error.avatarUnreadable'))
+    const { width, height } = image.getSize()
+    const side = Math.min(width, height)
+    const avatar = image.crop({ x: Math.floor((width - side) / 2), y: Math.floor((height - side) / 2), width: side, height: side })
+      .resize({ width: 256, height: 256, quality: 'best' }).toPNG()
+    return getDesktopAccountClient().update({ avatarDataUrl: `data:image/png;base64,${avatar.toString('base64')}` })
+  })
+}
+// Keep the native window background aligned with the rendered workbench and welcome page.
+ipcMain.handle('desktop:window-theme', (_event, theme) => {
+  if (mainWindow && !mainWindow.isDestroyed() && ['light', 'dark'].includes(theme)) mainWindow.setBackgroundColor(desktopWindowBackground(theme))
 })
 ipcMain.handle('desktop:profile-create', async (_event, input) => {
   requireProfileFeature('profileCenterV2')
@@ -1581,13 +1609,16 @@ ipcMain.handle('desktop:save-settings', async (_event, update) => (
     }
   })()
 ))
-ipcMain.handle('desktop:get-host-preferences', async () => desktopHostPreferences)
+ipcMain.handle('desktop:get-host-preferences', async () => {
+  await getActiveProfileContext()
+  return desktopHostPreferences
+})
 ipcMain.handle('desktop:save-host-preferences', async (_event, preferences) => {
   desktopHostPreferences = saveDesktopHostPreferences(await desktopHostPreferencesPath(), preferences)
   return desktopHostPreferences
 })
 ipcMain.handle('desktop:list-commands', async () => (await getRuntimeHost()).listCommands())
-ipcMain.handle('desktop:execute-command', async (_event, command) => {
+ipcMain.handle('desktop:execute-command', async (_event, command, conversationId) => {
   const commandId = requireText(command, 'command')
   if (commandId === 'flow.export') {
     const result = await dialog.showSaveDialog({
@@ -1599,7 +1630,12 @@ ipcMain.handle('desktop:execute-command', async (_event, command) => {
     const path = (await getRuntimeHost()).exportRecoveryBundle(result.filePath)
     return { message: mainT('desktop.main.error.recoveryExported', { path }) }
   }
-  return (await getRuntimeHost()).executeCommand(commandId)
+  const host = await getRuntimeHost()
+  if (commandId === 'run.stop') {
+    const stopped = await requestConversationStop(host, requireText(conversationId, 'conversationId'))
+    return { message: mainT(stopped ? 'taskRun.phase.stopping' : 'command.run.stop.idle') }
+  }
+  return host.executeCommand(commandId)
 })
 ipcMain.handle('desktop:submit-prompt', async (_event, prompt, attachments, capabilities) => {
   const host = await getRuntimeHost()
@@ -1638,27 +1674,53 @@ ipcMain.handle('desktop:browser-set-bounds', (_event, bounds) => {
     height: Number(bounds.height) || 0,
   })
 })
-ipcMain.handle('desktop:terminal-list', () => requireTerminalSystem().list())
+async function terminalForCurrentLocation(sessionId) {
+  const host = await getRuntimeHost()
+  const system = requireTerminalSystem()
+  const id = requireText(sessionId, 'sessionId')
+  if (!system.list().some(session => session.id === id && session.workspaceId === host.activeVpsId)) {
+    throw new Error(mainT('desktop.vps.terminalLocationChanged'))
+  }
+  return { system, id }
+}
+
+ipcMain.handle('desktop:terminal-list', async () => {
+  const host = await getRuntimeHost()
+  return requireTerminalSystem().list().filter(session => session.workspaceId === host.activeVpsId)
+})
 ipcMain.handle('desktop:terminal-create', async (_event, dimensions) => {
-  const snapshot = (await getRuntimeHost()).getSnapshot()
+  const host = await getRuntimeHost()
+  host.assertVpsAccess()
+  const workspaceId = host.activeVpsId
+  const remote = workspaceId ? host.vpsWorkspaces.terminal(workspaceId) : undefined
   return requireTerminalSystem().create({
-    cwd: snapshot.workspace.path,
+    cwd: remote ? unscopedWorkspacePath() : host.activeWorkspacePath,
+    remote,
+    workspaceId,
+    validate: () => {
+      host.assertVpsAccess()
+      if (host.activeVpsId !== workspaceId) throw new Error(mainT('desktop.vps.terminalLocationChanged'))
+    },
     cols: dimensions?.cols,
     rows: dimensions?.rows,
   })
 })
-ipcMain.handle('desktop:terminal-read', (_event, sessionId, sinceSeq) => (
-  requireTerminalSystem().read(requireText(sessionId, 'sessionId'), sinceSeq)
-))
-ipcMain.handle('desktop:terminal-write', (_event, sessionId, data) => (
-  requireTerminalSystem().write(requireText(sessionId, 'sessionId'), typeof data === 'string' ? data : '')
-))
-ipcMain.handle('desktop:terminal-resize', (_event, sessionId, cols, rows) => (
-  requireTerminalSystem().resize(requireText(sessionId, 'sessionId'), cols, rows)
-))
-ipcMain.handle('desktop:terminal-close', (_event, sessionId) => (
-  requireTerminalSystem().close(requireText(sessionId, 'sessionId'))
-))
+ipcMain.handle('desktop:terminal-read', async (_event, sessionId, sinceSeq) => {
+  const { system, id } = await terminalForCurrentLocation(sessionId)
+  return system.read(id, sinceSeq)
+})
+ipcMain.handle('desktop:terminal-write', async (_event, sessionId, data) => {
+  const { system, id } = await terminalForCurrentLocation(sessionId)
+  return system.write(id, typeof data === 'string' ? data : '')
+})
+ipcMain.handle('desktop:terminal-resize', async (_event, sessionId, cols, rows) => {
+  const { system, id } = await terminalForCurrentLocation(sessionId)
+  return system.resize(id, cols, rows)
+})
+ipcMain.handle('desktop:terminal-close', async (_event, sessionId) => {
+  const { system, id } = await terminalForCurrentLocation(sessionId)
+  return system.close(id)
+})
 
 async function takeComputerControl() {
   const conversationId = computerLeaseOwnerId || activeConversationId
@@ -1690,7 +1752,7 @@ async function emergencyStopComputerControl() {
   const systems = [...computerSystems.values()]
   for (const browser of browsers) browser.pauseForRuntime()
   for (const system of systems) system.emergencyStop()
-  for (const runtime of host.getSnapshot().conversationRuntimes) host.stopConversation(runtime.conversationId)
+  for (const runtime of host.getNavigationSnapshot().conversationRuntimes) host.stopConversation(runtime.conversationId)
   await Promise.all([
     ...browsers.map(browser => browser.finishTask()),
     ...systems.map(system => system.finishTask()),
@@ -1701,13 +1763,13 @@ async function emergencyStopComputerControl() {
 
 async function resolveRuntimeRequest(requestId, response) {
   const host = await getRuntimeHost()
-  const request = host.getSnapshot().runtime.pendingRequests.find(candidate => candidate.id === requestId)
+  const request = host.getPendingInteractionRequests().find(candidate => candidate.id === requestId)
   if (!request) return false
   if (request.kind === 'permission' && COMPUTER_APPROVAL_RESTORE_TOOLS.has(request.toolName || '') && response !== 'deny') {
     await requireComputerSystem().restoreObservedTargetAfterApproval()
   }
   const resolved = host.resolveRequest(requestId, response)
-  syncComputerActivityOverlay(host.getSnapshot())
+  syncComputerActivityOverlay()
   return resolved
 }
 
@@ -1737,13 +1799,9 @@ ipcMain.handle('desktop:computer-relaunch', () => relaunchDesktopApplication())
 ipcMain.handle('desktop:computer-take-control', () => takeComputerControl())
 ipcMain.handle('desktop:computer-resume-control', () => resumeComputerControl())
 ipcMain.handle('desktop:computer-emergency-stop', () => emergencyStopComputerControl())
-ipcMain.handle('desktop:stop', async () => {
+ipcMain.handle('desktop:stop', async (_event, conversationId) => {
   const host = await getRuntimeHost()
-  const conversationId = activeConversationId || host.getSnapshot().conversation.id
-  const stopped = host.stopConversation(conversationId)
-  if (browserSystem) await browserSystem.finishTask()
-  if (computerSystem) await computerSystem.finishTask()
-  return stopped
+  return requestConversationStop(host, requireText(conversationId, 'conversationId'))
 })
 ipcMain.handle('desktop:pause', async () => {
   const host = await getRuntimeHost()
@@ -1785,8 +1843,8 @@ ipcMain.handle('desktop:new-project-conversation', async (_event, id) => {
   }
 })
 ipcMain.handle('desktop:switch-conversation', async (_event, id) => {
-  const result = await (await getRuntimeHost()).switchConversation(requireText(id, 'conversationId'))
-  activateConversationSystems(result.id)
+  const result = await (await getRuntimeHost()).switchConversation(requireText(id, 'conversationId'), { publishSnapshot: false })
+  activateConversationSystems(result.id, result.snapshot)
   return result
 })
 ipcMain.handle('desktop:delete-conversation', async (_event, id) => {
@@ -1801,33 +1859,39 @@ ipcMain.handle('desktop:delete-conversation', async (_event, id) => {
 ipcMain.handle('desktop:rename-conversation', async (_event, id, title) => (
   (await getRuntimeHost()).renameConversation(requireText(id, 'conversationId'), requireText(title, 'title'))
 ))
+async function localGitHost() {
+  const host = await getRuntimeHost()
+  if (host.activeVpsId) throw new Error(mainT('desktop.vps.gitThroughTerminal'))
+  return host
+}
+
 ipcMain.handle('desktop:git-stage', async (_event, paths) => (
-  (await getRuntimeHost()).stageGit(requireTextArray(paths, 'paths'))
+  (await localGitHost()).stageGit(requireTextArray(paths, 'paths'))
 ))
 ipcMain.handle('desktop:git-unstage', async (_event, paths) => (
-  (await getRuntimeHost()).unstageGit(requireTextArray(paths, 'paths'))
+  (await localGitHost()).unstageGit(requireTextArray(paths, 'paths'))
 ))
 ipcMain.handle('desktop:git-commit', async (_event, message, paths) => (
-  (await getRuntimeHost()).commitGit(requireText(message, 'message'), paths === undefined ? undefined : requireTextArray(paths, 'paths'))
+  (await localGitHost()).commitGit(requireText(message, 'message'), paths === undefined ? undefined : requireTextArray(paths, 'paths'))
 ))
 ipcMain.handle('desktop:git-create-branch', async (_event, name, startPoint) => (
-  (await getRuntimeHost()).createGitBranch(requireText(name, 'name'), typeof startPoint === 'string' && startPoint.trim() ? startPoint.trim() : undefined)
+  (await localGitHost()).createGitBranch(requireText(name, 'name'), typeof startPoint === 'string' && startPoint.trim() ? startPoint.trim() : undefined)
 ))
 ipcMain.handle('desktop:git-switch-branch', async (_event, name) => (
-  (await getRuntimeHost()).switchGitBranch(requireText(name, 'name'))
+  (await localGitHost()).switchGitBranch(requireText(name, 'name'))
 ))
 ipcMain.handle('desktop:git-restore', async (_event, paths, source) => (
-  (await getRuntimeHost()).restoreGit(requireTextArray(paths, 'paths'), typeof source === 'string' && source.trim() ? source.trim() : undefined)
+  (await localGitHost()).restoreGit(requireTextArray(paths, 'paths'), typeof source === 'string' && source.trim() ? source.trim() : undefined)
 ))
 ipcMain.handle('desktop:git-push', async (_event, remote, branch, setUpstream) => (
-  (await getRuntimeHost()).pushGit(
+  (await localGitHost()).pushGit(
     typeof remote === 'string' && remote.trim() ? remote.trim() : undefined,
     typeof branch === 'string' && branch.trim() ? branch.trim() : undefined,
     setUpstream === true,
   )
 ))
 ipcMain.handle('desktop:git-diff', async (_event, path, scope) => (
-  (await getRuntimeHost()).readGitDiff(
+  (await localGitHost()).readGitDiff(
     typeof path === 'string' && path.trim() ? path.trim() : undefined,
     ['working', 'staged', 'all'].includes(scope) ? scope : 'working',
   )
@@ -1855,30 +1919,160 @@ ipcMain.handle('desktop:remove-project', async (_event, id) => (
   (await getRuntimeHost()).removeProject(requireText(id, 'workspace id'))
 ))
 
+function assertVpsToolSource(host, conversationId, signal) {
+  signal?.throwIfAborted()
+  if (runtimeHost !== host || host.activeConversationId !== conversationId) {
+    throw new Error(mainT('desktop.vps.agentSourceChanged'))
+  }
+}
+
+async function selectDesktopVpsWorkspace(host, id, options) {
+  const snapshot = await host.selectVpsWorkspace(id, options)
+  reconcileConversationSystems(snapshot)
+  return snapshot
+}
+
+async function removeDesktopVpsWorkspace(host, id) {
+  const terminals = terminalSystem
+  const snapshot = await host.removeVpsWorkspace(id, () => {
+    if (terminals?.list().some(session => session.workspaceId === id && session.status !== 'exited')) {
+      throw new Error(mainT('desktop.vps.closeTerminals'))
+    }
+  })
+  for (const session of terminals?.list() ?? []) {
+    if (session.workspaceId === id) await terminals.close(session.id)
+  }
+  reconcileConversationSystems(snapshot)
+  return snapshot
+}
+
+function requestVpsNavigation(host, targetId, conversationId, signal) {
+  const guard = () => assertVpsToolSource(host, conversationId, signal)
+  guard()
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isLoadingMainFrame() || pendingVpsNavigation) {
+    throw new Error(mainT('desktop.vps.agentNavigationUnavailable'))
+  }
+
+  return new Promise((resolve, reject) => {
+    const requestId = randomUUID()
+    function clear() {
+      clearTimeout(timeout)
+      signal?.removeEventListener('abort', abort)
+      if (pendingVpsNavigation?.requestId === requestId) pendingVpsNavigation = undefined
+    }
+    function cancel(error) {
+      clear()
+      reject(error)
+    }
+    const abort = () => cancel(signal?.reason || new Error(mainT('desktop.vps.agentNavigationCancelled')))
+    const timeout = setTimeout(() => cancel(new Error(mainT('desktop.vps.agentNavigationUnavailable'))), 12_000)
+    signal?.addEventListener('abort', abort, { once: true })
+    pendingVpsNavigation = {
+      requestId,
+      async respond(accepted) {
+        if (!accepted) {
+          cancel(new Error(mainT('desktop.vps.agentSourceChanged')))
+          return null
+        }
+        clear()
+        try {
+          guard()
+          const snapshot = await selectDesktopVpsWorkspace(host, targetId, { guard, signal })
+          resolve(snapshot)
+          return snapshot
+        } catch (error) {
+          reject(error)
+          throw error
+        }
+      },
+    }
+    mainWindow.webContents.send('desktop:vps-navigation-requested', { requestId, conversationId })
+  })
+}
+
+function workspaceExecution(snapshot) {
+  const vps = snapshot.workspace.vps
+  return vps ? { id: vps.id, name: vps.name } : { id: 'local', name: mainT('desktop.localExecution') }
+}
+
+function registerWorkspaceManagement(client, host, conversationId) {
+  registerVpsWorkspaceCapability(client, conversationId, {
+    list() {
+      return { execution: workspaceExecution(host.getSnapshot()), hosts: host.vpsWorkspaces.list() }
+    },
+    async add(input, signal) {
+      const guard = () => assertVpsToolSource(host, conversationId, signal)
+      guard()
+      const added = await host.addVpsWorkspace(input, { signal, guard })
+      handleRuntimeEvent({ type: 'snapshot', snapshot: host.getSnapshot() })
+      return added
+    },
+    async remove(id, signal) {
+      assertVpsToolSource(host, conversationId, signal)
+      const snapshot = await removeDesktopVpsWorkspace(host, id)
+      handleRuntimeEvent({ type: 'snapshot', snapshot })
+    },
+    async select(id, signal) {
+      return workspaceExecution(await requestVpsNavigation(host, id, conversationId, signal))
+    },
+  })
+}
+
+ipcMain.handle('desktop:vps-list', async () => (await getRuntimeHost()).vpsWorkspaces.list())
+ipcMain.handle('desktop:vps-add', async (_event, input) => (await getRuntimeHost()).addVpsWorkspace(input))
+ipcMain.handle('desktop:vps-select', async (_event, id) => (
+  selectDesktopVpsWorkspace(await getRuntimeHost(), id === null ? null : requireText(id, 'VPS workspace ID'))
+))
+ipcMain.handle('desktop:vps-remove', async (_event, id) => (
+  removeDesktopVpsWorkspace(await getRuntimeHost(), requireText(id, 'VPS workspace ID'))
+))
+ipcMain.handle('desktop:vps-navigation-respond', (_event, requestId, accepted) => {
+  const request = pendingVpsNavigation
+  if (!request || request.requestId !== requireText(requestId, 'request ID')) return null
+  return request.respond(accepted === true)
+})
+
 const workspaceTextFiles = new WorkspaceTextFiles()
 ipcMain.handle('desktop:workspace-directory', async (_event, path) => {
   const host = await getRuntimeHost()
-  return workspaceTextFiles.list(host.getSnapshot().workspace.path, requireText(path, 'path'))
+  const directory = requireText(path, 'path')
+  return host.activeVpsId
+    ? host.vpsWorkspaces.listFiles(host.activeVpsId, directory)
+    : workspaceTextFiles.list(host.activeWorkspacePath, directory)
 })
 ipcMain.handle('desktop:text-file-external', async (_event, id) => {
   const host = await getRuntimeHost()
-  const path = await workspaceTextFiles.documentPath(host.getSnapshot().workspace.path, requireText(id, 'documentId'))
+  if (host.activeVpsId) throw new Error(mainT('desktop.vps.remoteFile'))
+  const path = await workspaceTextFiles.documentPath(host.activeWorkspacePath, requireText(id, 'documentId'))
   const error = await shell.openPath(path)
   if (error) throw new Error(error)
 })
 ipcMain.handle('desktop:text-file-reveal', async (_event, id) => {
   const host = await getRuntimeHost()
-  shell.showItemInFolder(await workspaceTextFiles.documentPath(host.getSnapshot().workspace.path, requireText(id, 'documentId')))
+  if (host.activeVpsId) throw new Error(mainT('desktop.vps.remoteFile'))
+  shell.showItemInFolder(await workspaceTextFiles.documentPath(host.activeWorkspacePath, requireText(id, 'documentId')))
 })
 ipcMain.handle('desktop:text-file-read', async (_event, path) => {
   const host = await getRuntimeHost()
-  return workspaceTextFiles.read(host.getSnapshot().workspace.path, requireText(path, 'path'))
+  const file = requireText(path, 'path')
+  return host.activeVpsId
+    ? host.vpsWorkspaces.openDocument(host.activeVpsId, file)
+    : workspaceTextFiles.read(host.activeWorkspacePath, file)
 })
 ipcMain.handle('desktop:text-file-save', async (_event, id, content, revision) => {
   const host = await getRuntimeHost()
-  return workspaceTextFiles.save(host.getSnapshot().workspace.path, requireText(id, 'documentId'), content, requireText(revision, 'revision'))
+  host.assertVpsAccess()
+  const document = requireText(id, 'documentId')
+  const expected = requireText(revision, 'revision')
+  return host.activeVpsId
+    ? host.vpsWorkspaces.saveDocument(host.activeVpsId, document, content, expected)
+    : workspaceTextFiles.save(host.activeWorkspacePath, document, content, expected)
 })
-ipcMain.handle('desktop:text-file-close', (_event, id) => workspaceTextFiles.close(requireText(id, 'documentId')))
+ipcMain.handle('desktop:text-file-close', (_event, id) => {
+  const document = requireText(id, 'documentId')
+  workspaceTextFiles.close(document)
+  if (document.startsWith('vps-file-')) runtimeHost?.vpsWorkspaces?.closeDocument(document)
+})
 ipcMain.handle('desktop:preview-artifact', async (_event, id, purpose) => (
   (await getRuntimeHost()).previewArtifact(requireText(id, 'artifactId'), purpose === 'thumbnail' ? 'thumbnail' : 'full')
 ))
@@ -2047,7 +2241,7 @@ function applyProductDockIcon() {
     app.dock.hide()
     return
   }
-  app.dock.setIcon(productIconPath)
+  if (!app.isPackaged) app.dock.setIcon(productIconPath)
   void app.dock.show()
 }
 
@@ -2063,9 +2257,7 @@ if (ownsSingleInstanceLock) app.whenReady().then(async () => {
     desktopInterfaceLocale = interfaceLocaleForLanguage(app.getLocale() || preferredSystemLanguage())
   }
   installVisualizationProtocol(protocol)
-  applyActiveProfileContext(await getActiveProfileContext())
   app.setAboutPanelOptions({ applicationName: 'FluxAgent', applicationVersion: app.getVersion(), copyright: 'FluxAgent' })
-  if (app.isPackaged) await getRemoteHostManager()
   installProductMenu()
   applyProductDockIcon()
   createWindow()
@@ -2073,6 +2265,12 @@ if (ownsSingleInstanceLock) app.whenReady().then(async () => {
     applyProductDockIcon()
     void revealWorkbenchWindow()
   })
+  try {
+    await getActiveProfileContext()
+    if (app.isPackaged && !shutdownPromise) await getRemoteHostManager()
+  } catch (error) {
+    console.error('Failed to initialize desktop profile:', error)
+  }
 })
 
 app.on('window-all-closed', () => {

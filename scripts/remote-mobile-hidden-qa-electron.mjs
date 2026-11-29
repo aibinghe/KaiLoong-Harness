@@ -139,6 +139,24 @@ async function main() {
   diagnosticTimer = setInterval(() => void writeDiagnostic('waiting-for-pairing'), 500)
   await waitFor(`!document.querySelector('#shell-view')?.hidden`, 'encrypted pairing and control claim')
   await waitFor(`document.querySelectorAll('.approval-card').length === 1 && document.querySelectorAll('.artifact-card').length === 1`, 'real snapshot content')
+  const iconExpectations = [
+    ['#sessions-toggle', 'list', 20], ['#sync-button', 'refresh', 20],
+    ['#disconnect-button', 'disconnect', 20], ['#privacy-icon', 'shield', 15],
+    ['#send-button', 'sendUp', 20], ['.artifact-icon', 'file', 20], ['.artifact-download', 'download', 16],
+  ]
+  const checkIcons = async theme => {
+    const icons = await evaluate(`${JSON.stringify(iconExpectations)}.map(([selector]) => {
+      const icon = document.querySelector(selector + ' > svg')
+      if (!icon) return null
+      const { width, height } = icon.getBoundingClientRect()
+      return { name: icon.dataset.fluxIcon, width, height, hidden: icon.getAttribute('aria-hidden'), stroke: icon.getAttribute('stroke') }
+    })`)
+    invariant(iconExpectations.every(([, name, size], index) =>
+      icons[index]?.name === name && icons[index].width === size && icons[index].height === size
+      && icons[index].hidden === 'true' && icons[index].stroke === 'currentColor'),
+    `${theme} product icons have unexpected geometry or semantics: ${JSON.stringify(icons)}`)
+  }
+  await checkIcons('light')
   await evaluate(`document.querySelector('.approval-card')?.scrollIntoView({ block: 'start', inline: 'nearest' })`)
   await new Promise(resolve => setTimeout(resolve, 100))
 
@@ -181,6 +199,7 @@ async function main() {
     ],
   })
   await waitFor(`matchMedia('(prefers-color-scheme: dark)').matches && matchMedia('(prefers-reduced-motion: reduce)').matches`, 'dark reduced-motion media')
+  await checkIcons('dark')
   await evaluate(`document.querySelector('.approval-card')?.scrollIntoView({ block: 'start', inline: 'nearest' })`)
   await new Promise(resolve => setTimeout(resolve, 100))
   const darkReducedMotion = await evaluate(`(() => {

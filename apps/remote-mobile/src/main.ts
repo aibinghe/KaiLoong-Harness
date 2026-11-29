@@ -16,6 +16,7 @@ import { clearConnection, loadConnection, saveConnection } from './vault'
 import { pairingCodeFromUrl } from './pairingLocation'
 import { shouldInvalidateSavedPairing, terminalAuthorizationFailure } from './recoveryPolicy'
 import { applyTranslations, formatDate, formatNumber, getLocale, getLocalePreference, initializeI18n, setLocalePreference, t, type LocalePreference, type MessageKey } from '@fluxagent/i18n'
+import { artifactIconName, createBrandIcon, type BrandIconName } from '@fluxagent/renderer/brandIcons'
 import './styles.css'
 
 initializeI18n()
@@ -42,6 +43,15 @@ const element = <T extends HTMLElement>(id: string) => {
   if (!value) throw new Error(`Missing interface element: ${id}`)
   return value as T
 }
+
+const chromeIcons = {
+  'sessions-toggle': 'list',
+  'sync-button': 'refresh',
+  'disconnect-button': 'disconnect',
+  'privacy-icon': 'shield',
+  'send-button': 'sendUp',
+} satisfies Record<string, BrandIconName>
+for (const [id, name] of Object.entries(chromeIcons)) element(id).replaceChildren(createBrandIcon(name))
 
 const pairView = element<HTMLElement>('pair-view')
 const takeoverView = element<HTMLElement>('takeover-view')
@@ -303,14 +313,6 @@ function renderApprovals(): void {
   }
 }
 
-function artifactIcon(kind: string): string {
-  if (kind === 'image') return '▧'
-  if (kind === 'pdf' || kind === 'document') return '▤'
-  if (kind === 'presentation') return '▣'
-  if (kind === 'spreadsheet') return '▦'
-  return '◇'
-}
-
 function artifactKindLabel(kind: string): string {
   const keys: Record<string, MessageKey> = {
     image: 'remote.artifactKind.image', pdf: 'remote.artifactKind.pdf', document: 'remote.artifactKind.document',
@@ -334,7 +336,7 @@ function renderArtifacts(): void {
     const card = button('', 'artifact-card')
     const icon = document.createElement('span')
     icon.className = 'artifact-icon'
-    icon.textContent = artifactIcon(artifact.kind)
+    icon.append(createBrandIcon(artifactIconName(artifact.kind)))
     const copy = document.createElement('span')
     copy.className = 'artifact-copy'
     const name = document.createElement('strong')
@@ -344,7 +346,7 @@ function renderArtifacts(): void {
     copy.append(name, size)
     const download = document.createElement('span')
     download.className = 'artifact-download'
-    download.textContent = '↓'
+    download.append(createBrandIcon('download'))
     card.append(icon, copy, download)
     card.disabled = !artifact.available
     card.addEventListener('click', () => void downloadArtifact(artifact))

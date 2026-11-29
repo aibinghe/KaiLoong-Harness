@@ -21,6 +21,33 @@ npm run dev:desktop
 
 The checkout command is for a fresh sibling clone. Preserve existing working changes before changing revisions. `package.json` declares `fluxOsRevision` (the immutable CI baseline) and `fluxOsVersion` (the package version); they serve different purposes. Local file dependencies build the current sibling working tree, including dirty changes, so a local build is not proof of a clean pinned build. Record both repository HEADs, dirty state and source/build digests with acceptance evidence.
 
+## Desktop editions
+
+Both editions use the same desktop source. The build records its edition in the app and packaging checks it against the selected application identity.
+
+| | Community (default) | Official |
+| --- | --- | --- |
+| Development | `npm run dev:desktop` | `npm run dev:desktop:official` |
+| Build | `npm run build:desktop` | `npm run build:desktop:official` |
+| Unpacked app | `npm run package:dir --workspace @fluxagent/desktop` | `npm run package:dir:official --workspace @fluxagent/desktop` |
+| App name and ID | FluxAgent Community · `dev.fluxagent.desktop.community` | FluxAgent · `dev.fluxagent.desktop` |
+| Configuration root | `~/.fluxagent-community` | `~/.fluxagent` |
+| Electron data root (macOS) | `~/Library/Application Support/FluxAgent Community` | `~/Library/Application Support/FluxAgent` |
+
+On Windows and Linux, Electron data lives under the corresponding app name in the system application data directory. Each edition uses its own settings, conversations and Electron data. Official uses the existing FluxAgent locations. Use distinct paths when overriding data roots for development or tests.
+
+Community packages go to `release/community/` and Official packages go to `release/`. Use `package:mac`, `package:win` or `package:linux` in the desktop workspace for a native installer. Append `:official` to select Official. Run `npm run verify:desktop:package` for Community and append `-- --edition=official` for Official. Build packages sequentially in one checkout because they share intermediate build files.
+
+## VPS workspaces
+
+Open **Run locally → Add VPS** below the composer and enter the SSH host, user, port, and absolute server directory. FluxAgent checks the connection and directory before saving. Use the same menu to switch locations or remove connections. Switching to local restores the most recent local directory for this app session.
+
+You can also ask the Agent to list, add, remove, or switch VPS workspaces from the selected conversation. For example, “Add staging at deploy@staging.example.com, directory /srv/project.” Workspace changes use the current approval policy. Switching selects the location for new tasks. The calling task stays in its original workspace. Finish active tasks and close terminals on a host before removing its connection.
+
+FluxAgent uses system OpenSSH, your existing SSH keys, and `known_hosts`. For a new server, verify its host key fingerprint in Terminal and complete an SSH login first. For a host alias in SSH config, the form supplies the user and port. The server needs Python 3 and a POSIX shell.
+
+In a VPS workspace, browse and edit UTF-8 files from the directory button and open the built-in SSH terminal. Agent file tools stay within the workspace. Agent shell commands require Full Access and run with the SSH user's permissions. Use the SSH terminal for Git. Conversations and model settings are stored locally, and past tasks remain readable after a connection is removed.
+
 ## Build and validation
 
 Local macOS signing setup requires Homebrew OpenSSL 3 (`brew install openssl@3`). Before packaging, run `node scripts/setup-local-signing.mjs` once to create a local development signing certificate. Official signed and notarized releases still require the appropriate Apple developer credentials.
@@ -35,18 +62,15 @@ npm run test:remote
 npm run verify:boundary
 npm run verify:architecture
 npm run verify:workspace
-npm run package:dir --workspace @fluxagent/desktop
 ```
 
 Desktop uses macOS, Windows and Linux native shells. Signing/notarization requires the appropriate platform and developer credentials. Native computer control currently requires macOS permissions. CI is separated from core CI and pins a core commit; CI success does not substitute for foreground native acceptance.
 
 ## Model connections and accounts
 
-Desktop supports both FluxAgent-managed models and custom API connections. In the model settings, add your own endpoint, API key and model ID, then select the connection from the composer model picker. Custom connections support OpenAI Chat Completions, OpenAI Responses and Anthropic Messages formats. Their inference requests go directly to the configured provider rather than through the FluxAgent managed-model backend. You supply your own provider access and credentials.
+Community opens the workbench without sign-in. Use **Settings → Models → Custom API connections** to add an endpoint, API key and model ID, then select the connection from the composer. Both editions support OpenAI Chat Completions, OpenAI Responses and Anthropic Messages for custom connections. Inference goes directly to the configured provider.
 
-Official accounts (email verification, password sign-in, GitHub OAuth and device sessions) are provided by the separate, private FluxAgent Cloud service; this repository contains only the desktop client side. Desktop defaults to `https://app.starwardcn.com/fluxagent-account`. See [product accounts](docs/architecture/product-accounts.md) for the client contract. For local development, set `FLUXAGENT_ACCOUNT_URL` to a loopback address serving a compatible account API before starting Desktop.
-
-Managed models use the account service's model catalog and authentication. See [managed desktop models](docs/architecture/desktop-managed-models.md) for the two connection paths and backend contract. The current desktop welcome screen still requires an account sign-in to enter the workbench, including when using a custom API connection. This application login requirement is separate from the custom provider's authentication; `FLUXAGENT_ACCOUNT_URL` can point Desktop at a compatible account service.
+Official requires sign-in and supports managed FluxAgent models as well as custom API connections. The private FluxAgent Cloud service handles accounts, GitHub OAuth and device sessions. Official defaults to `https://app.starwardcn.com/fluxagent-account`. For development, `FLUXAGENT_ACCOUNT_URL` can point to a loopback account service. Managed models use that service's catalog and authorization. See [product accounts](docs/architecture/product-accounts.md) and [managed desktop models](docs/architecture/desktop-managed-models.md).
 
 The open-source license covers the repository's source code. Hosted services, model credits, provider credentials and platform signing credentials are not included with a source checkout. Custom model connections do not require FluxAgent-managed model access or credits; managed models require a configured account and model backend.
 

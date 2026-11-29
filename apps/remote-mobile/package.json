@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@fluxagent/i18n": "*",
-    "@fluxagent/remote-protocol": "*"
+    "@fluxagent/remote-protocol": "*",
+    "@fluxagent/renderer": "*"
   },
   "devDependencies": {
     "fake-indexeddb": "6.2.5",

@@ -113,6 +113,18 @@ describe('tool result content', () => {
     expect(host.textContent).toContain('重试前需核验副作用')
   })
 
+  it('renders pytest collection errors separately from individual test counts', () => {
+    const host = view({ data: { kind: 'command', command: 'python3 -m pytest', stdout: '', process: { state: 'exited', exitCode: 2 },
+      expectedExitCodes: [0], verification: { runner: 'pytest', status: 'failed',
+        counts: { total: 0, passed: 0, failed: 0, notRun: 0, failedSuites: 1 },
+        failures: [{ path: 'test_labels.py', message: 'ImportError' }],
+      },
+    } })
+    expect(host.textContent).toContain('1 处收集错误')
+    expect(host.textContent).toContain('test_labels.py')
+    expect(host.textContent).toContain('ImportError')
+  })
+
   it('renders diff directly once and keeps the full-diff action', () => {
     const change = { path: 'src/main.ts', operation: 'edit' as const, addedLines: 2, removedLines: 1, before: 'old', after: 'new' }
     const preview = vi.fn((host: HTMLElement) => { host.textContent = 'src/main.ts +2 −1\n-old\n+new' })

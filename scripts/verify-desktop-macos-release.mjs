@@ -3,6 +3,8 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
+import { desktopBuildEdition } from '../apps/desktop/desktopEdition.mjs'
+
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 function invariant(condition, message) {
@@ -17,7 +19,7 @@ function verifyRegularFile(path, label) {
 }
 
 function discoverMacApp() {
-  const releaseRoot = join(repositoryRoot, 'release')
+  const releaseRoot = join(repositoryRoot, desktopBuildEdition().releaseDirectory)
   if (!existsSync(releaseRoot)) return undefined
   const candidates = readdirSync(releaseRoot, { withFileTypes: true })
     .filter(entry => entry.isDirectory() && entry.name.startsWith('mac'))

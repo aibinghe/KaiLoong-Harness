@@ -5,6 +5,7 @@
 .file-editor-panel { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .file-editor-toolbar { display: flex; min-height: 42px; gap: 8px; align-items: center; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); }
 .file-editor-breadcrumbs { display: flex; min-width: 0; flex: 1; align-items: center; gap: 7px; padding: 3px 8px; overflow: auto; border-radius: var(--radius-search); background: var(--surface-soft); color: var(--muted); white-space: nowrap; scrollbar-width: none; }
+.file-editor-breadcrumbs > .icon-chevron { flex: 0 0 12px; width: 12px; height: 12px; }
 .file-editor-toolbar .file-editor-breadcrumbs button { min-width: max-content; padding: 3px 0; border: 0; font-size: 12px; color: var(--muted); }
 .file-editor-toolbar .file-editor-breadcrumbs button:last-child { color: var(--text); }
 .file-editor-path-popup { position: absolute; z-index: 5; top: 48px; left: 0; width: min(430px, calc(100% - 8px)); max-height: calc(100% - 70px); padding: 5px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-overlay); background: var(--surface-soft); box-shadow: 0 12px 32px #0004; }

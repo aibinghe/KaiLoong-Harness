@@ -5,9 +5,9 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { extractFile } from '@electron/asar'
 import { verifyDesktopAsar } from './verify-desktop-asar.mjs'
+import { desktopBuildEdition, desktopEdition } from '../apps/desktop/desktopEdition.mjs'
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const releaseRoot = join(repositoryRoot, 'release')
 const requiredLicenseSources = [
   ['LICENSE', join(repositoryRoot, 'LICENSE')],
   ['NOTICE', join(repositoryRoot, 'NOTICE')],
@@ -459,11 +459,14 @@ export function desktopPackagePathMatchesPlatform(path, platform) {
   return false
 }
 
-function discoverAsar(platform) {
-  const candidates = walk(releaseRoot).filter(path => basename(path) === 'app.asar')
-  const platformCandidates = candidates.filter(path => desktopPackagePathMatchesPlatform(path, platform))
-  invariant(platformCandidates.length === 1, `expected exactly one ${platform} app.asar under release, found ${platformCandidates.length}`)
-  return platformCandidates[0]
+function discoverAsar(platform, edition) {
+  const root = join(repositoryRoot, edition.releaseDirectory)
+  const packageDirectories = existsSync(root) ? readdirSync(root, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && desktopPackagePathMatchesPlatform(`/${entry.name}/`, platform)) : []
+  const candidates = packageDirectories.flatMap(entry => walk(join(root, entry.name)))
+    .filter(path => basename(path) === 'app.asar')
+  invariant(candidates.length === 1, `expected exactly one ${platform} app.asar for ${edition.id}, found ${candidates.length}`)
+  return candidates[0]
 }
 
 export function verifyDesktopPackage(options = {}) {
@@ -471,10 +474,11 @@ export function verifyDesktopPackage(options = {}) {
   const arch = options.arch ?? process.arch
   invariant(['darwin', 'linux', 'win32'].includes(platform), `unsupported package platform: ${platform}`)
   invariant(['arm64', 'x64'].includes(arch), `unsupported package architecture: ${arch}`)
-  const asarPath = resolve(options.asarPath ?? discoverAsar(platform))
+  const edition = options.edition ? desktopEdition(options.edition) : desktopBuildEdition()
+  const asarPath = resolve(options.asarPath ?? discoverAsar(platform, edition))
   invariant(existsSync(asarPath), `ASAR does not exist: ${asarPath}`)
   invariant(statSync(asarPath).isFile(), `ASAR does not exist: ${asarPath}`)
-  const entries = verifyDesktopAsar(asarPath)
+  const entries = verifyDesktopAsar(asarPath, options.edition || (!options.asarPath ? edition.id : undefined))
   const entrySet = new Set(entries)
   for (const required of requiredAsarEntries) invariant(entrySet.has(required), `missing required ASAR entry: ${required}`)
   const forbidden = entries.filter(desktopPackageForbiddenEntry)
@@ -551,6 +555,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const reportArgument = process.argv.slice(2).find(argument => argument.startsWith('--report='))
   const options = {
     asarPath: asarArgument?.slice('--asar='.length),
+    edition: process.argv.slice(2).find(argument => argument.startsWith('--edition='))?.slice('--edition='.length),
     platform: platformArgument?.slice('--platform='.length),
     arch: archArgument?.slice('--arch='.length),
   }

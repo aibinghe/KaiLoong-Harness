@@ -28,22 +28,23 @@ interface ConnectionOptions {
   snapshot(): WorkbenchSettingsSnapshot
   save(update: WorkbenchSettingsUpdate): Promise<void>
   perform(operation: () => Promise<void>, message?: string): Promise<void>
-  render(): void
+  render(connectionChanged?: boolean): void
   focus(selector: string): void
 }
 
 export function createCustomApiConnections(options: ConnectionOptions) {
+  const hasManagedConnection = options.bridge.edition === 'official'
   const drafts = new Map<string, ConnectionDraft>()
   let selectedId: string | undefined
   let newId: string | undefined
   const deletionDialog = createWorkbenchDialog(document.body)
 
-  function selected(snapshot: WorkbenchSettingsSnapshot): string {
+  function selected(snapshot: WorkbenchSettingsSnapshot): string | undefined {
     if (selectedId && (drafts.has(selectedId) || snapshot.apiProfiles.some(profile => profile.id === selectedId))) return selectedId
-    return selectedId = snapshot.activeApiConfigId || MANAGED_ID
+    return selectedId = snapshot.activeApiConfigId ?? (hasManagedConnection ? MANAGED_ID : snapshot.apiProfiles[0]?.id)
   }
-  function draftFor(snapshot: WorkbenchSettingsSnapshot, id: string): ConnectionDraft | undefined {
-    if (id === MANAGED_ID) return undefined
+  function draftFor(snapshot: WorkbenchSettingsSnapshot, id: string | undefined): ConnectionDraft | undefined {
+    if (!id || id === MANAGED_ID) return undefined
     const cached = drafts.get(id)
     const saved = snapshot.apiProfiles.find(profile => profile.id === id)
     if (cached && (cached.dirty || !saved || cached.source === JSON.stringify(saved))) return cached
@@ -73,9 +74,20 @@ export function createCustomApiConnections(options: ConnectionOptions) {
   function render(snapshot: WorkbenchSettingsSnapshot): string {
     const id = selected(snapshot)
     const draft = draftFor(snapshot, id)
-    const profiles = snapshot.apiProfiles
+    const profiles = snapshot.apiProfiles.filter(profile => profile.id !== MANAGED_ID)
     const connection = (profileId: string, name: string, subtitle: string) => `<button class="api-connection-item" type="button" data-api-select="${escape(profileId)}" aria-pressed="${id === profileId}"><span class="api-connection-mark">${glyph('model')}</span><span class="api-connection-copy"><strong>${escape(name)}</strong><small>${escape(subtitle)}</small></span>${snapshot.activeApiConfigId === profileId ? `<span class="api-connection-current" aria-label="${t('settings.current')}"></span>` : ''}</button>`
-    return `<section class="api-connections" data-setting-row="apiConnections"><div class="setting-section-heading"><h3>${t('apiConnections.title')}</h3><button class="ui-button ${draft || snapshot.activeApiConfigId !== MANAGED_ID ? '' : 'preferences-primary'}" type="button" data-api-action="add">+ ${t('apiConnections.add')}</button></div><div class="api-connections-layout"><nav class="api-connections-list" aria-label="${t('apiConnections.title')}">${connection(MANAGED_ID, 'FluxAgent', t('apiConnections.managed'))}<p class="api-connections-label">${t('apiConnections.custom')}</p>${profiles.filter(profile => profile.id !== MANAGED_ID).map(profile => connection(profile.id, profile.name, profile.model || t('apiConnections.noModel'))).join('')}${newId && drafts.has(newId) ? connection(newId, drafts.get(newId)!.input.name || t('apiConnections.new'), t('apiConnections.unsaved')) : ''}${profiles.length <= 1 && !newId ? `<p class="api-connections-empty">${t('apiConnections.empty')}</p>` : ''}</nav><div class="api-connection-detail">${draft ? renderEditor(draft, snapshot) : `<div class="api-connection-heading"><h3>FluxAgent</h3>${snapshot.activeApiConfigId === MANAGED_ID ? `<span class="setting-badge is-active">${t('settings.current')}</span>` : ''}</div><p class="api-connection-description">${t('apiConnections.managedDescription')}</p>${snapshot.activeApiConfigId !== MANAGED_ID ? `<button class="ui-button preferences-primary" type="button" data-api-use="${MANAGED_ID}">${t('apiConnections.use')}</button>` : ''}`}</div></div></section>`
+    const managedEntry = hasManagedConnection ? connection(MANAGED_ID, 'FluxAgent', t('apiConnections.managed')) + `<p class="api-connections-label">${t('apiConnections.custom')}</p>` : ''
+    const customEntries = profiles.map(profile => connection(profile.id, profile.name, profile.model || t('apiConnections.noModel'))).join('')
+    const unsavedEntry = newId && drafts.has(newId) ? connection(newId, drafts.get(newId)!.input.name || t('apiConnections.new'), t('apiConnections.unsaved')) : ''
+    const isEmpty = !profiles.length && !unsavedEntry
+    const emptyState = `<p class="api-connections-empty">${t('apiConnections.empty')}</p>`
+    const addButtonClass = !draft && (isEmpty || snapshot.activeApiConfigId === MANAGED_ID) ? 'preferences-primary' : ''
+    const heading = `<div class="setting-section-heading"><h3>${t('apiConnections.title')}</h3><button class="ui-button ${addButtonClass}" type="button" data-api-action="add">+ ${t('apiConnections.add')}</button></div>`
+    const managedDetail = `<div class="api-connection-heading"><h3>FluxAgent</h3>${snapshot.activeApiConfigId === MANAGED_ID ? `<span class="setting-badge is-active">${t('settings.current')}</span>` : ''}</div><p class="api-connection-description">${t('apiConnections.managedDescription')}</p>${snapshot.activeApiConfigId !== MANAGED_ID ? `<button class="ui-button preferences-primary" type="button" data-api-use="${MANAGED_ID}">${t('apiConnections.use')}</button>` : ''}`
+    const detail = draft ? renderEditor(draft, snapshot) : hasManagedConnection ? managedDetail : ''
+    const content = !hasManagedConnection && isEmpty ? emptyState
+      : `<div class="api-connections-layout"><nav class="api-connections-list" aria-label="${t('apiConnections.title')}">${managedEntry}${customEntries}${unsavedEntry}${isEmpty ? emptyState : ''}</nav><div class="api-connection-detail">${detail}</div></div>`
+    return `<section class="api-connections" data-setting-row="apiConnections">${heading}${content}</section>`
   }
   function renderEditor(draft: ConnectionDraft, snapshot: WorkbenchSettingsSnapshot): string {
     const input = draft.input
@@ -199,7 +211,14 @@ export function createCustomApiConnections(options: ConnectionOptions) {
     if (draft.error) options.focus(draft.error.field ? `#api-${draft.error.field}` : '#api-connection-error')
   }
   function onClick(button: HTMLButtonElement): boolean {
-    if (button.dataset.apiSelect) { selectedId = button.dataset.apiSelect; options.render(); return true }
+    if (button.dataset.apiSelect) {
+      if (button.dataset.apiSelect !== selected(options.snapshot())) {
+        selectedId = button.dataset.apiSelect
+        options.render(true)
+        options.focus(`[data-api-select="${CSS.escape(selectedId)}"]`)
+      }
+      return true
+    }
     if (button.dataset.apiUse) {
       const id = button.dataset.apiUse
       void options.perform(async () => { const update = createSettingsUpdate(await options.bridge.getSettings(false)); update.activeApiConfigId = id; await options.save(update) })
@@ -214,10 +233,11 @@ export function createCustomApiConnections(options: ConnectionOptions) {
         drafts.set(newId, { input: { id: newId, name: '', provider: 'custom', baseUrl: '', apiKey: '', model: '', ...DEFAULT_LIMITS,
           modelCapabilities: { tools: true, vision: false, reasoning: false, supportedEndpoints: ['chat/completions'] } }, hasApiKey: false, format: 'chat/completions', models: [], keyVisible: false, advanced: false, dirty: false })
       }
-      selectedId = newId; options.render(); options.focus('#api-name'); return true
+      const changed = selected(options.snapshot()) !== newId
+      selectedId = newId; options.render(changed); options.focus('#api-name'); return true
     }
     if (!draft) return true
-    if (action === 'cancel') { drafts.delete(draft.input.id); if (newId === draft.input.id) newId = undefined; selectedId = undefined; options.render() }
+    if (action === 'cancel') { drafts.delete(draft.input.id); if (newId === draft.input.id) newId = undefined; selectedId = undefined; options.render(selected(options.snapshot()) !== draft.input.id) }
     if (action === 'toggle-key') { draft.keyVisible = !draft.keyVisible; options.render(); options.focus('#api-apiKey') }
     if (action === 'delete') void (async () => {
       const name = options.snapshot().apiProfiles.find(profile => profile.id === draft.input.id)?.name || draft.input.name
@@ -231,7 +251,9 @@ export function createCustomApiConnections(options: ConnectionOptions) {
       await performDraft(draft, async () => {
         const update = createSettingsUpdate(await options.bridge.getSettings(false))
         update.apiProfiles = update.apiProfiles.filter(profile => profile.id !== draft.input.id)
-        if (update.activeApiConfigId === draft.input.id) update.activeApiConfigId = MANAGED_ID
+        if (update.activeApiConfigId === draft.input.id) {
+          update.activeApiConfigId = hasManagedConnection ? MANAGED_ID : update.apiProfiles[0]?.id
+        }
         await options.save(update)
         drafts.delete(draft.input.id); selectedId = undefined
       }, t('apiConnections.deleted'))

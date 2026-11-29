@@ -56,7 +56,7 @@ if (!args.has('--run-only')) {
   const overrides = args.get('--source-overrides') ? resolve(String(args.get('--source-overrides'))) : undefined
   const overrideMap = new Map([
     ['packages/renderer/src/richContent.ts', 'richContent.ts'], ['packages/renderer/src/scheduler.ts', 'scheduler.ts'],
-    ['apps/desktop/renderer/executionFlow.ts', 'executionFlow.ts'], ['apps/desktop/renderer/executionFlowModel.ts', 'executionFlowModel.ts'], ['apps/desktop/renderer/executionToolContent.ts', 'executionToolContent.ts'],
+    ['apps/desktop/renderer/executionFlowModel.ts', 'executionFlowModel.ts'], ['apps/desktop/renderer/executionToolContent.ts', 'executionToolContent.ts'],
     ['packages/renderer/src/taskExecutionFlow.ts', 'taskExecutionFlow.ts'], ['packages/renderer/src/taskExecutionFlowModel.ts', 'taskExecutionFlowModel.ts'], ['packages/renderer/src/taskExecutionToolContent.ts', 'taskExecutionToolContent.ts'],
   ].map(([source, basename]) => [resolve(repositoryRoot, source), overrides && join(overrides, basename)]))
   const inputs = {}

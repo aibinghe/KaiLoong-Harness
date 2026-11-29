@@ -4,7 +4,7 @@ import type { WorkbenchSettingsSnapshot, WorkbenchSettingsUpdate, WorkbenchSnaps
 import { buildReasoningOptions, effectiveReasoningConfig, reasoningOptionIndex, reasoningSliderDetentIndex, reasoningSliderDetentValue, reasoningSliderIndex, reasoningSliderProgress } from './reasoningPresentation'
 import { presentDesktopError } from './conversationRendering'
 import { modelProviderMark, normalizedModelProvider } from './modelPresentation'
-import { anchoredComposerPopoverPosition, type ComposerPopoverPlacement } from './composerPopoverPlacement'
+import { anchoredComposerPopoverPosition } from './composerPopoverPlacement'
 import { applyManagedModelCapabilities } from './managedModelSelection'
 import { connectionModelChoices, MANAGED_API_CONFIG_ID, modelForConnection, selectConnectionModel, selectedApiProfile as selectedProfile } from './modelConnectionSelection'
 import { createSettingsUpdate } from './desktopSettingsUpdate'
@@ -18,7 +18,6 @@ function escapeHtml(value: unknown): string {
 export function createComposerModelPicker(app: HTMLDivElement, bridge: FluxAgentDesktopBridge, options: {
   showToast(message: string): void
   onSnapshot(snapshot: WorkbenchSnapshot): void
-  getComposerPopoverPlacement?(): ComposerPopoverPlacement
 }) {
   const lifetime = new RenderLifetime()
   const popover = document.createElement('section')
@@ -55,7 +54,7 @@ export function createComposerModelPicker(app: HTMLDivElement, bridge: FluxAgent
       rect,
       { width: window.innerWidth, height: window.innerHeight },
       mainWidth,
-      popover.classList.contains('model-only-popover') ? 'above' : options.getComposerPopoverPlacement?.() || 'above',
+      'above',
     )
     activePickerAnchor = anchor
     activePickerWidth = mainWidth

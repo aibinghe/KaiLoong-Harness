@@ -1,6 +1,3 @@
-appId: dev.fluxagent.desktop
-productName: FluxAgent
-artifactName: FluxAgent-${version}-${os}-${arch}.${ext}
 asar: true
 asarUnpack:
   - node_modules/@fluxos/tools/**/*
@@ -13,12 +10,12 @@ asarUnpack:
   - node_modules/node-pty/**/*
   - node_modules/@vscode/ripgrep*/**/*
 electronDist: ../../node_modules/electron/dist
-directories:
-  output: ../../release
 files:
   - generated/main.mjs
+  - generated/edition.json
   - generated/packagedBootstrap.mjs
   - generated/packagedBootstrapRuntime.mjs
+  - generated/profileRecoveryWorker.mjs
   - preload.cjs
   - runtimeHost.ts
   - productExperience.ts
@@ -59,14 +56,14 @@ extraResources:
 afterPack: build/after-pack.mjs
 afterSign: build/notarize-desktop.mjs
 mac:
-  extendInfo:
-    CFBundleName: FluxAgent
-    CFBundleDisplayName: FluxAgent
   category: public.app-category.productivity
   icon: generated/FluxAgent.icns
   extraResources:
     - from: generated/native
       to: native
+    - from: generated/mac-icon
+      to: .
+      filter: [Assets.car]
   hardenedRuntime: true
   gatekeeperAssess: false
   entitlements: entitlements.mac.plist
@@ -86,9 +83,9 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
 linux:
-  executableName: FluxAgent
   category: Utility
   icon: build/fluxagent-app-icon.png
+  maintainer: FluxAgent <254053879+MengShengbo@users.noreply.github.com>
   target:
     - AppImage
     - deb

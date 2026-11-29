@@ -1,4 +1,4 @@
-/** Real workbench keyboard events with an isolated, in-memory settings bridge. */
+/** Real workbench approval-menu interactions with an isolated, in-memory settings bridge. */
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -22,11 +22,13 @@ const injection = `
 const approvalSettings = { schemaVersion: 1, approvalPolicy: 'full', capabilityProfile: 'danger-full-access', gitEnabled: false, activeApiConfigId: 'offline', apiProfiles: [], models: [], profile: {}, skills: [], mcpServers: [], plugins: { plugins: [], warnings: [] } }
 const approvalCalls: unknown[] = []
 let approvalSaveDelay = 0
+let rejectNextSave = false
 Object.assign(bridge, {
   getSettings: async () => clone(approvalSettings),
   saveSettings: async (update: any) => {
     approvalCalls.push(clone(update))
     if (approvalSaveDelay) await new Promise(resolve => setTimeout(resolve, approvalSaveDelay))
+    if (rejectNextSave) { rejectNextSave = false; throw new Error('Approval test save failed') }
     Object.assign(approvalSettings, update)
     snapshot.runtime.approvalPolicy = update.approvalPolicy
     snapshot.runtime.capabilityProfile = update.capabilityProfile
@@ -38,6 +40,7 @@ Object.assign(window, { approvalQa: {
   calls: approvalCalls,
   keyEvents: [],
   delay(value: number) { approvalSaveDelay = value },
+  failNext() { rejectNextSave = true },
   reset() { approvalCalls.length = 0; approvalSettings.approvalPolicy = 'full'; snapshot.runtime.approvalPolicy = 'full'; replay() },
 } })
 `
@@ -146,12 +149,90 @@ async function runKeyboardChecks() {
     const ariaModal = await state()
     check(ariaModal.calls === 0 && !ariaModal.key.prevented, 'ARIA modal excludes approval shortcut', ariaModal)
     records.push({ case: 'aria-modal', after: ariaModal }); await evaluate(`document.querySelector('#approval-aria-dialog').remove()`)
-    await evaluate(`document.querySelector('#approval-pill').click()`)
-    await pause(240)
-    const menu = await evaluate(`(()=>{const e=document.querySelector('#approval-menu'),r=e.getBoundingClientRect();return{visible:e.classList.contains('visible'),expanded:document.querySelector('#approval-pill').getAttribute('aria-expanded'),rows:e.querySelectorAll('[data-policy]').length,width:r.width,height:r.height}})()`)
-    check(menu.visible && menu.expanded === 'true' && menu.rows === 3 && menu.width > 0 && menu.height > 0, 'pointer menu remains operable with real dimensions', menu)
-    records.push({ case: 'pointer-menu', ...menu })
-    writeFileSync(join(output, 'approval-menu.png'), (await window.webContents.capturePage()).toPNG())
+    const mouse = async (selector, click = true) => {
+      const point = await evaluate(`(() => {const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return {x:r.x+r.width/2, y:r.y+r.height/2}})()`)
+      const dispatch = (type, extra) => window.webContents.debugger.sendCommand('Input.dispatchMouseEvent', { type, ...point, ...extra })
+      await dispatch('mouseMoved')
+      if (click) {
+        await dispatch('mousePressed', { button: 'left', clickCount: 1 })
+        await dispatch('mouseReleased', { button: 'left', clickCount: 1 })
+      }
+    }
+    const trigger = '#approval-pill'
+    const menu = '#approval-menu'
+    const row = policy => menu + ' [data-policy="' + policy + '"]'
+    await until(`!document.querySelector('#toast').classList.contains('visible')`, 'shortcut feedback settled')
+    await evaluate(`document.documentElement.dataset.cornerStyle='rounded';
+      document.addEventListener('click', event => {
+        const menu = document.querySelector('#approval-menu')
+        approvalQa.lastClick = {trusted:event.isTrusted, hidden:menu.getClientRects().length === 0,
+          expanded:document.querySelector('#approval-pill').ariaExpanded, animations:menu.getAnimations({subtree:true}).length}
+      })`)
+    const closedOnClick = async label => {
+      const close = await evaluate('approvalQa.lastClick')
+      check(close.trusted && close.hidden && close.expanded === 'false' && close.animations === 0, label, close)
+      records.push({ case: label, ...close })
+    }
+    for (const theme of ['dark', 'light']) {
+      await evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
+      await mouse(trigger)
+      await mouse(row('agent'), false)
+      const layout = await evaluate(`(() => {
+        const menu = document.querySelector('#approval-menu'), rect = menu.getBoundingClientRect()
+        const pill = document.querySelector('#approval-pill'), anchor = pill.getBoundingClientRect()
+        const rows = [...menu.querySelectorAll('[role="menuitemradio"]')]
+        const full = rows.find(row => row.ariaChecked === 'true')
+        return {width:rect.width, height:rect.height, gap:anchor.top-rect.bottom, align:rect.left-anchor.left,
+          stacked:rows.length===3 && rows.every(row => row.querySelector('strong').getBoundingClientRect().bottom <= row.querySelector('small').getBoundingClientRect().top),
+          active:full?.dataset.policy, mark:full && getComputedStyle(full.querySelector('i')).color===getComputedStyle(pill).color && !!full.querySelector('i svg'),
+          hover:getComputedStyle(rows[1]).backgroundColor !== getComputedStyle(full).backgroundColor,
+          transform:getComputedStyle(menu).transform, blur:getComputedStyle(menu).backdropFilter,
+          clip:{x:Math.floor(rect.left)-9,y:Math.floor(rect.top)-9,width:Math.ceil(rect.width)+18,height:Math.ceil(anchor.bottom-rect.top)+18}}
+      })()`)
+      check(layout.width === 320 && layout.height > 130 && Math.abs(layout.align) < 2 && layout.gap >= 3 && layout.gap <= 6 && layout.stacked && layout.active === 'full' && layout.mark && layout.hover && layout.transform === 'none' && layout.blur === 'none', 'anchored two-line approval menu in ' + theme, layout)
+      writeFileSync(join(output, 'approval-menu-' + theme + '.png'), (await window.webContents.capturePage(layout.clip)).toPNG())
+      if (theme === 'dark') writeFileSync(join(output, 'approval-menu.png'), (await window.webContents.capturePage()).toPNG())
+      records.push({ case: theme + '-menu', ...layout })
+      await mouse(trigger)
+      await closedOnClick('immediate trigger dismissal in ' + theme)
+      if (theme === 'dark') {
+        await pause(450)
+        const hintVisible = `(() => {const tip=document.querySelector('#approval-tooltip'), css=getComputedStyle(tip);return tip.getClientRects().length>0 && css.visibility==='visible' && Number(css.opacity)>.99})()`
+        check(!await evaluate(hintVisible), 'closing under a stationary pointer keeps the shortcut hint hidden')
+        await mouse('#task-input', false)
+        await mouse(trigger, false)
+        await until(hintVisible, 'shortcut hint on a fresh hover')
+        records.push({ case: 'shortcut hint after fresh hover' })
+      }
+    }
+    await mouse(trigger); await mouse(row('full'))
+    await closedOnClick('reselecting the current mode dismisses immediately')
+    check((await state()).calls === 0, 'reselecting the current mode avoids a settings write', await state())
+    await mouse(trigger); await mouse('#task-input')
+    await closedOnClick('outside click dismisses immediately')
+    check((await state()).focus === 'task-input', 'outside click retains the destination focus', await state())
+    await mouse(trigger)
+    await window.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type:'keyDown', key:'Escape', code:'Escape', windowsVirtualKeyCode:27 })
+    check(await evaluate(`!document.querySelector('#approval-menu').getClientRects().length && document.activeElement.id==='approval-pill'`), 'Escape dismisses and restores trigger focus')
+    await evaluate('approvalQa.delay(350)')
+    await mouse(trigger); await mouse(row('ask'))
+    await closedOnClick('selection dismisses before settings finish saving')
+    await mouse('#composer-add')
+    await until(`document.querySelector('#approval-pill').dataset.policy==='ask'`, 'persisted mode')
+    check(await evaluate(`document.querySelector('#composer-menu').classList.contains('visible') && !document.querySelector('#toast').classList.contains('visible') && !document.querySelector('#approval-pill').getAnimations({subtree:true}).length`), 'save completion leaves the next menu open without replaying feedback')
+    records.push({ case:'save-completion', ...(await state()) })
+    await mouse('#composer-add')
+    await evaluate('approvalQa.delay(0); approvalQa.failNext()')
+    await mouse(trigger); await mouse(row('agent'))
+    await closedOnClick('failed selection dismisses immediately')
+    await until(`document.querySelector('#toast').textContent.includes('Approval test save failed')`, 'save error is visible')
+    check((await state()).policy === 'ask', 'failed save keeps the previous mode', await state())
+    window.setContentSize(710, 800)
+    await until(`getComputedStyle(document.querySelector('#approval-name')).display==='none'`, 'compact composer')
+    await mouse(trigger)
+    const compact = await evaluate(`(() => {const r=document.querySelector('#approval-menu').getBoundingClientRect(), icon=document.querySelector('#approval-icon').getBoundingClientRect();return {left:r.left,right:r.right,width:innerWidth,icon:icon.width,rows:document.querySelectorAll('#approval-menu [aria-checked="true"]').length}})()`)
+    check(compact.left>=0 && compact.right<=compact.width && compact.icon>0 && compact.rows===1, 'compact menu stays inside the window with a visible trigger', compact)
+    records.push({ case:'compact-menu', ...compact })
     check(errors.length === 0, 'renderer console errors', errors)
     const report = { ok: failures.length === 0, mode, records, failures, errors, nativeKeyboardEvents: true }
     writeFileSync(join(output, 'result.json'), JSON.stringify(report, null, 2))

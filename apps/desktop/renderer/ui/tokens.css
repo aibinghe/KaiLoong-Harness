@@ -63,6 +63,7 @@
   --send-accent: #7657ff;
   --send-accent-hover: #8a70ff;
   --warning: #8f5a1a;
+  --approval-full-access: #98430b;
   --danger: #a74d4d;
   --info: #38618f;
   --success-soft: color-mix(in srgb, var(--success) 9%, var(--surface));
@@ -186,6 +187,7 @@ html[data-theme="dark"] {
   --accent-border: #e7e7e7;
   --success: #68bd8d;
   --warning: #d7a45e;
+  --approval-full-access: #f59452;
   --danger: #df8280;
   --info: #91b8e5;
   --shadow-popover: 0 4px 20px rgb(0 0 0 / 24%), 0 1px 4px rgb(0 0 0 / 16%);

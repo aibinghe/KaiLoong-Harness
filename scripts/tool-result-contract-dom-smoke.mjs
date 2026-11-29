@@ -12,11 +12,15 @@ const require = createRequire(import.meta.url)
 try {
   const bundle = await build({
     entryPoints: [join(repositoryRoot, 'scripts/fixtures/tool-result-contract-dom.ts')],
-    bundle: true, format: 'iife', globalName: 'toolResultFixture', platform: 'browser', write: false,
+    bundle: true, format: 'iife', globalName: 'toolResultFixture', platform: 'browser', write: false, outfile: join(root, 'fixture.js'),
     alias: Object.fromEntries(workspaceSourceAliases().map(entry => [entry.find, entry.replacement])),
   })
   const fixture = join(root, 'fixture.js')
-  await writeFile(fixture, `${bundle.outputFiles[0].text}\ntoolResultFixture.runToolResultContractChecks()`)
+  const page = join(root, 'index.html')
+  await writeFile(page, '<!doctype html><meta charset="utf-8"><body></body>')
+  const script = bundle.outputFiles.find(file => file.path.endsWith('.js')).text
+  const css = bundle.outputFiles.find(file => file.path.endsWith('.css'))?.text ?? ''
+  await writeFile(fixture, `${script}\n(() => {\n  try {\n    document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(css)} }));\n    return toolResultFixture.runToolResultContractChecks();\n  } catch (error) { return { error: String(error.stack || error) }; }\n})()`)
   const entry = join(root, 'main.cjs')
   await writeFile(entry, `
 const { app, BrowserWindow } = require('electron')
@@ -25,8 +29,9 @@ app.setPath('userData', ${JSON.stringify(join(root, 'profile'))})
 app.commandLine.appendSwitch('disable-gpu')
 app.whenReady().then(async () => {
   const window = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } })
-  await window.loadURL('data:text/html,<meta charset="utf-8"><body></body>')
+  await window.loadFile(${JSON.stringify(page)})
   const result = await window.webContents.executeJavaScript(readFileSync(${JSON.stringify(fixture)}, 'utf8'))
+  if (result?.error) throw new Error(result.error)
   console.log(JSON.stringify(result))
   window.destroy()
   app.quit()

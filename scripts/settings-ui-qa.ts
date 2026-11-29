@@ -66,6 +66,7 @@ function settingsForUpdate(update: WorkbenchSettingsUpdate): WorkbenchSettingsSn
 const memories = (query = '') => ({ maintenance: { policy: settings.memoryPolicy!, callsToday: 2, summaries: [{ conversationId: 'qa-conversation', title: '项目部署与验证', text: '已确定部署端口 43891。发布前检查构建；界面验收尚未完成。', updatedAt: now, evidence: [{ kind: 'conversation', conversationId: 'qa-conversation', messageId: 'qa-message', quote: '部署端口使用 43891，发布前先检查构建。' }] }] }, history: query.includes('43891') ? [{ id: 'qa-hit', conversationId: 'qa-conversation', messageId: 'qa-message', workspaceId: 'qa-workspace', title: '部署记录', kind: 'user', text: '部署端口使用 43891，发布前先检查构建。', offset: 0, digest: 'qa-digest', updatedAt: now, score: 7 }] : [], schemaVersion: 1, workspacePath: '/qa/workspace', totalCount: memoryItems.length, injectionTokens: 20, warnings: [], builtAt: now, items: structuredClone(memoryItems) })
 const permissions = { screenRecording: { kind: 'screen-recording', state: 'granted', canRequest: false }, accessibility: { kind: 'accessibility', state: 'denied', canRequest: false }, postEvent: { kind: 'post-event', state: 'prompt', canRequest: true } }
 const bridge = {
+  edition: 'official',
   getSettings: async () => { if (readDelay) await new Promise(resolve => setTimeout(resolve, readDelay)); return structuredClone(settings) },
   saveSettings: async (update: WorkbenchSettingsUpdate) => {
     calls.push({ type: 'settings', update: structuredClone(update) }); await new Promise(resolve => setTimeout(resolve, 25)); if (failingSave) throw new Error('测试保存失败')

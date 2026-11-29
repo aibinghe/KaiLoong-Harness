@@ -33,6 +33,42 @@ const inspectLayout = String(() => {
   }
   const label = element => element.id ? `#${element.id}` : `.${String(element.className).trim().split(/\s+/).join('.')}`
   const card = document.querySelector('#composer-card'), cardRect = card.getBoundingClientRect()
+  const mainScroll = document.querySelector('#main-scroll')
+  const tools = document.querySelector('#conversation-tools')
+  if (!mainScroll.classList.contains('conversation-mode')) {
+    const surface = mainScroll.getBoundingClientRect()
+    const stack = card.parentElement.getBoundingClientRect()
+    const welcome = document.querySelector('#welcome-block').getBoundingClientRect()
+    const workspace = document.querySelector('#composer-start-context').getBoundingClientRect()
+    const mainStyle = getComputedStyle(mainScroll)
+    const horizontalOffset = (stack.left + stack.right - surface.left - surface.right) / 2
+    const welcomeOffset = (welcome.top + welcome.bottom - surface.top - parseFloat(mainStyle.paddingTop) - stack.top) / 2
+    const dockOffset = surface.bottom - parseFloat(mainStyle.paddingBottom) - stack.bottom
+    const workspaceAboveCard = workspace.top < cardRect.top && workspace.bottom >= cardRect.top
+    const workspaceInset = workspace.left > cardRect.left && workspace.right < cardRect.right
+    if (surface.width >= 1100 && cardRect.width < 700) {
+      issues.push({ kind: 'home-composer-too-narrow', target: '#composer-card', width: cardRect.width, availableWidth: surface.width })
+    }
+    if (Math.abs(horizontalOffset) > 1 || Math.abs(welcomeOffset) > 1 || Math.abs(dockOffset) > 1 || welcome.height === 0 || welcome.bottom >= workspace.top || !workspaceAboveCard || !workspaceInset || tools.getBoundingClientRect().width !== 0) {
+      issues.push({ kind: 'home-composer-position', target: '#composer-card', horizontalOffset, welcomeOffset, dockOffset })
+    }
+  } else {
+    const transcript = document.querySelector('#transcript')
+    const transcriptRect = transcript.getBoundingClientRect()
+    const transcriptStyle = getComputedStyle(transcript)
+    const messageLeft = transcriptRect.left + parseFloat(transcriptStyle.paddingLeft)
+    const messageRight = transcriptRect.right - parseFloat(transcriptStyle.paddingRight)
+    const mainRect = mainScroll.getBoundingClientRect()
+    const expectedLeft = mainRect.left + parseFloat(getComputedStyle(mainScroll).paddingLeft)
+    if (Math.abs(cardRect.left - messageLeft) > 1 || Math.abs(cardRect.right - messageRight) > 1 || Math.abs(transcriptRect.left - expectedLeft) > 1) {
+      issues.push({ kind: 'conversation-edges-misaligned', target: '#transcript' })
+    }
+    const leftGap = cardRect.left - mainRect.left
+    const rightGap = tools.querySelector('.conversation-tool > .icon').getBoundingClientRect().left - cardRect.right
+    if (!visible(tools) || Math.abs(leftGap - rightGap) > 1) {
+      issues.push({ kind: 'conversation-tool-spacing', target: '#conversation-tools', leftGap, rightGap })
+    }
+  }
   const controls = [...card.querySelectorAll('.composer-bottom button')].filter(visible)
   for (const control of controls) {
     const lines = lineCount(control)

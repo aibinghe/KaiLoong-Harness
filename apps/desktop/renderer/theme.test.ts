@@ -51,7 +51,7 @@ describe('desktop theme preference', () => {
     expect(darkRule('.sidebar-nav-item.active .icon {')).toContain('color: #f1f1f1')
     expect(darkRule('.workspace-task-group.contains-current .workspace-task-group-toggle > .icon-workspace {')).toContain('color: #a2c4b0')
     expect(darkRule('.composer-slant-tab,')).toContain('color: #f1f1f1')
-    expect(darkRule('.composer-menu-glyph,')).toContain('color: #f1f1f1')
+    expect(darkRule('.composer-menu-glyph {')).toContain('color: #f1f1f1')
     expect(darkRule('.inspector-tab-slot.active .inspector-tab-icon {')).toContain('color: #f1f1f1')
   })
 
@@ -63,11 +63,7 @@ describe('desktop theme preference', () => {
   })
 
   it('retains color for permission and status semantics', () => {
-    expect(darkRule('.approval-pill[data-policy="full"] {')).toContain('color: #ff746c')
-    expect(darkRule('.approval-pill[data-policy="full"] {')).toContain('background: transparent')
-    expect(darkRule('.approval-pill[data-policy="full"] {')).toContain('box-shadow: none')
-    expect(darkRule('.approval-menu .composer-menu-row[data-policy="full"] {')).toContain('color: #ff746c')
-    expect(darkRule('.approval-menu .composer-menu-row[data-policy="full"] {')).toContain('background: transparent')
+    expect(darkRule('{')).toContain('--approval-full-access: #f59452')
     expect(styles).not.toContain('.conversation.running time::before')
 
     expect(darkRule('{')).toContain('--success: #68bd8d')

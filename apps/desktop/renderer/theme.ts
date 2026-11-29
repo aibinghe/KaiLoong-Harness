@@ -47,6 +47,7 @@ function applyTheme(preference: ThemePreference, animate = false): ResolvedTheme
   document.documentElement.style.colorScheme = workbenchTheme
   applyAccentPreference(currentAccentPreference())
   document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute('content', resolveWorkbenchThemeColor(mode, resolved))
+  void window.fluxAgentDesktop?.setWindowTheme?.(resolved).catch(() => undefined)
   window.dispatchEvent(new CustomEvent('fluxagent:theme-change', { detail: { preference, resolved } }))
   return resolved
 }

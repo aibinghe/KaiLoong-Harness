@@ -6,9 +6,11 @@ import { WorkbenchRuntime } from '@fluxagent/workbench'
 import { DesktopRuntimeHost } from '../runtimeHost'
 
 interface FakeRuntime {
-  getSnapshot(): {
+  getNavigationSnapshot(): {
     workspace: { path: string }
     conversationCatalog: Array<{ id: string; workspacePath: string }>
+    conversations: Array<{ id: string; workspacePath: string }>
+    conversationRuntimes: []
   }
   resolveRequestForConversation(conversationId: string, requestId: string, response: string): Promise<boolean>
 }
@@ -23,7 +25,10 @@ describe('DesktopRuntimeHost directed remote operations', () => {
       { id: 'b', workspacePath: workspaceB },
     ]
     const runtime = (workspacePath: string): FakeRuntime => ({
-      getSnapshot: () => ({ workspace: { path: workspacePath }, conversationCatalog: catalog }),
+      getNavigationSnapshot: () => ({
+        workspace: { path: workspacePath }, conversationCatalog: catalog,
+        conversations: catalog.filter(item => item.workspacePath === workspacePath), conversationRuntimes: [],
+      }),
       resolveRequestForConversation: async (conversationId, requestId, response) => {
         executed.push(`${workspacePath}:${conversationId}:${requestId}:${response}`)
         return true
@@ -35,13 +40,12 @@ describe('DesktopRuntimeHost directed remote operations', () => {
     ])
     const host = Object.create(DesktopRuntimeHost.prototype) as DesktopRuntimeHost & Record<string, unknown>
     host.runtime = runtimes.get(workspaceA)
-    host.getSnapshot = () => runtime(workspaceA).getSnapshot() as never
+    host.workspaceRuntimes = new Map([...runtimes].map(([path, workbench]) => [path, { runtime: workbench }]))
     host.ensureWorkspaceRuntime = async (path: string) => runtimes.get(path)
     host.directedConversationOperations = Promise.resolve()
     host.runtimeTransitioning = false
     host.suppressRuntimeEvents = false
     host.assertRuntimeReadyForRun = () => undefined
-    host.assertRuntimeTransitionAllowed = () => undefined
     host.setWorkspace = async (workspacePath: string) => {
       host.runtime = runtimes.get(workspacePath)
       return {} as never

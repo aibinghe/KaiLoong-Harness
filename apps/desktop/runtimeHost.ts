@@ -38,6 +38,8 @@ import { generateTaskTitle } from './taskTitleGenerator'
 import { TaskTitleApplyGateRegistry, type TaskTitleApplyGate } from './taskTitleApplyGate'
 import { isPathInside } from './pathContainment.js'
 
+import { VpsWorkspaces, VPS_ALLOWED_TOOLS, type VpsWorkspaceInput } from './vpsWorkspaces'
+import { VPS_MANAGEMENT_TOOLS } from './vpsWorkspaceCapability'
 import { assertExecutableConversationWorkspace } from './conversationWorkspacePolicy'
 
 import { MANAGED_API_CONFIG_ID, type DesktopProductModels } from './productModels'
@@ -48,6 +50,7 @@ export interface DesktopRuntimeHostOptions {
   productModels?: DesktopProductModels
   onUsageEvent?: (event: WorkbenchEvent) => void
   registerSystemPlugins?: (client: McpClient, context: { conversationId: string; ownerConversationId?: string; workspaceOverlayRoot?: string; workspacePath: string }) => void | (() => void)
+  registerWorkspaceManagement?: (client: McpClient, host: DesktopRuntimeHost, conversationId: string) => void
   storagePath?: string
   profileStorage?: ProfileStorageLayout
   unscopedWorkspacePath?: string
@@ -102,7 +105,8 @@ function mimeForPath(filePath: string): string {
 }
 
 function safeFilename(value: string): string {
-  return basename(value).replace(/[^\p{L}\p{N}._-]+/gu, '-').slice(0, 120) || 'attachment'
+  const sanitized = basename(value).normalize('NFC').replace(/[^\p{L}\p{N}._-]+/gu, '-').slice(0, 120)
+  return sanitized.replace(/\.+$/u, '') || 'attachment'
 }
 
 export class DesktopRuntimeHost {
@@ -114,7 +118,10 @@ export class DesktopRuntimeHost {
   private readonly workspaceRuntimeLoads = new Map<string, Promise<WorkbenchRuntime>>()
   private readonly listeners = new Set<DesktopRuntimeEventListener>()
   private workspacePath: string
+  private lastLocalWorkspace: string
+  readonly vpsWorkspaces?: VpsWorkspaces
   private registerSystemPlugins?: DesktopRuntimeHostOptions['registerSystemPlugins']
+  private readonly registerWorkspaceManagement?: DesktopRuntimeHostOptions['registerWorkspaceManagement']
   private readonly storagePath?: string
   private readonly profileStorage?: ProfileStorageLayout
   private readonly workspaceBindingService?: WorkspaceBindingService
@@ -142,7 +149,12 @@ export class DesktopRuntimeHost {
     this.productModels = options.productModels
     this.onUsageEvent = options.onUsageEvent
     this.workspacePath = workspacePath
+    this.lastLocalWorkspace = workspacePath
+    this.vpsWorkspaces = options.profileStorage
+      ? new VpsWorkspaces(join(options.profileStorage.deviceBoundRoot, 'vps-workspaces'))
+      : undefined
     this.registerSystemPlugins = options.registerSystemPlugins
+    this.registerWorkspaceManagement = options.registerWorkspaceManagement
     this.storagePath = options.storagePath
     this.profileStorage = options.profileStorage
     this.workspaceBindingService = options.profileStorage ? new WorkspaceBindingService(options.profileStorage) : undefined
@@ -168,12 +180,26 @@ export class DesktopRuntimeHost {
   setSystemPluginRegistrar(registrar: DesktopRuntimeHostOptions['registerSystemPlugins']): void {
     this.registerSystemPlugins = registrar
     if (registrar) for (const [workspacePath, { runtime }] of this.workspaceRuntimes) {
+      if (this.vpsWorkspaces?.idFor(workspacePath)) continue
       runtime.registerSystemPlugins((client, context) => registrar(client, { ...context, workspacePath }))
     }
   }
 
   getSnapshot(): DesktopWorkbenchSnapshot {
     return this.decorateSnapshot(this.requireRuntime().getSnapshot())
+  }
+
+  getNavigationSnapshot() {
+    const current = this.requireRuntime().getNavigationSnapshot()
+    return { ...current, ...this.aggregateNavigation(current) }
+  }
+
+  getPendingInteractionRequests() {
+    return this.requireRuntime().getPendingInteractionRequests()
+  }
+
+  get activeWorkspacePath(): string {
+    return this.requireRuntime().workspacePath
   }
 
   transitionBlocker(options: { allowRecoverableError?: boolean } = {}): string | null {
@@ -212,11 +238,12 @@ export class DesktopRuntimeHost {
 
   submitPrompt(prompt: string, attachments?: AgentAttachment[], capabilities?: AgentCapabilitySelection) {
     this.assertRuntimeReadyForRun()
+    this.assertWorkspaceCanRun(this.activeWorkspacePath)
     const runtime = this.requireRuntime()
     this.applyDesktopToolPolicy(runtime)
     const snapshot = runtime.getSnapshot()
     const activeConversation = snapshot.conversationCatalog.find(conversation => conversation.id === snapshot.conversation.id)
-    if (activeConversation) assertExecutableConversationWorkspace(activeConversation.workspacePath)
+    if (activeConversation) this.assertWorkspaceCanRun(activeConversation.workspacePath)
     const paused = snapshot.runtime.status === 'paused'
     if (paused) runtime.stopConversation(snapshot.conversation.id)
     const startsNewRun = !['running', 'paused', 'awaiting-action'].includes(snapshot.runtime.status)
@@ -258,11 +285,12 @@ export class DesktopRuntimeHost {
 
   async resendFromTurn(turnId: string, prompt: string) {
     this.assertRuntimeReadyForRun()
+    this.assertWorkspaceCanRun(this.activeWorkspacePath)
     const runtime = this.requireRuntime()
     this.applyDesktopToolPolicy(runtime)
     const snapshot = runtime.getSnapshot()
     const activeConversation = snapshot.conversationCatalog.find(conversation => conversation.id === snapshot.conversation.id)
-    if (activeConversation) assertExecutableConversationWorkspace(activeConversation.workspacePath)
+    if (activeConversation) this.assertWorkspaceCanRun(activeConversation.workspacePath)
     const rewrite = projectHistoryRewrite(snapshot.conversation.turns, turnId, prompt)
     if (!rewrite) throw new Error('这条消息已经不在当前会话中')
     const conversationId = snapshot.conversation.id
@@ -311,6 +339,8 @@ export class DesktopRuntimeHost {
   }
 
   async executeCommand(command: WorkbenchCommandId) {
+    if (command === 'git.refresh' && this.activeVpsId) return { open: 'git' as const }
+    if (command === 'run.resume' || command === 'conversation.new') this.assertWorkspaceCanRun(this.activeWorkspacePath)
     const result = await this.requireRuntime().executeCommand(command)
     return result.snapshot ? { ...result, snapshot: this.decorateSnapshot(result.snapshot) } : result
   }
@@ -332,16 +362,17 @@ export class DesktopRuntimeHost {
   }
 
   resumeConversation(id: string) {
-    const target = this.getSnapshot().conversationCatalog.find(conversation => conversation.id === id)
-    if (target) assertExecutableConversationWorkspace(target.workspacePath)
+    const target = this.getNavigationSnapshot().conversationCatalog.find(conversation => conversation.id === id)
+    if (target) this.assertWorkspaceCanRun(target.workspacePath)
     return this.runtimeForConversation(id).resumeConversation(id)
   }
 
   resume() {
+    this.assertWorkspaceCanRun(this.activeWorkspacePath)
     const runtime = this.requireRuntime()
     const snapshot = runtime.getSnapshot()
     const target = snapshot.conversationCatalog.find(conversation => conversation.id === snapshot.conversation.id)
-    if (target) assertExecutableConversationWorkspace(target.workspacePath)
+    if (target) this.assertWorkspaceCanRun(target.workspacePath)
     return runtime.resume()
   }
 
@@ -354,6 +385,7 @@ export class DesktopRuntimeHost {
   }
 
   controlWorkStep(taskId: string, action: 'retry' | 'skip' | 'cancel' | 'resume') {
+    if (action === 'retry' || action === 'resume') this.assertWorkspaceCanRun(this.activeWorkspacePath)
     const result = this.requireRuntime().controlWorkStep(taskId, action)
     return { ...result, snapshot: this.decorateSnapshot(result.snapshot) }
   }
@@ -369,6 +401,7 @@ export class DesktopRuntimeHost {
   }
 
   async newConversation() {
+    this.assertWorkspaceCanRun(this.activeWorkspacePath)
     const runtime = this.requireRuntime()
     const snapshot = runtime.getSnapshot()
     const reusable = reusableEmptyConversation(snapshot.conversations, snapshot.conversation.id)
@@ -387,32 +420,35 @@ export class DesktopRuntimeHost {
     return { ...result, snapshot: this.decorateSnapshot(result.snapshot) }
   }
 
-  async switchConversation(id: string) {
-    return this.switchConversationWithOptions(id, true)
+  async switchConversation(id: string, options: { publishSnapshot?: boolean } = {}) {
+    return this.switchConversationWithOptions(id, true, options.publishSnapshot)
   }
 
   async activateRemoteSession(id: string) {
     return this.switchConversationWithOptions(id, false)
   }
 
-  private async switchConversationWithOptions(id: string, startQueuedPrompt: boolean) {
+  private async switchConversationWithOptions(id: string, startQueuedPrompt: boolean, publishSnapshot = true) {
     const currentRuntime = this.requireRuntime()
-    const target = this.getSnapshot().conversationCatalog.find(conversation => conversation.id === id)
+    const navigation = this.getNavigationSnapshot()
+    const target = navigation.conversationCatalog.find(conversation => conversation.id === id)
     if (!target) throw new Error(`Conversation not found: ${id}`)
     assertExecutableConversationWorkspace(target.workspacePath)
-    const currentWorkspacePath = resolve(currentRuntime.getSnapshot().workspace.path)
+    const currentWorkspacePath = resolve(navigation.workspace.path)
     const targetWorkspacePath = resolve(target.workspacePath)
+    const vpsId = this.vpsWorkspaces?.idFor(targetWorkspacePath)
+    const canStart = startQueuedPrompt && (!vpsId || Boolean(this.vpsWorkspaces?.get(vpsId)))
     if (targetWorkspacePath === currentWorkspacePath) {
-      const result = await currentRuntime.switchConversation(id, { startQueuedPrompt })
+      const result = await currentRuntime.switchConversation(id, { startQueuedPrompt: canStart, publishSnapshot })
       this.applyDesktopToolPolicy(currentRuntime)
       return { ...result, snapshot: this.decorateSnapshot(result.snapshot) }
     }
 
     this.suppressRuntimeEvents = true
     try {
-      await this.setWorkspace(targetWorkspacePath)
+      await this.activateWorkspace(targetWorkspacePath)
       const runtime = this.requireRuntime()
-      const result = await runtime.switchConversation(id, { startQueuedPrompt })
+      const result = await runtime.switchConversation(id, { startQueuedPrompt: canStart, publishSnapshot: false })
       this.applyDesktopToolPolicy(runtime)
       return { ...result, snapshot: this.decorateSnapshot(result.snapshot) }
     } finally {
@@ -473,6 +509,7 @@ export class DesktopRuntimeHost {
   }
 
   addProject(path: string, name?: string) {
+    if (this.vpsWorkspaces?.contains(path)) throw new Error('Choose a local project folder')
     return this.requireRuntime().addProject(path, name)
   }
 
@@ -487,11 +524,13 @@ export class DesktopRuntimeHost {
   }
 
   async newConversationInProject(id: string) {
-    const project = this.requireRuntime().getProject(id)
+    const vps = this.vpsWorkspaces?.get(id)
+    if (vps) await this.vpsWorkspaces!.verify(vps.id)
+    const project = vps ? { path: this.vpsWorkspaces!.pathFor(id) } : this.requireRuntime().getProject(id)
     if (!project) throw new Error(`Project not found: ${id}`)
     this.suppressRuntimeEvents = true
     try {
-      await this.setWorkspace(project.path)
+      await this.activateWorkspace(project.path)
       const runtime = this.requireRuntime()
       const snapshot = runtime.getSnapshot()
       const reusable = reusableEmptyConversation(snapshot.conversations, snapshot.conversation.id)
@@ -514,7 +553,7 @@ export class DesktopRuntimeHost {
   async registerArtifact(path: string, source: ArtifactSource, options?: { name?: string; mime?: string; taskId?: string; conversationId?: string; ownerConversationId?: string; metadata?: Record<string, string | number | boolean> }) {
     const ownerId = options?.ownerConversationId ?? options?.conversationId
     const runtime = ownerId ? this.runtimeForConversation(ownerId) : this.requireRuntime()
-    const [workspaceRoot, artifactPath] = await Promise.all([realpath(runtime.getSnapshot().workspace.path), realpath(resolve(path))])
+    const [workspaceRoot, artifactPath] = await Promise.all([realpath(runtime.workspacePath), realpath(resolve(path))])
     const artifactRelativePath = relative(workspaceRoot, artifactPath)
     if (!artifactRelativePath || artifactRelativePath === '..' || artifactRelativePath.startsWith(`..${sep}`) || isAbsolute(artifactRelativePath)) {
       throw new Error(`Artifact is outside the active workspace: ${artifactPath}`)
@@ -740,7 +779,7 @@ export class DesktopRuntimeHost {
         id: typeof item.id === 'string' && item.id ? item.id : `desktop-image-${Date.now()}-${normalized.length}`,
         type: mime.startsWith('image/') ? 'image' : 'file',
         path: attachmentPath,
-        filename: typeof item.filename === 'string' && item.filename ? safeFilename(item.filename) : basename(attachmentPath),
+        filename: safeFilename(typeof item.filename === 'string' && item.filename ? item.filename : attachmentPath),
         mime,
         size: info.size,
       })
@@ -790,51 +829,143 @@ export class DesktopRuntimeHost {
     return { id: `attachment-${digest}`, type: 'image', path: targetPath, mime, filename: displayFilename, size: data.length }
   }
 
+  get activeVpsId(): string | undefined {
+    return this.vpsWorkspaces?.idFor(this.activeWorkspacePath)
+  }
+
+  get activeConversationId(): string {
+    return this.requireRuntime().runtime.sessionRegistry.getCurrentId()
+  }
+
+  async addVpsWorkspace(input: VpsWorkspaceInput, options?: { signal?: AbortSignal; guard?: () => void }) {
+    this.assertRuntimeAvailable()
+    if (!this.vpsWorkspaces) throw new Error('VPS workspaces need an active profile')
+    return await this.vpsWorkspaces.add(input, options?.signal, () => {
+      this.assertRuntimeAvailable()
+      options?.guard?.()
+    })
+  }
+
+  async selectVpsWorkspace(id: string | null, options?: { signal?: AbortSignal; guard?: () => void }) {
+    this.assertRuntimeAvailable()
+    if (!id) {
+      await this.activateWorkspace(await this.localWorkspaceToRestore(), options?.guard)
+    } else {
+      if (!this.vpsWorkspaces) throw new Error('VPS workspaces need an active profile')
+      const store = this.vpsWorkspaces
+      await store.verify(id, options?.signal)
+      await this.activateWorkspace(store.pathFor(id), () => {
+        store.require(id)
+        options?.guard?.()
+      })
+    }
+    return this.getSnapshot()
+  }
+
+  async removeVpsWorkspace(id: string, canRemove: () => void) {
+    this.assertRuntimeAvailable()
+    const store = this.vpsWorkspaces
+    if (!store) throw new Error('VPS workspaces need an active profile')
+    const path = store.pathFor(id)
+    store.require(id)
+    const entry = this.workspaceRuntimes.get(path)
+    if (entry?.runtime.getNavigationSnapshot().conversationRuntimes.some(runtime =>
+      runtime.status === 'running' || runtime.status === 'paused' || runtime.status === 'awaiting-action')) {
+      throw new Error('Finish or stop the tasks on this VPS before removing it')
+    }
+    canRemove()
+    // Reserve the transition while switching away. The store is revoked before
+    // another action can submit a prompt or create a terminal for this host.
+    this.runtimeTransitioning = true
+    try {
+      if (this.activeVpsId === id) {
+        const local = await this.localWorkspaceToRestore()
+        await this.ensureWorkspaceRuntime(local)
+        store.remove(id)
+        await this.replaceRuntime(local)
+        this.workspacePath = local
+      } else {
+        store.remove(id)
+      }
+    } finally {
+      this.runtimeTransitioning = false
+    }
+    return this.getSnapshot()
+  }
+
+  private async localWorkspaceToRestore(): Promise<string> {
+    const available = await stat(this.lastLocalWorkspace).then(info => info.isDirectory()).catch(() => false)
+    if (available) return this.lastLocalWorkspace
+    if (!this.unscopedWorkspacePath) throw new Error('Local workspace is unavailable')
+    return this.unscopedWorkspacePath
+  }
+
+  assertVpsAccess(): void {
+    this.assertRuntimeAvailable()
+    this.assertWorkspaceCanRun(this.activeWorkspacePath)
+  }
+
+  private assertWorkspaceCanRun(path: string): void {
+    assertExecutableConversationWorkspace(path)
+    const id = this.vpsWorkspaces?.idFor(path)
+    if (id) this.vpsWorkspaces!.require(id)
+  }
+
   async setWorkspace(workspacePath: string) {
+    const path = await realpath(workspacePath)
+    if (this.vpsWorkspaces?.contains(path)) throw new Error('Choose this VPS from the execution location menu')
+    await this.activateWorkspace(path)
+    return this.getSnapshot()
+  }
+
+  private async activateWorkspace(workspacePath: string, guard?: () => void): Promise<void> {
     const nextPath = resolve(workspacePath)
-    const info = await stat(nextPath)
+    const canonical = await realpath(nextPath)
+    if (this.vpsWorkspaces?.contains(canonical) && !this.vpsWorkspaces.idFor(nextPath)) {
+      throw new Error('Choose this VPS from the execution location menu')
+    }
+    const info = await stat(canonical)
     if (!info.isDirectory()) throw new Error(`Workspace is not a directory: ${nextPath}`)
 
-    const activeWorkspacePath = resolve(this.requireRuntime().getSnapshot().workspace.path)
+    guard?.()
+    const activeWorkspacePath = resolve(this.activeWorkspacePath)
     if (nextPath !== activeWorkspacePath) {
       this.assertRuntimeAvailable()
       this.runtimeTransitioning = true
       try {
-        await this.replaceRuntime(nextPath)
+        await this.replaceRuntime(nextPath, guard)
         this.workspacePath = nextPath
+        if (!this.vpsWorkspaces?.idFor(nextPath)) this.lastLocalWorkspace = nextPath
       } finally {
         this.runtimeTransitioning = false
       }
     } else {
       this.workspacePath = activeWorkspacePath
     }
-    return this.getSnapshot()
   }
 
   private runDirectedConversationOperation<T>(conversationId: string, operation: (runtime: WorkbenchRuntime) => Promise<T> | T): Promise<T> {
     const next = this.directedConversationOperations.catch(() => undefined).then(async () => {
       this.assertRuntimeReadyForRun()
-      const initialSnapshot = this.getSnapshot()
+      const initialSnapshot = this.getNavigationSnapshot()
       const initialTarget = initialSnapshot.conversationCatalog.find(conversation => conversation.id === conversationId)
       if (!initialTarget) throw new Error(`Conversation not found: ${conversationId}`)
-      assertExecutableConversationWorkspace(initialTarget.workspacePath)
+      this.assertWorkspaceCanRun(initialTarget.workspacePath)
       const targetWorkspacePath = resolve(initialTarget.workspacePath)
       const runtime = await this.ensureWorkspaceRuntime(targetWorkspacePath)
-      const confirmedTarget = runtime.getSnapshot().conversationCatalog.find(conversation => conversation.id === conversationId)
+      const confirmedTarget = runtime.getNavigationSnapshot().conversationCatalog.find(conversation => conversation.id === conversationId)
       if (!confirmedTarget || resolve(confirmedTarget.workspacePath) !== targetWorkspacePath) {
         throw new Error(`Conversation target changed before execution: ${conversationId}`)
       }
+      this.assertRuntimeReadyForRun()
+      this.assertWorkspaceCanRun(targetWorkspacePath)
       return operation(runtime)
     })
     this.directedConversationOperations = next.then(() => undefined, () => undefined)
     return next
   }
 
-  private decorateSnapshot(snapshot: WorkbenchSnapshot): DesktopWorkbenchSnapshot {
-    const specified = !this.unscopedWorkspacePath || resolve(snapshot.workspace.path) !== this.unscopedWorkspacePath
-    const projects = this.unscopedWorkspacePath
-      ? snapshot.projects.projects.filter(project => resolve(project.path) !== this.unscopedWorkspacePath)
-      : snapshot.projects.projects
+  private aggregateNavigation(snapshot: ReturnType<WorkbenchRuntime['getNavigationSnapshot']>) {
     const snapshotWorkspace = resolve(snapshot.workspace.path)
     const snapshots = [...this.workspaceRuntimes.entries()].map(([workspacePath, entry]) => (
       workspacePath === snapshotWorkspace ? snapshot : entry.runtime.getNavigationSnapshot()
@@ -844,23 +975,50 @@ export class DesktopRuntimeHost {
     // A loaded workspace owns its live titles and metadata.
     for (const item of snapshots) for (const conversation of item.conversations) catalog.set(conversation.id, conversation)
     return {
-      ...snapshot,
       conversationCatalog: [...catalog.values()].sort((a, b) => b.updatedAt - a.updatedAt),
       conversationRuntimes: snapshots.flatMap(item => item.conversationRuntimes.map(runtime => ({ ...runtime, workspacePath: item.workspace.path }))),
+    }
+  }
+
+  private decorateSnapshot(snapshot: WorkbenchSnapshot): DesktopWorkbenchSnapshot {
+    const vpsId = this.vpsWorkspaces?.idFor(snapshot.workspace.path)
+    const host = vpsId ? this.vpsWorkspaces?.get(vpsId) : undefined
+    const vps = vpsId ? {
+      id: vpsId, available: Boolean(host), name: host?.name ?? this.workspaceBindingService?.list().workspaces
+        .find(binding => binding.localPath === snapshot.workspace.path)?.displayName ?? snapshot.workspace.name,
+      path: host?.path,
+    } : undefined
+    const specified = !this.unscopedWorkspacePath || resolve(snapshot.workspace.path) !== this.unscopedWorkspacePath
+    const projects = this.unscopedWorkspacePath
+      ? snapshot.projects.projects.filter(project => resolve(project.path) !== this.unscopedWorkspacePath)
+      : snapshot.projects.projects
+    return {
+      ...snapshot,
+      ...this.aggregateNavigation(snapshot),
       context: {
         ...snapshot.context,
         usage: recoverContextUsage(snapshot.context.usage, snapshot.conversation.turns),
       },
       workspace: {
         ...snapshot.workspace,
-        name: specified
+        name: vps?.name ?? (specified
           ? projects.find(project => resolve(project.path) === resolve(snapshot.workspace.path))?.name || snapshot.workspace.name
-          : '未指定工作区',
+          : '未指定工作区'),
         specified,
+        ...(vps ? { vps } : {}),
       },
       projects: {
         ...snapshot.projects,
-        projects,
+        projects: [
+          ...projects.filter(project => !this.vpsWorkspaces?.idFor(project.path)),
+          ...(this.vpsWorkspaces?.list().map(workspace => ({
+            id: workspace.id,
+            name: workspace.name,
+            path: this.vpsWorkspaces!.pathFor(workspace.id),
+            pinned: false, tags: [], createdAt: 0, updatedAt: 0, lastOpenedAt: 0,
+            available: true,
+          })) ?? []),
+        ],
       },
 
     }
@@ -888,9 +1046,10 @@ export class DesktopRuntimeHost {
     if (errors.length > 0) throw new AggregateError(errors, 'Desktop runtime shutdown failed')
   }
 
-  private async replaceRuntime(workspacePath: string): Promise<void> {
+  private async replaceRuntime(workspacePath: string, guard?: () => void): Promise<void> {
     const runtime = await this.ensureWorkspaceRuntime(workspacePath)
     if (this.destroyPromise) throw new Error('Desktop runtime is shutting down')
+    guard?.()
     this.runtimeConfig = this.workspaceRuntimes.get(resolve(workspacePath))!.config
     this.runtime = runtime
   }
@@ -909,17 +1068,34 @@ export class DesktopRuntimeHost {
   private async createWorkspaceRuntime(workspacePath: string): Promise<WorkbenchRuntime> {
     const localConfig = await loadConfig()
     const config = this.productModels ? await this.productModels.configuration(localConfig) : localConfig
+    const vpsId = this.vpsWorkspaces?.idFor(workspacePath)
+    const vps = vpsId ? this.vpsWorkspaces?.get(vpsId) : undefined
+    const management = this.vpsWorkspaces && this.registerWorkspaceManagement
     const runtime = new WorkbenchRuntime({
       workspacePath,
+      workspaceName: vpsId ? vps?.name ?? this.workspaceBindingService?.list().workspaces
+        .find(binding => binding.localPath === workspacePath)?.displayName : undefined,
       config,
       persistConfig: this.productModels ? config => this.productModels!.persistConfiguration(config) : undefined,
       storagePath: this.storagePath,
       profileStorage: this.profileStorage,
       workspaceBindingService: this.workspaceBindingService,
-      connectMcp: true,
-      registerSystemPlugins: (client, context) => this.registerSystemPlugins?.(client, { ...context, workspacePath }),
+      connectMcp: !vpsId,
+      registerSystemPlugins: !vpsId || management ? (client, context) => {
+        if (!context.ownerConversationId) management?.(client, this, context.conversationId)
+        if (!vpsId) return this.registerSystemPlugins?.(client, { ...context, workspacePath })
+      } : undefined,
       conversationPrefix: 'desktop',
-      surfaceSystemPrompt: DESKTOP_EXPERIENCE_SYSTEM_PROMPT,
+      surfaceSystemPrompt: [
+        DESKTOP_EXPERIENCE_SYSTEM_PROMPT,
+        ...(vpsId ? [`Execution takes place over SSH. The VPS workspace root is ${JSON.stringify(vps?.path ?? '(removed)')}. Use tool_search to find VPS file and shell tools. Use paths on the VPS. Ignore any local metadata directory shown elsewhere as a workspace path.`] : []),
+        ...(management ? ['For requests to list, add, remove or switch VPS workspaces, use tool_search to discover the workspace management tools. Switches select the location for new tasks. The running task stays in its original workspace.'] : []),
+      ].join('\n\n'),
+      workspaceTools: vpsId ? {
+        allowed: management ? [...VPS_ALLOWED_TOOLS, ...VPS_MANAGEMENT_TOOLS] : VPS_ALLOWED_TOOLS,
+        register: agent => this.vpsWorkspaces!.registerTools(vpsId, agent.mcpClient,
+          () => agent.toolExecutor.getCapabilityProfile() === 'danger-full-access'),
+      } : undefined,
 
     })
     this.applyDesktopToolPolicy(runtime)
@@ -1009,7 +1185,7 @@ export class DesktopRuntimeHost {
     applyGate?: TaskTitleApplyGate,
   ): void {
     const runtime = this.runtimeForConversation(conversationId)
-    const config = this.workspaceRuntimes.get(resolve(runtime.getSnapshot().workspace.path))?.config ?? this.runtimeConfig
+    const config = [...this.workspaceRuntimes.values()].find(entry => entry.runtime === runtime)?.config ?? this.runtimeConfig
     const titleRevision = this.taskTitleRevisions.get(conversationId) || 0
     const previous = this.taskTitleUpdates.get(conversationId) || Promise.resolve()
     const update = previous
@@ -1033,8 +1209,7 @@ export class DesktopRuntimeHost {
     if (!this.ownsRuntime(runtime)) return
     if ((this.taskTitleRevisions.get(conversationId) || 0) !== titleRevision) return
     if (!config?.apiKey || !config.baseUrl || !config.model) return
-    const snapshot = runtime.getSnapshot()
-    const conversation = snapshot.conversations.find(item => item.id === conversationId)
+    const conversation = runtime.getNavigationSnapshot().conversations.find(item => item.id === conversationId)
     if (!conversation) return
     const managed = this.managedTaskTitles.get(conversationId)
     if (conversation.titleSource === 'custom' && !managed) return
@@ -1056,7 +1231,7 @@ export class DesktopRuntimeHost {
     if (applyGate) await applyGate.wait
     if (!this.ownsRuntime(runtime)) return
     if ((this.taskTitleRevisions.get(conversationId) || 0) !== titleRevision) return
-    const latestConversation = runtime.getSnapshot().conversations.find(item => item.id === conversationId)
+    const latestConversation = runtime.getNavigationSnapshot().conversations.find(item => item.id === conversationId)
     const latestManaged = this.managedTaskTitles.get(conversationId)
     if (!latestConversation || (latestConversation.titleSource === 'custom' && !latestManaged)) return
     if (latestConversation.title.trim() !== title) {
@@ -1081,10 +1256,7 @@ export class DesktopRuntimeHost {
   }
 
   private workspaceAttachmentsRoot(): string {
-    const overlayRoot = this.runtime?.workspaceOverlayRoot
-    return overlayRoot
-      ? join(overlayRoot, 'attachments')
-      : join(this.workspacePath, '.fluxagent', 'attachments')
+    return this.runtime?.attachmentRoot ?? join(this.workspacePath, '.fluxagent', 'attachments')
   }
 
   private ownsRuntime(runtime: WorkbenchRuntime): boolean {
@@ -1093,7 +1265,7 @@ export class DesktopRuntimeHost {
 
   private runtimeForConversation(id: string): WorkbenchRuntime {
     return [...this.workspaceRuntimes.values()].find(entry =>
-      entry.runtime.getSnapshot().conversationRuntimes.some(item => item.conversationId === id),
+      entry.runtime.hasConversationRuntime(id),
     )?.runtime ?? this.requireRuntime()
   }
 

@@ -14,6 +14,7 @@
 .user-profile-avatar > span, .sidebar-profile-avatar { overflow: hidden; }
 .user-profile-avatar > span { display: grid; width: 72px; height: 72px; place-items: center; border: 1px solid color-mix(in srgb, var(--profile-color) 22%, transparent); border-radius: 50%; color: color-mix(in srgb, var(--profile-color) 75%, var(--text)); background: color-mix(in srgb, var(--profile-color) 13%, var(--surface)); font-size: 32px; font-weight: 500; }
 .user-profile-avatar img, .sidebar-profile-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.user-profile-avatar > span > .profile-avatar-symbol { width: 32px; height: 32px; }
 .user-profile-avatar > i { position: absolute; right: -1px; bottom: -1px; display: grid; width: 29px; height: 29px; place-items: center; border: 3px solid var(--surface); border-radius: 50%; color: var(--text); background: var(--surface-hover); }
 .user-profile-avatar > i svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .user-profile-avatar:hover > i { background: var(--line); }

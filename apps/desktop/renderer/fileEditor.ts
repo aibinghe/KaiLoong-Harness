@@ -40,6 +40,7 @@ export function createFileEditorPanel(
   onDirtyChange: (dirty: boolean) => void,
   onOpenFile: (path: string) => void,
   workspacePath: string,
+  remote = false,
 ): FileEditorPanel {
   const element = document.createElement('section')
   element.className = 'file-editor-panel'
@@ -63,7 +64,7 @@ export function createFileEditorPanel(
     const parts = filePath.slice(workspacePath.length).split(/[\\/]/).filter(Boolean)
     const names = [workspacePath.split(/[\\/]/).at(-1) || workspacePath, ...parts]
     names.forEach((name, index) => {
-      if (index) { const separator = document.createElement('span'); separator.textContent = '›'; path.append(separator) }
+      if (index) path.insertAdjacentHTML('beforeend', icon('chevron'))
       const button = document.createElement('button')
       button.type = 'button'
       button.textContent = name
@@ -103,7 +104,7 @@ export function createFileEditorPanel(
   }
   revealFile.addEventListener('click', () => externalAction(id => bridge.revealWorkspaceTextFile(id)))
   external.addEventListener('click', () => externalAction(id => bridge.openWorkspaceTextFileExternal(id)))
-  toolbar.append(path, revealFile, external, reload, save)
+  toolbar.append(path, ...(remote ? [] : [revealFile, external]), reload, save)
   const surface = document.createElement('div')
   surface.className = 'file-editor-surface'
   surface.setAttribute('aria-label', `${t('editor.label')} ${target.path}`)

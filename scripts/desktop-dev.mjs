@@ -18,6 +18,7 @@ const builtMainEntry = join(desktopRoot, 'generated', 'main.mjs')
 const buildMainScript = join(repositoryRoot, 'scripts', 'build-desktop-main.mjs')
 const preloadEntry = join(desktopRoot, 'preload.cjs')
 const desktopPathsEntry = join(desktopRoot, 'desktopPaths.ts')
+const editionEntry = join(desktopRoot, 'desktopEdition.mjs')
 const runtimeHostEntry = join(desktopRoot, 'runtimeHost.ts')
 const builtCoreRoot = join(repositoryRoot, 'packages', 'workbench')
 const remoteProtocolRoot = join(repositoryRoot, 'packages', 'remote-protocol')
@@ -227,7 +228,7 @@ function rebuildRemoteProtocolAndRestart() {
   }, 180)
 }
 
-const closeWatchers = [mainEntry, preloadEntry, desktopPathsEntry, runtimeHostEntry].map(file => watch(file, restartElectron))
+const closeWatchers = [mainEntry, preloadEntry, desktopPathsEntry, editionEntry, runtimeHostEntry].map(file => watch(file, restartElectron))
 for (const directory of ['browser', 'computer', 'systems', 'terminal', 'remote']) {
   closeWatchers.push(watch(join(desktopRoot, directory), { recursive: true }, restartElectron))
 }

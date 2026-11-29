@@ -51,7 +51,7 @@ function createNativeBinaryFixture(platform: 'darwin' | 'linux' | 'win32', arch:
   return buffer
 }
 
-async function createDesktopPackageFixture(platform: 'darwin' | 'linux' | 'win32', arch: 'arm64' | 'x64' = 'x64', options: { mainValue?: string; packageValue?: string } = {}) {
+async function createDesktopPackageFixture(platform: 'darwin' | 'linux' | 'win32', arch: 'arm64' | 'x64' = 'x64', options: { mainValue?: string; packageValue?: string; editionValue?: string } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'fluxagent-desktop-package-'))
   const source = join(directory, 'source')
   const resources = join(directory, 'Resources')
@@ -62,7 +62,11 @@ async function createDesktopPackageFixture(platform: 'darwin' | 'linux' | 'win32
   writeFixtureFile(source, 'generated/main.mjs', {
     value: options.mainValue ?? 'qrcode/lib/browser.js',
   })
+  writeFixtureFile(source, 'generated/edition.json', { value: options.editionValue ?? '{"edition":"community"}' })
   writeFixtureFile(source, 'generated/packagedBootstrap.mjs', { value: "runPackagedDesktopBootstrap(() => import('./main.mjs'))" })
+  writeFixtureFile(source, 'generated/profileRecoveryWorker.mjs', { value: 'export {}' })
+  writeFixtureFile(source, 'node_modules/@fluxos/conversations/dist/conversations/conversationMemoryHistoryWorker.js', { value: 'export {}' })
+  writeFixtureFile(source, 'node_modules/@fluxos/models/dist/contextBudgetWorker.js', { value: 'export {}' })
   writeFixtureFile(source, 'generated/packagedBootstrapRuntime.mjs', { value: 'FLUXAGENT_DESKTOP_QA_HIDDEN uncaughtException unhandledRejection FluxAgent hidden QA bootstrap failure' })
   for (const path of [
     'node_modules/@fluxagent/workbench/package.json',
@@ -271,10 +275,22 @@ describe('Desktop packaging contract', () => {
     },
   )
 
+  it('rejects an unknown edition or an archive built for the other edition', async () => {
+    const unknown = await createDesktopPackageFixture('linux', 'x64', { editionValue: '{"edition":"typo"}' })
+    const community = await createDesktopPackageFixture('linux')
+    try {
+      expect(() => verifyDesktopAsar(unknown.asarPath)).toThrow(/invalid desktop edition/u)
+      expect(() => verifyDesktopAsar(community.asarPath, 'official')).toThrow(/expected official edition, found community/u)
+    } finally {
+      rmSync(unknown.directory, { recursive: true, force: true })
+      rmSync(community.directory, { recursive: true, force: true })
+    }
+  })
+
   it('blocks invalid archives in the packaging hook before signing or distribution', async () => {
     expect(builderConfig).toContain('afterPack: build/after-pack.mjs')
     const fixture = await createDesktopPackageFixture('linux')
-    const context = { electronPlatformName: 'linux', appOutDir: fixture.directory, packager: { getResourcesDir: () => fixture.resources } }
+    const context = { electronPlatformName: 'linux', appOutDir: fixture.directory, packager: { config: { appId: 'dev.fluxagent.desktop.community' }, getResourcesDir: () => fixture.resources } }
     try {
       await expect(afterPack(context)).resolves.toBeUndefined()
       const archive = readFileSync(fixture.asarPath)
@@ -418,15 +434,34 @@ describe('Desktop packaging contract', () => {
   it('requires a stable certificate for local macOS packages', () => {
     expect(desktopPackageArguments(['--dir'], {
       platform: 'darwin', environment: { CSC_NAME: 'FluxAgent Local Development', CSC_IDENTITY_AUTO_DISCOVERY: 'false', FLUXAGENT_LOCAL_SIGNING: '1' },
-    })).toEqual(['--config', 'electron-builder.yml', '--dir', '--config.mac.identity=FluxAgent Local Development', '--config.mac.timestamp=none'])
+    })).toEqual(expect.arrayContaining(['--config', 'electron-builder.yml', '--dir', '--config.mac.identity=FluxAgent Local Development', '--config.mac.timestamp=none']))
     for (const CSC_NAME of [undefined, '-']) {
       expect(() => desktopPackageArguments(['--dir'], { platform: 'darwin', environment: { CSC_NAME } })).toThrow(/stable signing certificate/u)
     }
     expect(desktopPackage.scripts['package:dir']).toContain('package-desktop.mjs --dir')
     expect(desktopPackage.scripts['package:mac:unverified']).toContain('package-desktop.mjs --mac --arm64')
-    expect(desktopPackageArguments(['--dir'], { platform: 'win32', environment: {} })).toEqual([
-      '--config', 'electron-builder.yml', '--dir',
-    ])
+  })
+
+  it('builds editions with separate identifiers, artifacts and Linux package names', () => {
+    expect(desktopPackageArguments(['--dir'], { platform: 'win32', environment: {} })).toEqual(expect.arrayContaining([
+      '--config.appId=dev.fluxagent.desktop.community',
+      '--config.productName=FluxAgent Community',
+      '--config.directories.output=../../release/community',
+      '--config.artifactName=FluxAgent-Community-${version}-${os}-${arch}.${ext}',
+      '--config.deb.packageName=fluxagent-community',
+    ]))
+    expect(desktopPackageArguments(['--dir'], {
+      platform: 'win32', environment: { FLUXAGENT_DESKTOP_BUILD_EDITION: 'official' },
+    })).toEqual(expect.arrayContaining([
+      '--config.appId=dev.fluxagent.desktop',
+      '--config.productName=FluxAgent',
+      '--config.directories.output=../../release',
+      '--config.artifactName=FluxAgent-${version}-${os}-${arch}.${ext}',
+      '--config.deb.packageName=fluxagent',
+    ]))
+    expect(() => desktopPackageArguments([], {
+      platform: 'linux', environment: { FLUXAGENT_DESKTOP_BUILD_EDITION: 'typo' },
+    })).toThrow(/must be community or official/u)
   })
 
   it('reuses the persisted local identity and preserves explicit release credentials', () => {
@@ -590,8 +625,8 @@ describe('Desktop packaging contract', () => {
       'node scripts/verify-desktop-package.mjs --report=apps/desktop/generated/package-verification/package-report.json',
     )
     expect(continuousIntegration).toContain('os: [macos-14, windows-latest, ubuntu-latest]')
-    expect(continuousIntegration).toContain('npm run verify:desktop:package -- --report=apps/desktop/generated/package-verification/package-report.json')
-    expect(continuousIntegration).toContain('run: npm run package:dir --workspace @fluxagent/desktop')
+    expect(continuousIntegration).toContain('npm run verify:desktop:package -- --edition=official --report=apps/desktop/generated/package-verification/package-report.json')
+    expect(continuousIntegration).toContain('run: npm run package:dir:official --workspace @fluxagent/desktop')
     expect(continuousIntegration).not.toContain('name: desktop-unpacked-')
     expect(continuousIntegration).not.toContain('release/*-unpacked/')
     expect(continuousIntegration).not.toContain('release/mac/')

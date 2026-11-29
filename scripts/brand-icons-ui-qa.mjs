@@ -125,6 +125,9 @@ async function runChecks() {
       check(menu.legacy === 0 && menu.icons.length >= 8 && menu.icons.every(icon => icon.name && icon.namespace === 'http://www.w3.org/2000/svg' && icon.width > 0 && icon.height > 0), theme + ' account menu uses branded SVG icons throughout', menu)
       const menuItems = await evaluate(`['general','theme','personalization','shortcuts','about','signout','copy'].map(name=>({name,icon:document.querySelector('[data-menu-action="'+name+'"] svg')?.dataset.fluxIcon}))`)
       check(menuItems.every(item => item.icon), theme + ' every icon-bearing account action has a brand glyph', menuItems)
+      check(menuItems.find(item => item.name === 'theme')?.icon === 'appearance'
+        && menuItems.find(item => item.name === 'personalization')?.icon === 'personalization',
+      theme + ' account menu uses the appearance and personalization drawings', menuItems)
       await shot('account-menu-' + theme)
       await shot('account-menu-detail-' + theme, { x: Math.max(0, Math.floor(menu.left) - 12), y: Math.max(0, Math.floor(menu.top) - 12), width: Math.ceil(menu.width) + 24, height: Math.ceil(menu.height) + 24 })
       await click('[data-menu-action="theme"]')
@@ -137,6 +140,8 @@ async function runChecks() {
       const settings = await evaluate(`(()=>{const n=document.querySelector('.preferences-sidebar nav'),p=document.querySelector('.preferences-main');return{items:[...n.querySelectorAll('[data-section]')].map(e=>({section:e.dataset.section,icon:e.querySelector('svg')?.dataset.fluxIcon,width:e.querySelector('svg')?.getBoundingClientRect().width})),legacy:n.querySelectorAll('[class*="lucide"]').length,overflow:p.scrollWidth-p.clientWidth}})()`)
       geometries.push({ theme, surface: 'settings', ...settings })
       check(settings.items.length === 12 && settings.items.every(item => item.icon && item.width > 0) && settings.legacy === 0 && settings.overflow <= 1, theme + ' all twelve settings sections have brand icons and no horizontal overflow', settings)
+      check(await evaluate(`['appearance','personalization'].every(name=>document.querySelector('[data-section="'+name+'"] svg')?.dataset.fluxIcon===name)`),
+        theme + ' settings sidebar uses the same appearance and personalization drawings')
       await shot('settings-general-' + theme)
       await click('[data-section="appearance"]')
       await until(`document.querySelector('.preferences-content').dataset.section==='appearance'`, 'settings appearance navigation')

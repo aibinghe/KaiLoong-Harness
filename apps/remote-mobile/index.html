@@ -44,15 +44,15 @@
 
       <section id="shell-view" class="shell-view" hidden>
         <header class="topbar">
-          <button id="sessions-toggle" class="icon-button mobile-only" type="button" aria-label="打开任务列表" data-i18n-aria-label="remote.openTaskList">☰</button>
+          <button id="sessions-toggle" class="icon-button mobile-only" type="button" aria-label="打开任务列表" data-i18n-aria-label="remote.openTaskList"></button>
           <div class="host-heading">
             <strong id="host-name">My computer</strong>
             <span><i id="connection-dot"></i><span id="connection-label" data-i18n="remote.connected">Connected</span></span>
           </div>
           <label class="shell-locale-control"><span class="visually-hidden" data-i18n="remote.interfaceLanguage">Interface language</span><select class="locale-select" aria-label="Interface language" data-i18n-aria-label="remote.interfaceLanguage"><option value="system" data-i18n="language.system">Follow system</option><option value="zh-CN" data-i18n="language.zhCN">简体中文</option><option value="en" data-i18n="language.en">English</option></select></label>
           <div class="top-actions">
-            <button id="sync-button" class="icon-button" type="button" aria-label="Sync" data-i18n-aria-label="remote.sync">↻</button>
-            <button id="disconnect-button" class="icon-button" type="button" aria-label="Disconnect" data-i18n-aria-label="remote.disconnect">···</button>
+            <button id="sync-button" class="icon-button" type="button" aria-label="Sync" data-i18n-aria-label="remote.sync"></button>
+            <button id="disconnect-button" class="icon-button" type="button" aria-label="Disconnect" data-i18n-aria-label="remote.disconnect"></button>
           </div>
         </header>
 
@@ -63,7 +63,7 @@
               <span id="session-count">0</span>
             </div>
             <nav id="session-list" class="session-list" aria-label="Remote tasks" data-i18n-aria-label="remote.taskNavigation"></nav>
-            <div class="privacy-note"><span>◆</span><p data-i18n="remote.privacyNote">This device only has access to the workspaces and capabilities approved during pairing. You can revoke access from your computer at any time.</p></div>
+            <div class="privacy-note"><span id="privacy-icon"></span><p data-i18n="remote.privacyNote">This device only has access to the workspaces and capabilities approved during pairing. You can revoke access from your computer at any time.</p></div>
           </aside>
 
           <main class="conversation-panel">
@@ -96,7 +96,7 @@
               <textarea id="prompt-input" rows="1" placeholder="Enter an instruction or correction…" data-i18n-placeholder="remote.commandPlaceholder" aria-label="Remote instruction" data-i18n-aria-label="remote.commandLabel"></textarea>
               <div class="composer-footer">
                 <label class="mode-switch"><input id="steer-mode" type="checkbox" /><span data-i18n="remote.sendAsCorrection">Send as a correction</span></label>
-                <button id="send-button" class="send-button" type="submit" aria-label="Send" data-i18n-aria-label="remote.send">↑</button>
+                <button id="send-button" class="send-button" type="submit" aria-label="Send" data-i18n-aria-label="remote.send"></button>
               </div>
             </form>
           </main>

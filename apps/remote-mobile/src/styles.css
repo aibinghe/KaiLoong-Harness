@@ -77,7 +77,8 @@ button { -webkit-tap-highlight-color: transparent; }
 #connection-dot.offline { background: #b64e44; }
 @keyframes pulse { 50% { opacity: .35; } }
 .top-actions { display: flex; gap: 4px; }
-.icon-button { width: 40px; height: 40px; border: 0; border-radius: 12px; background: transparent; color: #4f514c; cursor: pointer; font-size: 19px; }
+.icon-button { display: grid; width: 40px; height: 40px; padding: 0; place-items: center; border: 0; border-radius: 12px; background: transparent; color: #4f514c; cursor: pointer; }
+.icon-button > .flux-icon, .send-button > .flux-icon { width: 20px; height: 20px; }
 .icon-button:active { background: rgba(25, 26, 24, .06); }
 .workspace-shell { display: grid; grid-template-columns: 286px minmax(0, 1fr); height: calc(100dvh - 68px - env(safe-area-inset-top)); }
 .session-panel { display: flex; min-height: 0; flex-direction: column; padding: 24px 14px; border-right: 1px solid var(--line); background: #ededE7; }
@@ -96,7 +97,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .session-item-top .status-error { background: var(--danger); }
 .session-item-meta { display: block; margin-top: 5px; overflow: hidden; color: #858780; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .privacy-note { display: flex; gap: 9px; margin: 16px 4px 0; padding: 13px; border: 1px solid rgba(104, 134, 70, .14); border-radius: 13px; background: rgba(210, 227, 190, .28); color: #637058; }
-.privacy-note span { font-size: 10px; }
+.privacy-note > span { display: flex; flex: 0 0 auto; }
+.privacy-note .flux-icon { width: 15px; height: 15px; }
 .privacy-note p { margin: 0; font-size: 10px; line-height: 1.55; }
 
 .conversation-panel { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--paper); }
@@ -131,10 +133,12 @@ button { -webkit-tap-highlight-color: transparent; }
 .artifact-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
 .artifact-card { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 11px; border: 1px solid var(--line); border-radius: 13px; background: #fff; text-align: left; cursor: pointer; }
 .artifact-icon { display: grid; width: 35px; height: 35px; place-items: center; flex: 0 0 auto; border-radius: 10px; background: #eff1ea; color: #68715c; }
+.artifact-icon > .flux-icon { width: 20px; height: 20px; }
 .artifact-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 3px; }
 .artifact-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .artifact-copy small { color: var(--muted); font-size: 9px; }
-.artifact-download { color: #777a72; }
+.artifact-download { display: flex; flex: 0 0 auto; color: var(--muted); }
+.artifact-download > .flux-icon { width: 16px; height: 16px; }
 .empty-state { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; padding: 28px; text-align: center; }
 .empty-agent-mark { display: grid; width: 74px; height: 74px; place-items: center; margin-bottom: 22px; border: 1px solid #d5d7cf; border-radius: 50%; }
 .empty-agent-mark span { width: 28px; height: 28px; border: 8px solid var(--ink); border-left-color: var(--accent); border-radius: 50%; transform: rotate(22deg); }
@@ -145,7 +149,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .composer-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 7px; }
 .mode-switch { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 10px; cursor: pointer; }
 .mode-switch input { accent-color: #6d963f; }
-.send-button { width: 36px; height: 36px; border: 0; border-radius: 11px; background: var(--ink); color: #fff; cursor: pointer; font-size: 19px; }
+.send-button { display: grid; width: 36px; height: 36px; padding: 0; place-items: center; border: 0; border-radius: 11px; background: var(--ink); color: #fff; cursor: pointer; }
 .send-button:disabled { opacity: .4; }
 .toast { position: fixed; z-index: 80; right: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); max-width: calc(100vw - 32px); padding: 11px 16px; border-radius: 12px; background: #242521; color: #f7f7f2; opacity: 0; transform: translate(50%, 12px); pointer-events: none; transition: .22s; font-size: 12px; box-shadow: 0 12px 30px rgba(0, 0, 0, .18); }
 .toast.visible { opacity: 1; transform: translate(50%, 0); }
@@ -189,6 +193,8 @@ button { -webkit-tap-highlight-color: transparent; }
   .session-item:hover, .icon-button:active { background: rgba(255,255,255,.08); }
   .session-item.active, .message-row.user { background: #292d26; }
   .icon-button, .lead { color: var(--muted); }
+  .artifact-icon { background: #30372b; color: #c1cbba; }
+  .privacy-note { color: #b1c19f; }
   .approval-card { border-color: rgba(185,223,122,.25); background: #242719; }
   .approval-card h2 { color: #f2f3ee; }
   .approval-card p { color: #b9bdae; }

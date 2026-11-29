@@ -93,7 +93,14 @@ export class DesktopTerminalSystem {
     return Array.from(this.sessions.values(), session => copySession(session.info))
   }
 
-  async create(options: { cwd: string; cols?: number; rows?: number }): Promise<DesktopTerminalSession> {
+  async create(options: {
+    cwd: string
+    cols?: number
+    rows?: number
+    workspaceId?: string
+    remote?: { file: string; args: string[]; label: string; cwd: string }
+    validate?: () => void
+  }): Promise<DesktopTerminalSession> {
     if (this.destroyed) throw new Error('Terminal system is shutting down')
     if (this.sessions.size >= MAX_SESSIONS) throw new Error(`最多同时打开 ${MAX_SESSIONS} 个终端`)
     if (!options.cwd || typeof options.cwd !== 'string') throw new Error('Terminal workspace is required')
@@ -101,11 +108,12 @@ export class DesktopTerminalSystem {
     if (this.destroyed) throw new Error('Terminal system is shutting down')
     if (this.sessions.size >= MAX_SESSIONS) throw new Error(`最多同时打开 ${MAX_SESSIONS} 个终端`)
 
-    const shell = desktopTerminalShell()
-    const label = shellLabel(shell)
+    options.validate?.()
+    const shell = options.remote?.file ?? desktopTerminalShell()
+    const label = options.remote?.label ?? shellLabel(shell)
     const cols = boundedInteger(options.cols, DEFAULT_COLS, 20, 400)
     const rows = boundedInteger(options.rows, DEFAULT_ROWS, 5, 200)
-    const processHandle = this.ptyFactory.spawn(shell, desktopTerminalShellArguments(), {
+    const processHandle = this.ptyFactory.spawn(shell, options.remote?.args ?? desktopTerminalShellArguments(), {
       name: 'xterm-256color',
       cols,
       rows,
@@ -118,7 +126,8 @@ export class DesktopTerminalSystem {
       pid: processHandle.pid,
       title: this.nextTitle(),
       shell: label,
-      cwd: options.cwd,
+      cwd: options.remote?.cwd ?? options.cwd,
+      ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
       status: 'running',
       cols,
       rows,

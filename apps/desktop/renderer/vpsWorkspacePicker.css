@@ -1,0 +1,81 @@
+@import './ui/layers.css';
+@layer components {
+.vps-execution-menu:popover-open {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  display: grid;
+  gap: var(--space-1);
+  width: min(304px, calc(100vw - 16px));
+  overflow: auto;
+  padding: var(--space-1);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-overlay);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-dialog);
+}
+.vps-execution-menu .composer-menu-row {
+  width: 100%;
+  min-width: 0;
+}
+.vps-execution-menu .composer-menu-copy {
+  display: grid;
+  gap: 2px;
+}
+.vps-execution-menu .composer-menu-row[aria-checked="true"] { background: var(--surface-hover); }
+.vps-execution-menu .composer-menu-row:last-child {
+  border-top: 1px solid var(--line-subtle);
+}
+.vps-workspace-dialog {
+  width: min(432px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-overlay);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-dialog);
+}
+.vps-workspace-dialog[open] { display: flex; flex-direction: column; }
+.vps-workspace-dialog::backdrop { background: rgb(0 0 0 / 33%); }
+.vps-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-4);
+  border-bottom: 1px solid var(--line-subtle);
+}
+.vps-dialog-header h2 { margin: 0; font-size: var(--type-heading-sm); font-weight: var(--weight-semibold); }
+.vps-dialog-body { min-height: 0; overflow: auto; padding: var(--space-4) var(--space-4); }
+.vps-icon-button { display: grid; flex: 0 0 30px; width: 30px; height: 30px; padding: 0; place-items: center; }
+.vps-host-list, .vps-fields { display: grid; gap: var(--space-3); }
+.vps-host-entry {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-control);
+}
+.vps-host-entry > div { min-width: 0; }
+.vps-host-entry strong, .vps-host-entry p { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vps-host-entry p, .vps-picker-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--type-caption);
+  line-height: 1.6;
+}
+.vps-execution-menu .vps-picker-note { padding: var(--space-2); }
+.vps-host-list h3 { margin: 0; font-size: var(--type-body); }
+.vps-add-button { justify-self: end; }
+.vps-fields label { display: grid; gap: var(--space-1); font-size: var(--type-label); }
+.vps-fields .ui-input { width: 100%; min-width: 0; min-height: 34px; }
+.vps-login-fields { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: var(--space-3); }
+.vps-dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.vps-dialog-error { margin-bottom: 0; color: var(--danger); font-size: var(--type-caption); white-space: pre-wrap; overflow-wrap: anywhere; }
+.vps-workspace-dialog [hidden] { display: none; }
+}

@@ -6,6 +6,7 @@ export interface DesktopTerminalSession {
   title: string
   shell: string
   cwd: string
+  workspaceId?: string
   status: DesktopTerminalStatus
   cols: number
   rows: number

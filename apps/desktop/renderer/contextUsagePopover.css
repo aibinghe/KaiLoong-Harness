@@ -4,7 +4,7 @@
 
 @layer components {
   .composer-context { --context-progress: 0deg; --context-ring-color: var(--muted); position: relative; display: grid; width: 28px; height: 28px; flex: 0 0 auto; place-items: center; border-radius: var(--radius-control); color: var(--muted); background: transparent; }
-  .main-scroll:not(.conversation-mode) .composer-context { display: none; }
+  .main-scroll:not(.conversation-mode) .composer-context { visibility: hidden; }
   .composer-context:is(:hover, [aria-expanded="true"]) { background: var(--surface-hover); }
   .composer-context:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .composer-context[data-level="high"] { --context-ring-color: var(--warning); }

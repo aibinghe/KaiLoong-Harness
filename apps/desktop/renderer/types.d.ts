@@ -170,6 +170,7 @@ declare global {
   }
 
   interface FluxAgentDesktopBridge {
+    readonly edition: 'community' | 'official'
     setInterfaceLocale(locale: 'zh-CN' | 'en'): Promise<'zh-CN' | 'en'>
     getSnapshot(): Promise<DesktopWorkbenchSnapshot>
     readChildSession(conversationId: string, agentId: string, cursor?: number): Promise<import('@fluxos/contracts/childAgentTypes').ChildAgentDetail>
@@ -240,7 +241,7 @@ declare global {
       getHostPreferences(): Promise<DesktopHostPreferences>
       saveHostPreferences(preferences: DesktopHostPreferences): Promise<DesktopHostPreferences>
     listCommands(): Promise<WorkbenchCommandDefinition[]>
-    executeCommand(command: WorkbenchCommandId): Promise<WorkbenchCommandResult>
+    executeCommand(command: WorkbenchCommandId, conversationId?: string): Promise<WorkbenchCommandResult>
     submitPrompt(prompt: string, attachments?: AgentAttachment[], capabilities?: AgentCapabilitySelection): Promise<WorkbenchSubmitResult>
     resendFromTurn(turnId: string, prompt: string): Promise<WorkbenchSubmitResult>
     recordDraft(draft: WorkbenchDraftSnapshot | string): Promise<boolean>
@@ -270,7 +271,7 @@ declare global {
     computerTakeControl(): Promise<ComputerSystemSnapshot>
     computerResumeControl(): Promise<ComputerSystemSnapshot>
     computerEmergencyStop(): Promise<ComputerSystemSnapshot>
-    stop(): Promise<boolean>
+    stop(conversationId: string): Promise<boolean>
     pause(): Promise<boolean>
     resume(): Promise<boolean>
     controlWorkStep(taskId: string, action: 'retry' | 'skip' | 'cancel' | 'resume'): Promise<WorkbenchWorkStepActionResult>
@@ -325,6 +326,12 @@ declare global {
     importFiles(paths: string[]): Promise<WorkbenchFileReference[]>
     importClipboardImage(base64: string, mime: string, filename?: string): Promise<WorkbenchFileReference>
     pathForFile(file: File): string
+    listVpsWorkspaces(): Promise<import('../vpsWorkspaces').VpsWorkspace[]>
+    addVpsWorkspace(input: import('../vpsWorkspaces').VpsWorkspaceInput): Promise<import('../vpsWorkspaces').VpsWorkspace>
+    selectVpsWorkspace(id: string | null): Promise<DesktopWorkbenchSnapshot>
+    removeVpsWorkspace(id: string): Promise<DesktopWorkbenchSnapshot>
+    respondVpsNavigation(requestId: string, accepted: boolean): Promise<DesktopWorkbenchSnapshot | null>
+    onVpsNavigationRequested(listener: (request: { requestId: string; conversationId: string }) => void): () => void
     chooseWorkspace(): Promise<DesktopWorkbenchSnapshot | null>
 
     onRuntimeEvent(listener: (event: DesktopWorkbenchEvent) => void): () => void

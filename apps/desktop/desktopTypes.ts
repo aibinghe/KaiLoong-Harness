@@ -1,3 +1,4 @@
+import type { VpsWorkspaceLocation } from './vpsWorkspaces'
 import type {
   WorkbenchConversationResult,
   WorkbenchEvent,
@@ -7,7 +8,7 @@ import type {
 
 export type DesktopWorkbenchSnapshot = WorkbenchSnapshot & {
   conversationRuntimes: Array<WorkbenchSnapshot['conversationRuntimes'][number] & { workspacePath: string }>
-  workspace: WorkbenchSnapshot['workspace'] & { specified: boolean }
+  workspace: WorkbenchSnapshot['workspace'] & { specified: boolean; vps?: VpsWorkspaceLocation }
 }
 
 export type DesktopWorkbenchEvent =

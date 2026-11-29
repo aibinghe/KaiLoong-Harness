@@ -1,4 +1,4 @@
-/** Full production workbench: an empty React timeline must retain the centered home. */
+/** Verify the new-task welcome and bottom composer across the first send. */
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { execFile } from 'node:child_process'
@@ -40,34 +40,55 @@ app.whenReady().then(async()=>{
  const evaluate=expression=>window.webContents.executeJavaScript(expression,true);
  const frames=async(count=8)=>evaluate('new Promise(resolve=>{let remaining='+count+';const tick=()=>--remaining?requestAnimationFrame(tick):resolve();requestAnimationFrame(tick)})');
  const until=async expression=>{for(let i=0;i<100;i++){if(await evaluate(expression))return;await new Promise(resolve=>setTimeout(resolve,30))}throw new Error('Timeout: '+expression)};
- const measure=()=>evaluate('(()=>{const main=document.querySelector("#main-scroll"),welcome=document.querySelector(".welcome-block"),composer=document.querySelector("#composer-card"),input=document.querySelector("#task-input"),transcript=document.querySelector("#transcript"),control=transcript.querySelector("[data-execution-react-root]");const shown=e=>Boolean(e&&!e.hidden&&getComputedStyle(e).display!=="none"&&e.getBoundingClientRect().height>0);return{conversation:main.classList.contains("conversation-mode"),main:main.getBoundingClientRect().toJSON(),welcome:welcome.getBoundingClientRect().toJSON(),composer:composer.getBoundingClientRect().toJSON(),input:input.getBoundingClientRect().toJSON(),welcomeVisible:shown(welcome),templateElements:document.querySelectorAll("#home-task-starters, #fluxbot-toggle, [data-home-task]").length,controlHidden:Boolean(control?.hidden),messageCount:transcript.querySelectorAll("[data-turn-id]").length,transcriptDisplay:getComputedStyle(transcript).display}})()');
+ const measure=()=>evaluate('(()=>{const q=s=>document.querySelector(s),box=s=>q(s).getBoundingClientRect().toJSON(),transcript=q("#transcript"),mainStyle=getComputedStyle(q("#main-scroll"));return{conversation:q("#main-scroll").classList.contains("conversation-mode"),main:box("#main-scroll"),mainPaddingTop:parseFloat(mainStyle.paddingTop),mainPaddingBottom:parseFloat(mainStyle.paddingBottom),workspace:box("#composer-start-context"),stack:box(".composer-stack"),composer:box("#composer-card"),input:box("#task-input"),tools:box("#conversation-tools"),welcome:box("#welcome-block"),title:box(".welcome-product-name"),description:box(".welcome-description"),templateElements:document.querySelectorAll("#home-task-starters, #fluxbot-toggle, [data-home-task]").length,controlHidden:Boolean(transcript.querySelector("[data-execution-react-root]")?.hidden),messageCount:transcript.querySelectorAll("[data-turn-id]").length,transcriptDisplay:getComputedStyle(transcript).display}})()');
  const checkHome=(state,label)=>{
   assert.equal(state.conversation,false,label+': empty task stays on home');
-  assert.equal(state.welcomeVisible,true,label+': welcome is visible');
+  assert.ok(state.title.height>0&&state.description.height>0&&state.welcome.bottom<state.workspace.top,label+': title and description are above the composer group');
   assert.equal(state.templateElements,0,label+': template card and toolbar switch are absent from the DOM');
   assert.equal(state.controlHidden,true,label+': React control remains mounted and hidden');
   assert.equal(state.messageCount,0,label+': no messages');
-  assert.ok(state.composer.top>state.main.top+state.main.height*.15,label+': composer is below the top region');
-  assert.ok(state.composer.bottom<state.main.bottom-state.main.height*.1,label+': composer is centered rather than docked at the bottom');
-  assert.ok(Math.abs(state.input.top+state.input.height/2-(state.main.top+state.main.height/2))<state.main.height*.25,label+': input is in the middle region');
+  assert.ok(state.workspace.top<state.composer.top&&state.workspace.bottom>=state.composer.top,label+': execution and workspace toolbar joins the top of the composer');
+  assert.ok(state.workspace.left>state.composer.left&&state.workspace.right<state.composer.right,label+': toolbar is inset on both sides');
+  assert.ok(Math.abs((state.stack.left+state.stack.right-state.main.left-state.main.right)/2)<=1,label+': composer group is horizontally centered');
+  assert.ok(Math.abs((state.welcome.top+state.welcome.bottom-state.main.top-state.mainPaddingTop-state.stack.top)/2)<=1,label+': welcome is centered above the composer');
+  assert.ok(Math.abs(state.main.bottom-state.mainPaddingBottom-state.stack.bottom)<=1,label+': homepage composer is docked at the bottom');
+  assert.equal(state.tools.width,0,label+': hidden conversation tools take up no space');
+ };
+ const checkDock=(state,label)=>{
+  assert.equal(state.conversation,true,label+': submitted task uses conversation mode');
+  assert.equal(state.welcome.height,0,label+': welcome is hidden in conversation mode');
+  assert.ok(state.tools.width>0,label+': conversation tools now occupy the right rail');
+  assert.equal(state.workspace.height,0,label+': the execution location and workspace toolbar is hidden');
+  assert.ok(state.main.bottom-state.stack.bottom<=24,label+': composer is docked at the bottom');
  };
  window.webContents.on('console-message',event=>{if(event.level==='error'&&!event.message.includes('Electron Security Warning'))errors.push(event.message)});
  await window.loadFile(join(output,'index.html'));await until('Boolean(window.transcriptQa)');await frames(16);
- const initial=await measure();checkHome(initial,'initial empty task');records.push({case:'initial-empty',state:initial});
+ const singleLineHeight=await evaluate('(()=>{const style=getComputedStyle(document.querySelector("#task-input"));return parseFloat(style.lineHeight)+parseFloat(style.paddingTop)+parseFloat(style.paddingBottom)})()');
+ const checkSingleLine=(state,label)=>{
+  assert.ok(Math.abs(state.input.height-singleLineHeight)<=1,label+': input fits one line');
+  assert.ok(state.composer.height>=96&&state.composer.height<=104,label+': home card leaves room between text and controls');
+ };
+ const initial=await measure();checkHome(initial,'initial empty task');checkSingleLine(initial,'initial empty task');records.push({case:'initial-empty',state:initial});
  for(const theme of ['light','dark'])for(const [width,height]of [[1440,900],[1000,740],[760,820]]){
   window.setSize(width,height);await evaluate('document.documentElement.dataset.theme='+JSON.stringify(theme));await frames(12);
-  await evaluate('transcriptQa.reset(0)');await frames(12);const empty=await measure();checkHome(empty,theme+' '+width);records.push({case:'empty-home',theme,width,height,state:empty});
+  await evaluate('transcriptQa.reset(0)');await frames(12);const empty=await measure();checkHome(empty,theme+' '+width);checkSingleLine(empty,theme+' '+width);records.push({case:'empty-home',theme,width,height,state:empty});
   await writeFileSync(join(output,theme+'-'+width+'-empty-home.png'),(await window.webContents.capturePage()).toPNG());
  }
  window.setSize(1440,900);await evaluate('document.documentElement.dataset.theme="light";transcriptQa.reset(0)');await frames(12);
  // Internal DOM ownership is independent from product content, including virtual spacers.
  await evaluate('(()=>{const spacer=document.createElement("div");spacer.dataset.executionOwned="true";spacer.dataset.executionSpacer="before";spacer.id="empty-home-qa-spacer";spacer.style.height="200px";document.querySelector("#transcript").append(spacer);transcriptQa.reset(0)})()');await frames(12);const internal=await measure();checkHome(internal,'internal spacer');records.push({case:'internal-spacer-is-not-content',state:internal});await evaluate('document.querySelector("#empty-home-qa-spacer").remove()');
- await evaluate('(()=>{const input=document.querySelector("#task-input");input.focus();input.value="空首页切换验证";input.dispatchEvent(new Event("input",{bubbles:true}))})()');await frames();
- const draft=await measure();checkHome(draft,'typing a draft');records.push({case:'draft-stays-on-home',state:draft});
+ const setDraft=text=>evaluate('(()=>{const input=document.querySelector("#task-input");input.focus();input.value='+JSON.stringify(text)+';input.dispatchEvent(new Event("input",{bubbles:true}))})()');
+ await setDraft(['空首页切换验证','第二行'].join(String.fromCharCode(10)));await frames();
+ const multiline=await measure();checkHome(multiline,'typing two lines');
+ assert.ok(multiline.input.height>singleLineHeight*1.8,'two lines expand the home input');
+ records.push({case:'multiline-home-draft',state:multiline});
+ await setDraft('空首页切换验证');await frames();
+ const draft=await measure();checkHome(draft,'editing back to one line');checkSingleLine(draft,'editing back to one line');records.push({case:'draft-stays-on-home',state:draft});
  await evaluate('document.querySelector("#run-button").click()');
- await until('transcriptQa.pending().submit');await frames();assert.equal((await measure()).conversation,true,'optimistic input is real content');
+ await until('transcriptQa.pending().submit');await frames();const sending=await measure();checkDock(sending,'optimistic first send');records.push({case:'first-send-pending',state:sending});
  await evaluate('transcriptQa.ack();transcriptQa.commitInput()');await frames(12);await evaluate('transcriptQa.answer("收到");transcriptQa.status("completed")');await frames(12);
- const conversation=await measure();assert.equal(conversation.conversation,true,'canonical messages retain conversation mode');assert.equal(conversation.templateElements,0,'template card and toolbar switch stay absent during conversation');records.push({case:'conversation-mode',state:conversation});
+ const conversation=await measure();checkDock(conversation,'canonical messages');assert.equal(conversation.templateElements,0,'template card and toolbar switch stay absent during conversation');records.push({case:'conversation-mode',state:conversation});
+ await writeFileSync(join(output,'conversation-mode.png'),(await window.webContents.capturePage()).toPNG());
  await evaluate('transcriptQa.reset(0)');await frames(16);const returned=await measure();checkHome(returned,'return to empty task');records.push({case:'return-to-empty',state:returned});
  await writeFileSync(join(output,'returned-empty-home.png'),(await window.webContents.capturePage()).toPNG());
  assert.deepEqual(errors,[],'renderer console errors');

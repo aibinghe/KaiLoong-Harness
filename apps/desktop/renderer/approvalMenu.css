@@ -1,0 +1,111 @@
+@import './ui/layers.css';
+
+@layer components {
+  .approval-pill {
+    anchor-name: --approval-trigger;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 30px;
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-control);
+    color: var(--text);
+    background: transparent;
+    font-size: var(--type-caption);
+  }
+
+  .approval-pill:is(:hover, [aria-expanded="true"]) {
+    background: color-mix(in srgb, var(--text) 9%, transparent);
+  }
+
+  .approval-pill[aria-expanded="true"] + .composer-tooltip,
+  #approval-tooltip[hidden] { display: none; }
+
+  .approval-policy-icon { display: none; }
+
+  @container (max-width: 560px) {
+    .approval-pill { min-width: 28px; padding-inline: var(--space-1); }
+    .approval-policy-icon { display: inline-flex; }
+    .approval-policy-icon .icon { width: 15px; height: 15px; }
+  }
+
+  .approval-menu {
+    --approval-surface: var(--surface);
+    --approval-hover: var(--surface-hover);
+    display: none;
+    position: absolute;
+    z-index: 145;
+    bottom: calc(anchor(--approval-trigger top) + var(--space-1));
+    left: clamp(0px, anchor(--approval-trigger left), max(0px, 100% - 320px));
+    width: min(320px, 100%);
+    max-height: var(--composer-menu-max-height, calc(100vh - 150px));
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding: var(--space-1);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-overlay);
+    background: var(--approval-surface);
+    box-shadow: var(--shadow-popover);
+  }
+
+  .approval-menu.visible { display: block; }
+
+  html[data-theme="dark"] .approval-menu {
+    --approval-surface: #2d2c2b;
+    --approval-hover: #3e3d3c;
+  }
+
+  .approval-menu .composer-menu-label {
+    padding: var(--space-1) var(--space-2);
+    color: var(--muted);
+    font-size: var(--type-caption);
+    font-weight: var(--weight-medium);
+    letter-spacing: normal;
+  }
+
+  .approval-menu .composer-menu-row {
+    min-height: 43px;
+    grid-template-columns: 16px minmax(0, 1fr) 16px;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    background: transparent;
+    transition: none;
+  }
+
+  .approval-menu .composer-menu-row:is(:hover, :focus-visible) {
+    background: var(--approval-hover);
+  }
+
+  .approval-menu .composer-menu-copy {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+  }
+
+  .approval-menu .composer-menu-row strong {
+    font-size: var(--type-label);
+    line-height: 1.35;
+  }
+
+  .approval-menu .composer-menu-row small {
+    font-size: var(--type-caption);
+    line-height: 1.35;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .approval-menu .composer-menu-glyph,
+  .approval-menu .composer-menu-row i {
+    width: 16px;
+    color: inherit;
+  }
+
+  .approval-menu .composer-menu-row .icon { width: 15px; height: 15px; }
+
+  .approval-pill[data-policy="full"],
+  .approval-menu [data-policy="full"],
+  .approval-menu [data-policy="full"] small {
+    color: var(--approval-full-access);
+  }
+}

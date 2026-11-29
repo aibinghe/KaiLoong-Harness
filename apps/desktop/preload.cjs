@@ -1,6 +1,10 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
+const edition = process.argv.find(argument => argument.startsWith('--fluxagent-desktop-edition='))?.split('=')[1]
+if (edition !== 'community' && edition !== 'official') throw new Error('Missing Desktop edition')
+
 const fluxAgentDesktopBridge = {
+  edition,
   setInterfaceLocale: locale => ipcRenderer.invoke('desktop:set-interface-locale', locale),
   readChildSession: (conversationId, agentId, cursor) => ipcRenderer.invoke('desktop:child-session-read', conversationId, agentId, cursor),
   controlChildSession: input => ipcRenderer.invoke('desktop:child-session-control', input),
@@ -57,7 +61,7 @@ const fluxAgentDesktopBridge = {
   getHostPreferences: () => ipcRenderer.invoke('desktop:get-host-preferences'),
   saveHostPreferences: preferences => ipcRenderer.invoke('desktop:save-host-preferences', preferences),
   listCommands: () => ipcRenderer.invoke('desktop:list-commands'),
-  executeCommand: command => ipcRenderer.invoke('desktop:execute-command', command),
+  executeCommand: (command, conversationId) => ipcRenderer.invoke('desktop:execute-command', command, conversationId),
   submitPrompt: (prompt, attachments, capabilities) => ipcRenderer.invoke('desktop:submit-prompt', prompt, attachments, capabilities),
   resendFromTurn: (turnId, prompt) => ipcRenderer.invoke('desktop:resend-from-turn', turnId, prompt),
   recordDraft: draft => ipcRenderer.invoke('desktop:record-draft', draft),
@@ -87,7 +91,7 @@ const fluxAgentDesktopBridge = {
   computerTakeControl: () => ipcRenderer.invoke('desktop:computer-take-control'),
   computerResumeControl: () => ipcRenderer.invoke('desktop:computer-resume-control'),
   computerEmergencyStop: () => ipcRenderer.invoke('desktop:computer-emergency-stop'),
-  stop: () => ipcRenderer.invoke('desktop:stop'),
+  stop: conversationId => ipcRenderer.invoke('desktop:stop', conversationId),
   pause: () => ipcRenderer.invoke('desktop:pause'),
   resume: () => ipcRenderer.invoke('desktop:resume'),
   controlWorkStep: (taskId, action) => ipcRenderer.invoke('desktop:control-work-step', taskId, action),
@@ -142,6 +146,16 @@ const fluxAgentDesktopBridge = {
   importFiles: paths => ipcRenderer.invoke('desktop:import-files', paths),
   importClipboardImage: (base64, mime, filename) => ipcRenderer.invoke('desktop:import-clipboard-image', base64, mime, filename),
   pathForFile: file => webUtils.getPathForFile(file),
+  listVpsWorkspaces: () => ipcRenderer.invoke('desktop:vps-list'),
+  addVpsWorkspace: input => ipcRenderer.invoke('desktop:vps-add', input),
+  selectVpsWorkspace: id => ipcRenderer.invoke('desktop:vps-select', id),
+  removeVpsWorkspace: id => ipcRenderer.invoke('desktop:vps-remove', id),
+  respondVpsNavigation: (requestId, accepted) => ipcRenderer.invoke('desktop:vps-navigation-respond', requestId, accepted),
+  onVpsNavigationRequested: listener => {
+    const handler = (_event, request) => listener(request)
+    ipcRenderer.on('desktop:vps-navigation-requested', handler)
+    return () => ipcRenderer.removeListener('desktop:vps-navigation-requested', handler)
+  },
   chooseWorkspace: () => ipcRenderer.invoke('desktop:choose-workspace'),
 
   onRuntimeEvent: listener => {

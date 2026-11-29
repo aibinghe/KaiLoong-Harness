@@ -1,7 +1,7 @@
 @import './ui/layers.css';
 @layer components {
 .preferences-surface[hidden] { display: none; }
-.preferences-surface { --page-rail: 840px; --page-gutter: 48px; position: absolute; z-index: 150; inset: 0; display: grid; grid-template-columns: 236px minmax(0, 1fr); color: var(--text); background: var(--settings-sidebar); -webkit-app-region: no-drag; animation: preferences-enter 160ms ease; }
+.preferences-surface { --page-rail: 840px; --page-gutter: 48px; position: absolute; z-index: 150; inset: 0; display: grid; grid-template-columns: 236px minmax(0, 1fr); color: var(--text); background: var(--settings-sidebar); -webkit-app-region: no-drag; }
 .preferences-titlebar { position: absolute; z-index: 1; top: 0; left: 0; right: 0; height: var(--titlebar-height); -webkit-app-region: drag; }
 .preferences-sidebar { display: flex; min-height: 0; min-width: 0; flex-direction: column; padding: 54px 16px 18px; }
 .preferences-back { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px; border-radius: var(--radius-control); color: var(--muted); background: transparent; font-size: var(--type-label); text-align: left; }
@@ -22,7 +22,7 @@
 .preferences-sidebar nav button[aria-current] > .ui-icon { opacity: 1; }
 .preferences-back:focus-visible, .preferences-sidebar nav button:focus-visible, .preferences-close:focus-visible { outline: 2px solid var(--accent-border); outline-offset: -2px; }
 .preferences-brand { display: flex; justify-content: space-between; margin: 20px 10px 0; color: var(--faint); font-size: var(--type-micro); }
-.preferences-main { display: flex; min-height: 0; min-width: 0; flex-direction: column; margin: 8px 8px 8px 0; padding-top: var(--titlebar-height); overflow: hidden; border: 1px solid color-mix(in srgb, var(--settings-border) 70%, transparent); border-radius: var(--radius-surface); background: var(--settings-canvas); }
+.preferences-main { display: flex; min-height: 0; min-width: 0; flex-direction: column; margin: 8px 8px 8px 0; padding-top: var(--titlebar-height); overflow: hidden; border: 1px solid color-mix(in srgb, var(--settings-border) 45%, transparent); border-radius: var(--radius-surface); background: var(--settings-canvas); }
 .preferences-header { flex: 0 0 auto; padding: 0 var(--page-gutter); }
 .preferences-header-rail { display: flex; width: 100%; max-width: var(--page-rail); min-height: 100px; align-items: flex-start; justify-content: space-between; gap: 24px; margin: 0 auto; padding: 16px 0 26px; }
 .preferences-heading-copy { min-width: 0; }
@@ -168,11 +168,10 @@
 .preferences-content kbd { padding: 4px 9px; border: 1px solid var(--settings-border); border-radius: var(--radius-small); color: var(--muted); background: var(--settings-control); font-family: inherit; font-size: var(--type-caption); }
 .preferences-content[data-section="shortcuts"] .setting-row { min-height: 48px; padding-top: 10px; padding-bottom: 10px; }
 html[data-content-width="wide"] .desktop-shell { --content-rail: 960px; --composer-rail: 800px; }
-@keyframes preferences-enter { from { opacity: 0; } to { opacity: 1; } }
 @keyframes setting-highlight { 0%, 30% { background: var(--surface-hover); } 100% { background: transparent; } }
 @media (max-width: 1150px) { .setting-row[data-setting-row="theme"] { flex-direction: column; align-items: stretch; gap: 10px; } .setting-row[data-setting-row="theme"] > .setting-control { flex: 0 1 auto; } .preferences-surface { --page-gutter: 32px; grid-template-columns: 212px minmax(0,1fr); } .preferences-status { max-width: 130px; } }
 @media (max-width: 850px) { .preferences-surface { --page-gutter: 24px; } .setting-row { gap: 18px; padding: 6px 14px; } .setting-control { max-width: 48%; } .setting-theme-options { width: 100%; } }
 @media (max-width: 760px) { .preferences-surface { --page-gutter: 20px; grid-template-columns: 180px minmax(0,1fr); } .preferences-sidebar { padding-left: 10px; padding-right: 10px; } .preferences-header-rail { gap: 12px; min-height: 112px; padding-top: 12px; } .preferences-header-actions { flex-direction: column-reverse; align-items: flex-end; gap: 8px; } .preferences-status { max-width: 80px; font-size: var(--type-micro); } .setting-row { flex-wrap: wrap; gap: 12px; } .setting-control { max-width: 100%; } .setting-copy { flex-basis: 210px; } .setting-row--stacked .setting-copy { flex-basis: auto; } .preferences-search kbd { display: none; } .setting-control { flex-wrap: wrap; justify-content: flex-start; } .setting-control select { max-width: 100%; } .setting-editor { padding: 12px 14px; } .setting-inline { flex-wrap: wrap; } .setting-editor-footer { flex-wrap: wrap; } .setting-pairing { align-items: flex-start; flex-wrap: wrap; } .setting-theme-options { gap: 10px; } .setting-theme-preview > span { padding: 8px; } }
 @media (max-width: 620px) { .preferences-surface { grid-template-columns: 150px minmax(0,1fr); --page-gutter: 16px; } .preferences-header-rail { flex-wrap: wrap; gap: 8px; } .preferences-header-actions { flex-direction: row; width: 100%; justify-content: space-between; padding: 0; } .preferences-status { max-width: none; } .preferences-sidebar nav button { gap: 6px; padding: 8px 6px; } .preferences-back kbd { display: none; } .setting-theme-options { gap: 6px; } .setting-copy { flex-basis: 100%; } .setting-theme-preview { height: 42px; } .setting-accents { gap: 4px; flex-wrap: wrap; } }
-@media (prefers-reduced-motion: reduce) { .preferences-surface, .setting-highlight, .preferences-status[data-state="busy"]::before { animation: none; } .setting-toggle, .setting-toggle > span, .preferences-sidebar nav button { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .setting-highlight, .preferences-status[data-state="busy"]::before { animation: none; } .setting-toggle, .setting-toggle > span, .preferences-sidebar nav button { transition: none; } }
 }

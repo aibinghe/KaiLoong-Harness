@@ -3,15 +3,10 @@ import { brandIcon } from '@fluxagent/renderer/brandIcons'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { terminalTheme } from './terminalTheme'
+import { revealNavigatedView } from './navigationMotion'
 import { currentWorkbenchMode } from './workbenchMode'
 import { formatNumber, t } from '@fluxagent/i18n'
 import type { DesktopTerminalEvent, DesktopTerminalSession } from '../terminal/terminalTypes'
-import {
-  TERMINAL_PANEL_DEFAULT_HEIGHT,
-  clampTerminalPanelHeight,
-  terminalPanelHeightFromKey,
-  terminalPanelHeightFromPointer,
-} from './terminalPanelState'
 
 interface TerminalClient {
   session: DesktopTerminalSession
@@ -24,38 +19,23 @@ interface TerminalClient {
 }
 
 export interface DesktopTerminalPanel {
-  open(): void
-  close(): void
-  toggle(): void
-  isOpen(): boolean
+  setVisible(visible: boolean): void
+  setLocation(workspaceId?: string): void
   dispose(): void
 }
-
-const heightStorageKey = 'fluxagent.terminal.panel-height:v1'
 
 function panelIcon(name: 'plus' | 'close' | 'terminal'): string {
   return `<span class="icon">${brandIcon(name)}</span>`
 }
 
 
-function storedPanelHeight(): number {
-  try {
-    const value = Number(window.localStorage.getItem(heightStorageKey))
-    return Number.isFinite(value) && value > 0 ? value : TERMINAL_PANEL_DEFAULT_HEIGHT
-  } catch {
-    return TERMINAL_PANEL_DEFAULT_HEIGHT
-  }
-}
-
 export function createTerminalPanel(
   panel: HTMLElement,
-  toggleButton: HTMLButtonElement,
-  mainPanel: HTMLElement,
   bridge: FluxAgentDesktopBridge,
   showToast: (message: string) => void,
+  onHide: () => void,
 ): DesktopTerminalPanel {
   panel.innerHTML = `
-    <div class="terminal-resize-handle" id="terminal-resize-handle" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="${t('terminal.resizeLabel')}" aria-keyshortcuts="ArrowUp ArrowDown Home End" title="${t('terminal.resizeHelp')}"></div>
     <header class="terminal-panel-header">
       <div class="terminal-tabs" id="terminal-tabs" role="tablist" aria-label="${t('terminal.sessions')}"></div>
       <div class="terminal-panel-actions">
@@ -68,7 +48,6 @@ export function createTerminalPanel(
     </div>
   `
 
-  const resizeHandle = panel.querySelector<HTMLElement>('#terminal-resize-handle')!
   const tabs = panel.querySelector<HTMLElement>('#terminal-tabs')!
   const stage = panel.querySelector<HTMLElement>('#terminal-stage')!
   const empty = panel.querySelector<HTMLElement>('#terminal-empty')!
@@ -77,38 +56,12 @@ export function createTerminalPanel(
   const clients = new Map<string, TerminalClient>()
   let activeSessionId = ''
   let loaded = false
+  let location: string | undefined
+  let locationVersion = 0
   let loadPromise: Promise<void> | null = null
+  let createPromise: Promise<void> | null = null
   let open = false
-  let panelHeight = storedPanelHeight()
-
-  function currentHeight(): number {
-    return clampTerminalPanelHeight(panelHeight, mainPanel.clientHeight)
-  }
-
-  function updateHeight(height: number, persist = true): void {
-    panelHeight = clampTerminalPanelHeight(height, mainPanel.clientHeight)
-    panel.style.setProperty('--terminal-panel-height', `${panelHeight}px`)
-    resizeHandle.setAttribute('aria-valuemin', '160')
-    resizeHandle.setAttribute('aria-valuemax', String(Math.max(160, mainPanel.clientHeight - 170)))
-    resizeHandle.setAttribute('aria-valuenow', String(panelHeight))
-    if (persist) {
-      try {
-        window.localStorage.setItem(heightStorageKey, String(panelHeight))
-      } catch {
-        // A blocked local storage should not disable terminal resizing.
-      }
-    }
-    scheduleFitActive()
-  }
-
-  function updateToggleState(): void {
-    toggleButton.classList.toggle('active', open)
-    toggleButton.setAttribute('aria-pressed', String(open))
-    toggleButton.title = open ? t('terminal.hide') : t('terminal.show')
-    toggleButton.setAttribute('aria-label', toggleButton.title)
-    panel.classList.toggle('open', open)
-    panel.setAttribute('aria-hidden', String(!open))
-  }
+  let disposed = false
 
   function scheduleFit(client: TerminalClient): void {
     if (!open || client.session.id !== activeSessionId || !client.host.isConnected) return
@@ -155,7 +108,11 @@ export function createTerminalPanel(
       const label = document.createElement('span')
       label.textContent = displayTitle
       button.append(terminalIcon, label)
-      button.addEventListener('click', () => activate(client.session.id))
+      button.addEventListener('click', () => {
+        const changed = activeSessionId !== client.session.id
+        activate(client.session.id)
+        if (changed) revealNavigatedView(client.host)
+      })
       const close = document.createElement('button')
       close.className = 'terminal-tab-close'
       close.type = 'button'
@@ -183,8 +140,9 @@ export function createTerminalPanel(
     renderTabs()
     const client = clients.get(sessionId)!
     scheduleFit(client)
-    window.setTimeout(() => scheduleFit(client), 260)
-    window.requestAnimationFrame(() => client.terminal.focus())
+    window.requestAnimationFrame(() => {
+      if (open && clients.get(sessionId) === client && activeSessionId === sessionId) client.terminal.focus()
+    })
   }
 
   function appendData(client: TerminalClient, seq: number, data: string): void {
@@ -195,6 +153,7 @@ export function createTerminalPanel(
 
   async function hydrateBuffer(client: TerminalClient): Promise<void> {
     const buffer = await bridge.terminalRead(client.session.id, client.lastSeq)
+    if (clients.get(client.session.id) !== client) return
     client.session = buffer.session
     if (buffer.omittedChars > 0) client.terminal.write(`\r\n${t('terminal.omittedHistory', { count: formatNumber(buffer.omittedChars) })}\r\n`)
     for (const chunk of buffer.chunks) appendData(client, chunk.seq, chunk.data)
@@ -277,43 +236,66 @@ export function createTerminalPanel(
     }
   }
 
-  async function createSession(): Promise<void> {
+  function createSession(): Promise<void> {
+    if (createPromise) return createPromise
     addButton.disabled = true
-    try {
-      const session = await bridge.terminalCreate()
+    const version = locationVersion
+    const pending = bridge.terminalCreate().then(session => {
+      if (disposed || version !== locationVersion || session.workspaceId !== location) return
       addClient(session)
       activate(session.id)
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : String(error))
-    } finally {
-      addButton.disabled = false
-    }
+    }).finally(() => {
+      if (createPromise === pending) {
+        createPromise = null
+        addButton.disabled = false
+      }
+    })
+    createPromise = pending
+    return pending
   }
 
   function ensureLoaded(): Promise<void> {
     if (loaded) return Promise.resolve()
     if (loadPromise) return loadPromise
-    loadPromise = bridge.terminalList()
+    const version = locationVersion
+    const pending = bridge.terminalList()
       .then(sessions => {
+        if (disposed || version !== locationVersion) return
         loaded = true
-        for (const session of sessions) addClient(session)
-        if (sessions[0]) activate(sessions[0].id)
+        const matching = sessions.filter(session => session.workspaceId === location)
+        for (const session of matching) addClient(session)
+        if (matching[0]) activate(matching[0].id)
       })
-      .finally(() => { loadPromise = null })
-    return loadPromise
+      .finally(() => { if (loadPromise === pending) loadPromise = null })
+    loadPromise = pending
+    return pending
   }
 
-  function setOpen(nextOpen: boolean): void {
+  function setVisible(nextOpen: boolean): void {
     if (open === nextOpen) return
     open = nextOpen
-    updateToggleState()
+    panel.hidden = !open
     if (!open) return
-    updateHeight(currentHeight(), false)
+    const version = locationVersion
     void ensureLoaded().then(() => {
+      if (!open || locationVersion !== version) return
       if (clients.size === 0) return createSession()
       scheduleFitActive()
-      window.setTimeout(scheduleFitActive, 280)
     }).catch(error => showToast(error instanceof Error ? error.message : String(error)))
+  }
+
+  function setLocation(workspaceId?: string) {
+    if (location === workspaceId) return
+    location = workspaceId
+    locationVersion++
+    loaded = false
+    loadPromise = createPromise = null
+    addButton.disabled = false
+    for (const id of [...clients.keys()]) removeClient(id)
+    if (open) {
+      open = false
+      setVisible(true)
+    }
   }
 
   function handleTerminalEvent(event: DesktopTerminalEvent): void {
@@ -333,62 +315,26 @@ export function createTerminalPanel(
     }
   }
 
-  toggleButton.addEventListener('click', () => setOpen(!open))
   addButton.addEventListener('click', () => {
-    if (!open) setOpen(true)
-    void ensureLoaded().then(createSession).catch(error => showToast(error instanceof Error ? error.message : String(error)))
+    void ensureLoaded().then(() => {
+      if (!disposed) return createSession()
+    }).catch(error => showToast(error instanceof Error ? error.message : String(error)))
   })
-  hideButton.addEventListener('click', () => setOpen(false))
-  resizeHandle.addEventListener('dblclick', () => updateHeight(TERMINAL_PANEL_DEFAULT_HEIGHT))
-  resizeHandle.addEventListener('keydown', event => {
-    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
-    event.preventDefault()
-    updateHeight(terminalPanelHeightFromKey(currentHeight(), event.key as 'ArrowUp' | 'ArrowDown' | 'Home' | 'End', mainPanel.clientHeight))
-  })
-  resizeHandle.addEventListener('pointerdown', event => {
-    if (!open) return
-    event.preventDefault()
-    const startY = event.clientY
-    const startHeight = currentHeight()
-    const pointerId = event.pointerId
-    panel.classList.add('resizing')
-    resizeHandle.setPointerCapture(pointerId)
-    const move = (moveEvent: PointerEvent) => {
-      if (moveEvent.pointerId !== pointerId) return
-      updateHeight(terminalPanelHeightFromPointer(startHeight, startY, moveEvent.clientY, mainPanel.clientHeight), false)
-    }
-    const finish = (finishEvent: PointerEvent) => {
-      if (finishEvent.pointerId !== pointerId) return
-      resizeHandle.removeEventListener('pointermove', move)
-      resizeHandle.removeEventListener('pointerup', finish)
-      resizeHandle.removeEventListener('pointercancel', finish)
-      panel.classList.remove('resizing')
-      updateHeight(currentHeight())
-    }
-    resizeHandle.addEventListener('pointermove', move)
-    resizeHandle.addEventListener('pointerup', finish)
-    resizeHandle.addEventListener('pointercancel', finish)
-  })
+  hideButton.addEventListener('click', onHide)
 
-  const resizeObserver = new ResizeObserver(() => {
-    if (open) updateHeight(currentHeight(), false)
-  })
-  resizeObserver.observe(mainPanel)
+  const resizeObserver = new ResizeObserver(scheduleFitActive)
+  resizeObserver.observe(stage)
   const themeObserver = new MutationObserver(() => {
     const theme = terminalTheme(currentWorkbenchMode(), document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
     for (const client of clients.values()) client.terminal.options.theme = theme
   })
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-workbench-mode'] })
   const unsubscribe = bridge.onTerminalEvent(handleTerminalEvent)
-  updateHeight(panelHeight, false)
-  updateToggleState()
-
   return {
-    open: () => setOpen(true),
-    close: () => setOpen(false),
-    toggle: () => setOpen(!open),
-    isOpen: () => open,
+    setVisible,
+    setLocation,
     dispose: () => {
+      disposed = true
       open = false
       unsubscribe()
       resizeObserver.disconnect()

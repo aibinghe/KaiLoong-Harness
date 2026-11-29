@@ -245,7 +245,15 @@ export class TranscriptViewport {
     try {
       if (this.host.lastElementChild !== this.reserve) this.host.append(this.reserve)
       this.syncObserved()
-      if (!this.host.clientHeight) return
+      const viewportHeight = this.host.clientHeight
+      if (!viewportHeight) return
+      if (this.mode === 'follow-tail') {
+        this.setReserve(0)
+        this.writeScroll(Math.max(0, this.host.scrollHeight - viewportHeight))
+        this.host.dataset.viewportMode = this.mode
+        this.onLayout()
+        return
+      }
       const viewport = this.host.getBoundingClientRect()
       const paddingBottom = parseFloat(getComputedStyle(this.host).paddingBottom) || 0
       // 此处不含自身reserve，避免“用占位高度计算占位”形成反馈环。
@@ -265,14 +273,12 @@ export class TranscriptViewport {
             && this.hasResponseAfter(target)
           this.turnHold.initialAfter ??= after
           const plan = resolveTranscriptTurnHold({ anchorTop: bounds.top - viewport.top + this.host.scrollTop,
-            contentBottom, viewportHeight: this.host.clientHeight, offset: this.turnHold.offset, allowFollow })
+            contentBottom, viewportHeight, offset: this.turnHold.offset, allowFollow })
           top = plan.scrollTop
           reserve = plan.reserve
           this.mode = plan.mode
           if (plan.mode === 'follow-tail') this.turnHold = null
         } else reserve = parseFloat(this.reserve.style.height) || 0
-      } else if (this.mode === 'follow-tail') {
-        top = Math.max(0, contentBottom - this.host.clientHeight)
       } else if (this.mode === 'reading') {
         if (pendingUserScroll) {
           // 原生wheel/touch尚未派发scroll时不重放旧位置，让用户先完成滚动。
@@ -283,8 +289,8 @@ export class TranscriptViewport {
           if (!element) { this.anchor = this.capture(); element = this.resolveAnchor() }
           top = element && this.anchor
             ? element.getBoundingClientRect().top - viewport.top + this.host.scrollTop - this.anchor.offset
-            : Math.min(this.host.scrollTop, Math.max(0, contentBottom - this.host.clientHeight))
-          const naturalEnd = Math.max(0, contentBottom - this.host.clientHeight)
+            : Math.min(this.host.scrollTop, Math.max(0, contentBottom - viewportHeight))
+          const naturalEnd = Math.max(0, contentBottom - viewportHeight)
           // 普通阅读只在真实内容范围内保持锚点；只有编辑重发可以补尾部空间。
           // 收起过程后回到自然尾部才恢复跟随，导航或字体重排不会抢走阅读权。
           if (this.followAfterCollapse && top >= naturalEnd - TRANSCRIPT_BOTTOM_TOLERANCE) {
@@ -377,7 +383,6 @@ export class TranscriptViewport {
     }
     // 浏览器也可能因聚焦控件或临时布局调整滚动；没有用户手势时恢复当前锚点。
     this.commit()
-    this.onLayout()
   }
 
   private writeScroll(top: number): void {

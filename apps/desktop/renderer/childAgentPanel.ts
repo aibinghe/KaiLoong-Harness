@@ -5,6 +5,7 @@ import { projectChildTranscript, type ChildConversationItem } from '@fluxos/pres
 import { ReactMarkdown, disposeRichContent } from '@fluxagent/renderer/richContent'
 import { createElement as h, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { revealNavigatedView } from './navigationMotion'
 import { flushSync } from 'react-dom'
 import { ChildAgentList, ChildAgentTranscript, childAgentColors, createChildTranscriptUiState, type ChildTranscriptUiState } from './childAgentPanelReact'
 import { formatNumber, getLocale, t, type MessageKey } from '@fluxagent/i18n'
@@ -213,6 +214,7 @@ export function createChildAgentPanel(root: HTMLElement, bridge: FluxAgentDeskto
     if (visible) { clearDetailPaint(); renderList() }
   }
   function select(agentId: string, restoring = false) {
+    const changed = visible && !restoring && selected !== agentId
     if (!restoring) saveView()
     selected = agentId; list.hidden = true; detail.hidden = false; menu.open = false
     const state = viewFor(), key = keyFor()
@@ -220,6 +222,7 @@ export function createChildAgentPanel(root: HTMLElement, bridge: FluxAgentDeskto
     textarea.value = state.draft; fail(state.failure); headerVersion = ''; approvalsVersion = ''
     const agent = active(); if (agent) paintAgent(agent)
     paintTranscript(state); scroll.scrollTop = state.scrollTop
+    if (changed) revealNavigatedView(detail)
     if (visible) void refresh()
   }
   async function action(kind: 'followup' | 'interrupt' | 'close' | 'respond', message?: string, requestId?: string) {
@@ -238,8 +241,13 @@ export function createChildAgentPanel(root: HTMLElement, bridge: FluxAgentDeskto
     } catch (failure) { if (!disposed && key === keyFor()) fail(failure instanceof Error ? failure.message : String(failure)) }
     finally { busy = false; if (!disposed && active()) paintAgent(active()!) }
   }
-  entry.onclick = () => { showList(); host.open() }
-  panel.querySelector<HTMLButtonElement>('[data-back]')!.onclick = showList
+  function backToList() {
+    const changed = visible && Boolean(selected)
+    showList()
+    if (changed) revealNavigatedView(list)
+  }
+  entry.onclick = () => { backToList(); host.open() }
+  panel.querySelector<HTMLButtonElement>('[data-back]')!.onclick = backToList
   panel.querySelector<HTMLButtonElement>('[data-stop]')!.onclick = () => void action('interrupt')
   panel.querySelector<HTMLButtonElement>('[data-shutdown]')!.onclick = () => void action('close')
   more.onclick = () => void refresh()

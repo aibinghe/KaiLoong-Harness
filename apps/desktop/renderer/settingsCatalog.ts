@@ -3,8 +3,8 @@ import { getLocale, t, type MessageKey } from '@fluxagent/i18n'
 export const SETTINGS_SECTIONS = [
   { id: 'account', label: t('settings.section.account'), group: t('settings.group.personal'), icon: 'user' },
   { id: 'general', label: t('settings.section.general'), group: t('settings.group.personal'), icon: 'settings' },
-  { id: 'appearance', label: t('settings.section.appearance'), group: t('settings.group.personal'), icon: 'palette' },
-  { id: 'personalization', label: t('settings.section.personalization'), group: t('settings.group.personal'), icon: 'spark' },
+  { id: 'appearance', label: t('settings.section.appearance'), group: t('settings.group.personal'), icon: 'appearance' },
+  { id: 'personalization', label: t('settings.section.personalization'), group: t('settings.group.personal'), icon: 'personalization' },
   { id: 'models', label: t('settings.section.models'), group: t('settings.group.agent'), icon: 'model' },
   { id: 'permissions', label: t('settings.section.permissions'), group: t('settings.group.agent'), icon: 'shield' },
   { id: 'memory', label: t('settings.section.memory'), group: t('settings.group.agent'), icon: 'memory' },
@@ -61,11 +61,12 @@ const items: [SettingsSection, string, string, string][] = [
   ['about', 'version', 'settings.item.version', '关于 官网 反馈 更新 about website feedback update'],
 ]
 
-export function searchSettings(query: string) {
+export function searchSettings(query: string, hasAccount = true) {
   const normalize = (value: string) => value.toLocaleLowerCase(getLocale())
   const terms = normalize(query.trim()).split(/\s+/).filter(Boolean)
   if (!terms.length) return []
   return items.filter(([section, , titleKey, keywords]) => {
+    if (section === 'account' && !hasAccount) return false
     const title = t(titleKey as MessageKey)
     const label = SETTINGS_SECTIONS.find(item => item.id === section)!.label
     const haystack = normalize(`${title} ${keywords} ${label}`)

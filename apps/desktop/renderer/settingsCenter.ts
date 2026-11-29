@@ -10,6 +10,7 @@ import { ACCENT_CHOICES, currentAccentPreference, setAccentPreference, type Acce
 import { localizedUiFontChoices, readUiPreferences, saveUiPreferences, type DesktopUiPreferences } from './desktopUiPreferences'
 import { applyManagedModel } from './managedModelSelection'
 import { createCustomApiConnections } from './customApiConnections'
+import { revealNavigatedView } from './navigationMotion'
 import { MANAGED_API_CONFIG_ID } from './modelConnectionSelection'
 import { SETTINGS_SECTIONS, SETTINGS_DESCRIPTIONS, searchSettings, type SettingsSection } from './settingsCatalog'
 import { escapeSettings as escape, settingsIcon as glyph, settingGroup as group, settingRow as row, settingSelect as select, settingSwitch as toggle } from './settingsUi'
@@ -24,8 +25,8 @@ interface SettingsOptions {
   onSnapshot(snapshot: DesktopWorkbenchSnapshot): void
   openConversation?(id: string): Promise<void>
   onOpen(): Promise<void> | void
-  onClose(): void
-  account: UserProfileController
+  onClose(revealWorkbench: boolean): void
+  account?: UserProfileController
 }
 
 export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDesktopBridge, options: SettingsOptions) {
@@ -46,7 +47,8 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
   const feedback = overlay.querySelector<HTMLElement>('.preferences-feedback')!
   const nav = overlay.querySelector<HTMLElement>('nav')!
   let previousGroup = ''
-  nav.innerHTML = SETTINGS_SECTIONS.map(item => {
+  const sections = SETTINGS_SECTIONS.filter(item => item.id !== 'account' || options.account)
+  nav.innerHTML = sections.map(item => {
     const heading = item.group !== previousGroup ? `<span class="preferences-nav-group">${item.group}</span>` : ''
     previousGroup = item.group
     return `${heading}<button type="button" data-section="${item.id}">${glyph(item.icon)}<span>${item.label}</span></button>`
@@ -78,7 +80,10 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
     snapshot: () => settings!,
     save: async update => { const result = await bridge.saveSettings(update); settings = result.settings; options.onSnapshot(result.snapshot) },
     perform,
-    render: () => { content.innerHTML = modelsPage() },
+    render(connectionChanged) {
+      content.innerHTML = modelsPage()
+      if (connectionChanged) revealNavigatedView(content.querySelector('.api-connection-detail'))
+    },
     focus: selector => content.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true }),
   })
 
@@ -90,18 +95,18 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
     feedback.textContent = state === 'error' ? message : ''
   }
   function canLeave() {
-    if (busy || options.account.isBusy()) { options.showToast(t('settings.savingWait')); return false }
+    if (busy || options.account?.isBusy()) { options.showToast(t('settings.savingWait')); return false }
     return true
   }
-  function close(force = false) {
+  function close(force = false, revealWorkbench = false) {
     if (!isOpen() || (!force && !canLeave())) return
     pageGeneration++
     apiConnections.hideSecrets()
-    options.account.close()
+    options.account?.close()
     overlay.hidden = true
     shell.removeAttribute('inert')
     window.clearInterval(remotePoll)
-    options.onClose()
+    options.onClose(revealWorkbench)
     returnFocus?.focus({ preventScroll: true })
   }
   async function open(next: SettingsSection = 'general', anchor?: HTMLElement) {
@@ -115,8 +120,8 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
       overlay.hidden = false
       shell.setAttribute('inert', '')
       search.value = ''
-      await navigate(next)
-      nav.querySelector<HTMLElement>(`[data-section="${section}"]`)?.focus({ preventScroll: true })
+      await navigate(next, undefined, true)
+      if (isOpen()) nav.querySelector<HTMLElement>(`[data-section="${section}"]`)?.focus({ preventScroll: true })
     } catch (error) { options.showToast(presentDesktopError(error)) }
     finally { opening = false }
   }
@@ -124,9 +129,10 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
     overlay.querySelector('#preferences-heading')!.textContent = title
     overlay.querySelector('#preferences-description')!.textContent = description
   }
-  async function navigate(next: SettingsSection, target?: string) {
-    if (!canLeave()) return
-    options.account.close()
+  async function navigate(next: SettingsSection, target?: string, entering = false) {
+    if (!sections.some(item => item.id === next) || !canLeave()) return
+    if (!entering && next === section && !search.value.trim() && !target) { search.value = ''; return }
+    options.account?.close()
     section = next
     showStatus('')
     pendingAccess = null
@@ -138,8 +144,9 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
       else button.removeAttribute('aria-current')
     })
     scroll.scrollTop = 0
-    await renderPage()
-    if (section !== next || !isOpen()) return
+    const renderedGeneration = await renderPage()
+    if (renderedGeneration !== pageGeneration || !isOpen()) return
+    revealNavigatedView(content)
     if (target) {
       const element = content.querySelector<HTMLElement>(`[data-setting-row="${target}"]`)
       if (element) {
@@ -175,7 +182,7 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
     content.setAttribute('aria-busy', 'true')
     content.innerHTML = `<p class="preferences-empty" role="status">${t('common.loading')}</p>`
     try {
-      if (activeSection === 'account') {
+      if (activeSection === 'account' && options.account) {
         content.innerHTML = '<div class="preferences-account"></div>'
         await options.account.mount(content.firstElementChild as HTMLElement)
       } else {
@@ -206,6 +213,7 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
     } catch (error) {
       if (request === pageGeneration && isOpen()) content.innerHTML = `<div class="preferences-empty"><strong>${t('settings.cannotReadSettings')}</strong><p>${escape(presentDesktopError(error))}</p><button class="ui-button" type="button" data-action="retry">${t('settings.reloadSettings')}</button></div>`
     } finally { if (request === pageGeneration) content.removeAttribute('aria-busy') }
+    return request
   }
   function generalPage() {
     return group(t('settings.windowAndTasks'), row('closeWindowBehavior', t('settings.closeWindow'), t('settings.closeWindowDescription'), select('closeWindowBehavior', host!.closeWindowBehavior, [['platform-default', t('settings.followSystemDefault')], ['keep-running', t('settings.keepRunning')], ['quit', t('settings.quitApp')]])))
@@ -358,14 +366,15 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
     confirmation.querySelector<HTMLElement>('button')!.focus()
   }
   lifetime.listen(nav, 'click', event => { const button = (event.target as Element).closest<HTMLElement>('[data-section]'); if (button) void navigate(button.dataset.section as SettingsSection) })
-  lifetime.listen(overlay.querySelector<HTMLElement>('.preferences-back')!, 'click', () => close())
-  lifetime.listen(overlay.querySelector<HTMLElement>('.preferences-close')!, 'click', () => close())
+  const returnToWorkbench = () => close(false, true)
+  lifetime.listen(overlay.querySelector<HTMLElement>('.preferences-back')!, 'click', returnToWorkbench)
+  lifetime.listen(overlay.querySelector<HTMLElement>('.preferences-close')!, 'click', returnToWorkbench)
   lifetime.listen(search, 'input', () => {
     if (!canLeave()) { search.value = ''; return }
-    options.account.close()
+    options.account?.close()
     pageGeneration++
     if (!search.value.trim()) { void renderPage(); return }
-    const results = searchSettings(search.value)
+    const results = searchSettings(search.value, Boolean(options.account))
     setPageHeading(t('settings.search'), t('settings.searchDescription'))
     content.removeAttribute('aria-busy')
     content.innerHTML = `<p class="preferences-description">${t('settings.resultCount', { count: formatNumber(results.length) })}</p><div class="setting-search-results">${results.map(result => `<button class="ui-button" type="button" data-search-section="${result.section}" data-search-target="${result.target}"><span><strong>${result.title}</strong><small>${result.label}</small></span>${glyph('chevron')}</button>`).join('') || `<p class="preferences-empty">${t('settings.searchEmpty')}</p>`}</div>`
@@ -502,7 +511,7 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
   lifetime.listen(overlay, 'keydown', rawEvent => {
     const event = rawEvent as KeyboardEvent
     if (overlay.inert) return
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (search.value) { search.value = ''; void navigate(section) } else close(); return }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (search.value) void navigate(section); else returnToWorkbench(); return }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') { event.preventDefault(); event.stopPropagation(); search.focus(); search.select(); return }
     if (event.key === 'Tab') {
       const controls = [...overlay.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')].filter(control => control.tabIndex >= 0 && control.getClientRects().length)
@@ -518,5 +527,5 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
       radios[next]?.click()
     }
   })
-  return { open, close, isOpen, dispose() { pageGeneration++; apiConnections.reset(); clearTimeout(memorySearchTimer); lifetime.dispose(); window.clearInterval(remotePoll); options.account.close(); overlay.remove() } }
+  return { open, close, isOpen, dispose() { pageGeneration++; apiConnections.reset(); clearTimeout(memorySearchTimer); lifetime.dispose(); window.clearInterval(remotePoll); options.account?.close(); overlay.remove() } }
 }
