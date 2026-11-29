@@ -1,4 +1,4 @@
-import { createFallbackLinearMessage, createTaskExecutionFlowRenderer } from '../../apps/desktop/renderer/executionFlow'
+import { createFallbackLinearMessage, createTaskExecutionFlowRenderer } from '@fluxagent/renderer/taskExecutionFlow'
 import { disposeRichContent, renderMarkdown } from '@fluxagent/renderer/richContent'
 import { setLocalePreference } from '@fluxagent/i18n'
 import type { TaskFlowNode, TaskFlowProjectionState, WorkRun } from '@fluxos/presentation'

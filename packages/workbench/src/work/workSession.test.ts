@@ -204,8 +204,8 @@ describe('WorkSession', () => {
     appendAgent(session, { type: 'tool:result', toolResult: results[0]! }, 122)
     const projection = session.getSnapshot().projection
     expect(projection.order.slice(-2)).toEqual(['tool:tool-1', 'tool:tool-2'])
-    expect(projection.nodes['tool:tool-1']).toMatchObject({ status: 'completed', detail: 'ok' })
-    expect(projection.nodes['tool:tool-2']).toMatchObject({ status: 'completed', detail: 'found' })
+    expect(projection.nodes['tool:tool-1']).toMatchObject({ status: 'completed', toolResult: { output: 'ok' } })
+    expect(projection.nodes['tool:tool-2']).toMatchObject({ status: 'completed', toolResult: { output: 'found' } })
   })
 
   it('retains interrupted reasoning instead of removing it', () => {

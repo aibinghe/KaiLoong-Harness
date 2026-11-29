@@ -1,6 +1,6 @@
 import '../../apps/desktop/renderer/styles.css'
 import { workbenchShellMarkup } from '../../apps/desktop/renderer/workbenchShell'
-import { createTaskExecutionFlowRenderer, createFallbackLinearMessage } from '../../apps/desktop/renderer/executionFlow'
+import { createTaskExecutionFlowRenderer, createFallbackLinearMessage } from '@fluxagent/renderer/taskExecutionFlow'
 import { setLocalePreference } from '@fluxagent/i18n'
 import type { TaskFlowNode, TaskFlowProjectionState, WorkRun } from '@fluxos/presentation'
 
@@ -8,7 +8,7 @@ setLocalePreference('zh-CN')
 document.documentElement.dataset.theme = 'light'
 document.documentElement.dataset.cornerStyle = 'rounded'
 const app = document.querySelector<HTMLElement>('#app')!
-app.innerHTML = workbenchShellMarkup([])
+app.innerHTML = workbenchShellMarkup([], [])
 app.querySelector('#main-scroll')!.classList.add('conversation-mode')
 ;(app.querySelector('#welcome-block') as HTMLElement).hidden = true
 app.querySelector('#breadcrumb-title')!.textContent = '检查思考区滚动渐隐'

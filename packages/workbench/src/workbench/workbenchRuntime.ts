@@ -1,4 +1,4 @@
-import { ConversationMemoryIndex } from '@fluxos/conversations/conversations/conversationMemoryIndex'
+import { ConversationMemoryHistory } from '@fluxos/conversations/conversations/conversationMemoryHistory'
 import { toolResultCallStatus, toolResultExecutionStatus } from '@fluxos/contracts/toolResultData'
 import { AGENT_COLORS, type ChildAgentSnapshot, type ChildAgentDetail } from '@fluxos/contracts/childAgentTypes'
 import { existsSync } from 'node:fs'
@@ -73,6 +73,7 @@ import {
   redactComputerActiveTask,
   redactComputerAgentEvent,
   redactComputerContextSegments,
+  redactComputerTurn,
   redactComputerTurns,
 } from '@fluxos/conversations/privacy/computerPrivacy'
 import { listWorkbenchCommands } from './commands'
@@ -117,6 +118,11 @@ export interface CreateWorkbenchRuntimeOptions {
   registerSystemPlugins?: (client: McpClient, context: { conversationId: string; ownerConversationId?: string; workspaceOverlayRoot?: string }) => void | (() => void)
   conversationPrefix?: string
   surfaceSystemPrompt?: string
+  workspaceName?: string
+  workspaceTools?: {
+    allowed: string[]
+    register(runtime: AgentRuntime): void
+  }
 
 }
 
@@ -182,6 +188,13 @@ function waitForSettlement<T>(promise: Promise<T>, timeoutMs: number, timeoutMes
 
 function createInputId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
+}
+
+function withoutRuntimeContext(turn: AgentTurn): AgentTurn {
+  if (turn.metadata?.runtimeContext === undefined) return turn
+  const metadata = { ...turn.metadata }
+  delete metadata.runtimeContext
+  return { ...turn, metadata }
 }
 
 function cloneCapabilitySelection(selection?: AgentCapabilitySelection): AgentCapabilitySelection | undefined {
@@ -475,7 +488,7 @@ export class WorkbenchRuntime {
   private readonly conversationsRoot?: string
   private readonly userSkillsRoot?: string
   private readonly memoryRoot?: string
-  private readonly memoryHistory?: ConversationMemoryIndex
+  private readonly memoryHistory?: ConversationMemoryHistory
   private memoryTimer: ReturnType<typeof setTimeout> | null = null
   private memoryController: AbortController | null = null
   private memoryMaintenance: Promise<void> | null = null
@@ -494,7 +507,7 @@ export class WorkbenchRuntime {
   private destroyPromise: Promise<void> | null = null
 
   constructor(private readonly options: CreateWorkbenchRuntimeOptions) {
-    const workspaceName = basename(options.workspacePath) || 'workspace'
+    const workspaceName = options.workspaceName ?? (basename(options.workspacePath) || 'workspace')
     const storagePath = options.storagePath || join(options.workspacePath, '.fluxagent', 'desktop-state')
     const profileStorage = options.profileStorage
     if (profileStorage) ensureProfileStorageLayout(profileStorage)
@@ -528,10 +541,10 @@ export class WorkbenchRuntime {
       ? new ConversationRepositoryV2(profileStorage.conversationsV2Root)
       : undefined
     if (this.conversationRepositoryV2 && this.workspaceBinding && profileStorage) {
-      this.memoryHistory = new ConversationMemoryIndex(this.conversationRepositoryV2,
+      this.memoryHistory = new ConversationMemoryHistory(this.conversationRepositoryV2,
         join(profileStorage.globalMemoryRoot, 'recall-index'), this.workspaceBinding.id)
     }
-    this.projects.recordOpened(options.workspacePath)
+    if (!options.workspaceTools) this.projects.recordOpened(options.workspacePath)
     const initial = this.createConversationRuntime(undefined, workspaceName)
     this.conversationRuntimes.set(initial.id, initial)
     this.activeConversationId = initial.id
@@ -645,6 +658,14 @@ export class WorkbenchRuntime {
     }))
   }
 
+  get workspacePath(): string {
+    return this.options.workspacePath
+  }
+
+  get attachmentRoot(): string {
+    return join(this.workspaceOverlayRoot ?? join(this.options.workspacePath, '.fluxagent'), 'attachments')
+  }
+
   /** Sidebar state across workspaces, without copying transcripts or work projections. */
   getNavigationSnapshot(): Pick<WorkbenchSnapshot, 'conversations' | 'conversationCatalog' | 'conversationRuntimes'> & { workspace: { path: string } } {
     this.syncConversationCatalogFromRuntimes()
@@ -662,11 +683,19 @@ export class WorkbenchRuntime {
     }
   }
 
-  getSnapshot(): WorkbenchSnapshot {
+  hasConversationRuntime(id: string): boolean {
+    return this.conversationRuntimes.has(id)
+  }
+
+  getPendingInteractionRequests(): WorkbenchInteractiveRequest[] {
     const pending = this.runtime.engine.getPendingInteractiveRequests()
-    const pendingRequests = [pending.active, ...pending.queued]
+    return [pending.active, ...pending.queued]
       .map(toInteractiveRequest)
       .filter((request): request is WorkbenchInteractiveRequest => request !== null)
+  }
+
+  getSnapshot(): WorkbenchSnapshot {
+    const pendingRequests = this.getPendingInteractionRequests()
     const runState = this.runtime.engine.getRunState()
     const status = this.runtimeStatus(this.activeConversationRuntime)
     const interactionState = this.conversations.getInteractionState()
@@ -763,18 +792,18 @@ export class WorkbenchRuntime {
       platform: process.platform,
       workspace: {
         path: this.options.workspacePath,
-        name: basename(this.options.workspacePath) || 'workspace',
+        name: this.options.workspaceName ?? (basename(this.options.workspacePath) || 'workspace'),
       },
       runtime: runtimeSummary,
       conversation: {
         id: currentConversationId,
-        turns: redactComputerTurns(fullConversationTurns),
+        turns: fullConversationTurns.map(turn => redactComputerTurn(withoutRuntimeContext(turn))),
         recovery: this.currentRecovery,
       },
       conversations: navigation.conversations,
       conversationCatalog: navigation.conversationCatalog,
       conversationRuntimes: navigation.conversationRuntimes,
-      work: this.activeConversationRuntime.work.getSnapshot(),
+      work: this.activeConversationRuntime.work.getProjectionSnapshot(),
       skills: this.runtime.skillRuntime.getAll().map(skill => ({
         id: skill.id,
         name: skill.name,
@@ -1040,9 +1069,7 @@ export class WorkbenchRuntime {
   }
 
   stop(): boolean {
-    if (!this.runtime.engine.isRunning() && !this.runtime.engine.isContextCompacting()) return false
-    this.runtime.engine.abort()
-    return true
+    return this.stopConversation(this.activeConversationId)
   }
 
   stopConversation(id: string): boolean {
@@ -1412,13 +1439,13 @@ export class WorkbenchRuntime {
     })
   }
 
-  async switchConversation(id: string, options: { startQueuedPrompt?: boolean } = {}): Promise<WorkbenchConversationResult> {
+  async switchConversation(id: string, options: { startQueuedPrompt?: boolean; publishSnapshot?: boolean } = {}): Promise<WorkbenchConversationResult> {
     this.assertAvailable()
     const runtime = await this.ensureConversationRuntime(id)
     this.activeConversationId = id
     if (options.startQueuedPrompt !== false) this.startNextQueuedPromptIfIdle(runtime)
     const snapshot = this.getSnapshot()
-    this.emit({ type: 'snapshot', snapshot })
+    if (options.publishSnapshot !== false) this.emit({ type: 'snapshot', snapshot })
     return { id, snapshot }
   }
 
@@ -1576,7 +1603,7 @@ export class WorkbenchRuntime {
   listCommands(): WorkbenchCommandDefinition[] {
     return [
       ...listWorkbenchCommands(),
-      ...this.plugins.listCommands().map(command => ({
+      ...(this.options.workspaceTools ? [] : this.plugins.listCommands()).map(command => ({
         id: `plugin:${command.pluginId}:${command.id}` as WorkbenchCommandId,
         title: command.title,
         detail: command.detail,
@@ -1588,6 +1615,7 @@ export class WorkbenchRuntime {
 
   async executeCommand(command: WorkbenchCommandId): Promise<WorkbenchCommandResult> {
     if (command.startsWith('plugin:')) {
+      if (this.options.workspaceTools) throw new Error('Local plugin commands are unavailable in an SSH workspace')
       const [, pluginId, ...commandParts] = command.split(':')
       if (!pluginId || commandParts.length === 0) throw new Error('Invalid plugin command')
       const result = await this.plugins.executeCommand(pluginId, commandParts.join(':'), this.activeConversationId)
@@ -1598,7 +1626,7 @@ export class WorkbenchRuntime {
       case 'mode.plan': return { snapshot: this.setMode('plan'), message: '已切换到 Plan' }
       case 'run.pause': return { message: this.pause() ? '任务已暂停' : '当前没有可暂停的任务', snapshot: this.getSnapshot() }
       case 'run.resume': return { message: this.resume() ? '任务已继续' : '当前任务未暂停', snapshot: this.getSnapshot() }
-      case 'run.stop': return { message: this.stop() ? '正在停止任务' : '当前没有运行中的任务', snapshot: this.getSnapshot() }
+      case 'run.stop': return { message: this.stop() ? '正在停止任务' : '当前没有运行中的任务' }
       case 'context.open': return { open: 'context' }
       case 'context.compact':
         await this.compactContext()
@@ -1901,6 +1929,7 @@ export class WorkbenchRuntime {
 
   async reconnectMcp(name: string): Promise<WorkbenchSettingsSnapshot> {
     this.assertAvailable()
+    if (this.options.workspaceTools) throw new Error('Local MCP connections are unavailable in an SSH workspace')
     const settings = this.loadMcp()
     const config = settings.mcpServers[name]
     if (!config) throw new Error(`MCP server not found: ${name}`)
@@ -1918,6 +1947,7 @@ export class WorkbenchRuntime {
     if (this.destroyPromise) return this.destroyPromise
     this.destroyed = true
     this.memoryController?.abort()
+    this.memoryHistory?.close()
     if (this.memoryTimer) clearTimeout(this.memoryTimer)
     this.memoryTimer = null
     this.destroyPromise = Promise.resolve().then(() => this.dispose())
@@ -2135,7 +2165,7 @@ export class WorkbenchRuntime {
     }
     const redactionStartedAt = this.workbenchStreamTraceActive ? performance.now() : 0
     const projectedEvent = redactComputerAgentEvent(
-      event,
+      event.type === 'turn:start' || event.type === 'turn:complete' ? { ...event, turn: withoutRuntimeContext(event.turn) } : event,
       event.type === 'context:segment_created' ? slot.runtime.engine.getFullConversationTurns() : [],
     )
     this.recordWorkbenchStreamTrace('privacy-redaction', redactionStartedAt)
@@ -2326,6 +2356,7 @@ export class WorkbenchRuntime {
     selection: AgentCapabilitySelection | undefined,
     inputId: string,
   ): WorkflowRunContract | undefined {
+    if (this.options.workspaceTools) return undefined
     const skillId = selection?.items.find(item => item.type === 'skill')?.id
     const installedPlugins = this.plugins.list().plugins
     const persisted = slot.conversations.getInteractionState().workflow
@@ -2530,6 +2561,7 @@ export class WorkbenchRuntime {
   }
 
   private async applyMcpSettings(settings: McpSettings): Promise<void> {
+    if (this.options.workspaceTools) return
     await Promise.all([...this.conversationRuntimes.values()].map(async slot => {
       await slot.runtime.mcpClient.disconnectAll({ preserveSystem: true })
       await Promise.all(Object.entries(settings.mcpServers)
@@ -2540,7 +2572,7 @@ export class WorkbenchRuntime {
 
   private createConversationRuntime(
     conversationId?: string,
-    workspaceName = basename(this.options.workspacePath) || 'workspace',
+    workspaceName = this.options.workspaceName ?? (basename(this.options.workspacePath) || 'workspace'),
     mode?: AgentMode,
   ): WorkbenchConversationRuntime {
     const runtime = createAgentRuntime({
@@ -2566,6 +2598,10 @@ export class WorkbenchRuntime {
       surfaceSystemPrompt: this.options.surfaceSystemPrompt,
       registerChildSystemPlugins: this.options.registerSystemPlugins ? (client, context) => this.options.registerSystemPlugins?.(client, { ...context, workspaceOverlayRoot: this.workspaceOverlayRoot }) : undefined,
     })
+    if (this.options.workspaceTools) {
+      runtime.engine.setAllowedTools(this.options.workspaceTools.allowed)
+      this.options.workspaceTools.register(runtime)
+    }
     this.options.registerSystemPlugins?.(runtime.mcpClient, {
       conversationId: runtime.sessionRegistry.getCurrentId(),
       workspaceOverlayRoot: this.workspaceOverlayRoot,
@@ -2589,6 +2625,7 @@ export class WorkbenchRuntime {
         interactionRoot: this.options.profileStorage?.interactionRoot,
         conversationV2Root: this.options.profileStorage?.conversationsV2Root,
         workspaceId: this.workspaceBinding?.id,
+        attachmentRoot: this.attachmentRoot,
       },
     )
     slot = {
@@ -2614,6 +2651,7 @@ export class WorkbenchRuntime {
   }
 
   private async initializeConversationRuntime(slot: WorkbenchConversationRuntime): Promise<void> {
+    if (this.options.workspaceTools) return
     await Promise.all([
       this.plugins.initialize(slot.runtime.mcpClient, { conversationId: slot.id }),
       slot.runtime.engine.initializeGit(),

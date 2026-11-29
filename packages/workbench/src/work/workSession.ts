@@ -29,10 +29,13 @@ export class WorkSession {
 
   getSnapshot(): WorkSessionSnapshot {
     return {
-      schemaVersion: 1,
+      ...this.getProjectionSnapshot(),
       window: this.log.getSnapshot(),
-      projection: { ...this.projection.getSnapshot(), generation: this.generation },
     }
+  }
+
+  getProjectionSnapshot(): Omit<WorkSessionSnapshot, 'window'> {
+    return { schemaVersion: 1, projection: { ...this.projection.getSnapshot(), generation: this.generation } }
   }
 
   startRun(input: StartConversationRunInput): readonly AnyConversationEvent[] {

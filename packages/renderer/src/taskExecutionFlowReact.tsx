@@ -138,16 +138,15 @@ function attributes({ item, index, gap, measure }: RowProps, className = '') {
 }
 
 const Header = memo(function Header(props: RowProps & { item: Extract<ExecutionViewItem, { kind: 'header' }> }) {
-  const { options } = useContext(EnvironmentContext), { run } = props.item
+  const { run } = props.item
   const [, tick] = useState(0)
   useEffect(() => {
-    if (run?.responseMode !== 'task' || !['pending', 'running', 'waiting'].includes(run.status)) return
+    if (!['pending', 'running', 'waiting'].includes(run.status)) return
     const timer = window.setInterval(() => tick(value => value + 1), 1000)
     return () => window.clearInterval(timer)
   }, [run])
-  return <div {...attributes(props, 'execution-run-header')} data-status={run?.status}>
-    <strong className="execution-agent-name">{options.createAgentIdentity ? <DomIsland version={[]} create={options.createAgentIdentity} /> : 'FluxAgent'}</strong>
-    {run?.responseMode === 'task' ? <span className="execution-run-duration">{taskRunStatusLabel(run)}</span> : null}
+  return <div {...attributes(props, 'execution-run-header')} data-status={run.status}>
+    <span className="execution-run-duration">{taskRunStatusLabel(run)}</span>
   </div>
 })
 
@@ -306,7 +305,7 @@ function containsTurn(item: ExecutionViewItem, turnId: string): boolean {
 }
 function rowGap(item: ExecutionViewItem, previous?: ExecutionViewItem): number {
   if (item.kind === 'node' && item.node.kind === 'input') return 32
-  if (item.kind === 'header') return 20
+  if (item.kind === 'header' || previous?.kind === 'node' && previous.node.kind === 'input') return 20
   if (item.kind === 'node' && item.node.kind === 'answer') return previous?.kind === 'header' || previous?.kind === 'node' && previous.node.kind === 'thinking' ? 16 : 20
   return previous ? 12 : 0
 }

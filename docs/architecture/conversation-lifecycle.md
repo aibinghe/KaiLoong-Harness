@@ -12,6 +12,8 @@
 
 `session:complete` 和 `error` 是引擎内部通知，不再单独推断规范任务的成功或失败。终态 WorkRun 通过 `run.completed` 一次提交，不再从另一个执行快照通道提前提交。上下文准备在每次模型调用之前执行；最终答复后不再等待额外的上下文压缩请求。
 
+收到停止请求后，会话 V2 将执行中的任务记为 `stopping`。AgentEngine 等当前操作、同轮必要子任务和自己发起的后台终端结算，再让 WorkbenchRuntime 结束该轮并推进队列。显式分离的子任务由自己的生命周期管理。停止恰逢终端启动时，迟到的启动回执保留终端 ID，进程退出未经确认时记录未知结果。进程退出确认不代表 Shell 的外部副作用已撤销。若应用在 `stopping` 状态退出，重开将其作为中断恢复。
+
 ## 消费与回放
 
 `@fluxos/presentation` 的 `conversationViewProjection` 同时推进任务流、执行时间和运行状态。桌面端在同一帧渲染其结果，不补算任务是否完成。事件以 conversationId、generation 和 seq 定位：

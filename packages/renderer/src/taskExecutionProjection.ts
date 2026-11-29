@@ -12,7 +12,6 @@ export interface TaskExecutionFlowOptions {
   resolveTurn?(turnId: string): AgentTurn | undefined
   resolveRun?(runId: string): WorkRun | undefined
   nodeVersion?(node: TaskFlowNode): string
-  createAgentIdentity?(): HTMLElement
   onDisclosureToggle?(trigger: HTMLButtonElement, apply: () => void): void
   onLayoutChange?(): void
   onContentUnmount?(element: HTMLElement): void
@@ -23,7 +22,7 @@ export interface TaskExecutionFlowOptions {
 export type ExecutionViewItem =
   | (Extract<ExecutionItem, { kind: 'node' }> & { finalDelivery: boolean; reserveFooter: boolean; inputVersion?: string; thinkingDurationMs?: number })
   | Extract<ExecutionItem, { kind: 'work' }>
-  | { key: string; kind: 'header'; runId?: string; run?: WorkRun }
+  | { key: string; kind: 'header'; run: WorkRun }
   | { key: string; kind: 'waiting'; node: TaskFlowNode }
   | { key: string; kind: 'process'; runId: string; children: ExecutionViewItem[] }
 export interface ExecutionViewSnapshot {
@@ -35,7 +34,8 @@ export interface ExecutionViewSnapshot {
   newlyFoldedRunIds: string[]
 }
 export function executionItemRunId(item: ExecutionViewItem): string | undefined {
-  return item.kind === 'header' || item.kind === 'work' || item.kind === 'process' ? item.runId : item.node.runId
+  if (item.kind === 'header') return item.run.id
+  return item.kind === 'work' || item.kind === 'process' ? item.runId : item.node.runId
 }
 export function active(node: TaskFlowNode): boolean { return !node.settled && (node.status === 'running' || node.status === 'waiting') }
 
@@ -160,19 +160,16 @@ export class TaskExecutionProjection {
       if (result !== previous?.item) { const runId = executionItemRunId(result); if (runId) changedRunIds.add(runId) }
       return result
     }
-    const view: ExecutionViewItem[] = [], emitted = new Set<string>(), processes = new Map<string, Extract<ExecutionViewItem, { kind: 'process' }>>()
-    let replyStartId = 'initial'
-    const appendIdentity = (node: TaskFlowNode) => {
-      const key = `header:${node.runId || `reply:${replyStartId}`}`
-      if (emitted.has(key)) return
-      const run = node.runId ? runs.get(node.runId) : undefined
-      view.push(intern({ key, kind: 'header', runId: node.runId, run }, ['header', run?.responseMode, run?.status, run?.startedAt, run?.completedAt, run?.updatedAt, run?.executionSegments]))
-      emitted.add(key)
+    const view: ExecutionViewItem[] = [], processes = new Map<string, Extract<ExecutionViewItem, { kind: 'process' }>>()
+    const appendRunStatus = (run: WorkRun | undefined) => {
+      if (run?.responseMode !== 'task') return
+      const key = `header:${run.id}`
+      if (wanted.has(key)) return
+      view.push(intern({ key, kind: 'header', run }, ['header', run.status, run.startedAt, run.completedAt, run.updatedAt, run.executionSegments]))
     }
     for (const source of flow) {
       const node = source.kind === 'node' ? source.node : source.nodes[0]
-      if (node.kind === 'input') replyStartId = node.id
-      else appendIdentity(node)
+      if (node.kind !== 'input' && node.runId) appendRunStatus(runs.get(node.runId))
       const reserveFooter = source.kind === 'node' && source.node.kind === 'answer'
         && lastByGroup.get(groupByKey.get(source.key)!) === source.key
         && !(showWaiting && source.node.runId === state.activeRunId)
@@ -195,7 +192,7 @@ export class TaskExecutionProjection {
     }
     for (let i = 0; i < view.length; i++) { const item = view[i]; if (item.kind === 'process') view[i] = intern(item, ['process', ...item.children]) }
     if (showWaiting && phase && activeRun) {
-      appendIdentity(phase)
+      appendRunStatus(activeRun)
       view.push(intern({ key: `waiting:${activeRun.id}`, kind: 'waiting', node: phase }, ['waiting', phase]))
     }
     const live = state.activeRunId && (hasLive || activeRun && ['running', 'waiting', 'pending'].includes(activeRun.status))

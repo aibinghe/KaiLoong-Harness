@@ -12,11 +12,13 @@ const shield = () => path('M12 3.5 19.5 6v5.1c0 4.4-2.7 7.7-7.5 9.4-4.8-1.7-7.5-
 
 const icons = {
   settings: [path('M5 4.5V7m0 6.5v6M12 4.5V12m0 6.5v1M19 3.5V5m0 6.5v8'), rect(2.8, 7, 4.4, 6.5, 2.2), rect(9.8, 12, 4.4, 6.5, 2.2), rect(16.8, 5, 4.4, 6.5, 2.2)],
-  palette: [path('M19.7 14.2c-1.5-.7-3.7-.3-4.1 1.3-.4 1.5 1.5 2.8.2 4-2.5 2.2-7 .6-9.3-1.7a8.7 8.7 0 0 1 12.3-12c2 2.1 3.3 6.9.9 8.4Z'), circle(7.5, 8.2, 1.1, solid), circle(12.4, 6.5, 1.1, solid), circle(17, 9.7, 1.1, solid), circle(7.8, 14, 1.1, solid)],
+  appearance: [path('M12 4h5a3.5 3.5 0 0 1 3.5 3.5v9A3.5 3.5 0 0 1 17 20h-5Z', { ...solid, opacity: .3 }), rect(3.5, 4, 17, 16, 3.5), path('M12 4v16')],
+  personalization: [circle(7.5, 7.5, 3), path('M2.5 19v-1.5A4.5 4.5 0 0 1 7 13h1a4.5 4.5 0 0 1 4.5 4.5V19'), path('M14 8.5h1.5m3 0h3M14 15.5h3m3 0h1.5'), circle(17, 8.5, 1.5), circle(18.5, 15.5, 1.5)],
   spark: [path('M10 3c.8 4.8 2.2 6.2 7 7-4.8.8-6.2 2.2-7 7-.8-4.8-2.2-6.2-7-7 4.8-.8 6.2-2.2 7-7Z'), path('M19 14c.4 2.5 1 3.1 3 3.5-2 .4-2.6 1-3 3.5-.4-2.5-1-3.1-3-3.5 2-.4 2.6-1 3-3.5Z')],
   keyboard: [rect(3.5, 5, 17, 14, 2.5), path('M7.5 9h.1m4.4 0h.1m4.4 0h.1M7.5 12h.1m4.4 0h.1m4.4 0h.1'), rect(8, 15, 8, 1.8, .9, solid)],
   info: [circle(12, 12, 9), circle(12, 7.5, 1, solid), path('M12 11v6')],
   signout: [path('M10 3.5H7A3.5 3.5 0 0 0 3.5 7v10A3.5 3.5 0 0 0 7 20.5h3M10 12h10m-4-4 4 4-4 4')],
+  disconnect: [monitor(), monitorStand(), path('m9 7.5 6 6m0-6-6 6')],
   user: [circle(12, 8, 4), path('M4.5 20.5v-1a5 5 0 0 1 5-5h5a5 5 0 0 1 5 5v1')],
   model: [path('m12 3 8.5 4.5v9L12 21 3.5 16.5v-9L12 3Zm-8.5 4.5L12 12l8.5-4.5M12 12v9')],
   shield: [shield(), circle(12, 10, 2), path('M12 12v4')],
@@ -106,6 +108,18 @@ const icons = {
 export type BrandIconName = keyof typeof icons
 export const brandIconNames = Object.freeze(Object.keys(icons) as BrandIconName[])
 export function brandIconNodes(name: BrandIconName): readonly BrandIconNode[] { return icons[name] }
+
+export function artifactIconName(kind: string): BrandIconName {
+  switch (kind) {
+    case 'image': return 'image'
+    case 'presentation': return 'slides'
+    case 'spreadsheet':
+    case 'data': return 'table'
+    case 'code': return 'code'
+    case 'archive': return 'archive'
+    default: return 'file'
+  }
+}
 
 const attributeName = (name: string) => name === 'className' ? 'class' : name === 'viewBox' ? name : name.replace(/[A-Z]/g, character => `-${character.toLowerCase()}`)
 const escape = (value: string | number) => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!)

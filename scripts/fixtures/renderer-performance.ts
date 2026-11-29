@@ -1,7 +1,7 @@
-import { createTaskExecutionFlowRenderer } from '../../apps/desktop/renderer/executionFlow'
+import { createTaskExecutionFlowRenderer } from '@fluxagent/renderer/taskExecutionFlow'
 import { disposeRichContent, renderMarkdown, renderThinkingContent } from '../../packages/renderer/src/richContent'
 import { runRichContentChecks } from './renderer-rich-content-checks'
-import { createExecutionToolContent, createExecutionFileReceipt } from '../../packages/renderer/src/executionToolContent'
+import { createExecutionToolContent, createExecutionFileReceipt, executionFileFacts } from '../../packages/renderer/src/executionToolContent'
 import { getLocale, setLocalePreference, t } from '@fluxagent/i18n'
 import type { RetrievedResource, TaskFlowNode, TaskFlowProjectionState, ToolCall, ToolResult, WorkRun } from '@fluxos/presentation'
 

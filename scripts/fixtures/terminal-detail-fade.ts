@@ -9,7 +9,7 @@ setLocalePreference('zh-CN')
 document.documentElement.dataset.theme = 'light'
 document.documentElement.dataset.cornerStyle = 'rounded'
 const app = document.querySelector<HTMLElement>('#app')!
-app.innerHTML = workbenchShellMarkup([])
+app.innerHTML = workbenchShellMarkup([], [])
 app.querySelector('#main-scroll')!.classList.add('conversation-mode')
 ;(app.querySelector('#welcome-block') as HTMLElement).hidden = true
 app.querySelector('#breadcrumb-title')!.textContent = '检查终端详情滚动渐隐'

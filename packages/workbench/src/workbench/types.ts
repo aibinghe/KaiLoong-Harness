@@ -327,7 +327,7 @@ export interface WorkbenchSnapshot {
   conversations: ConversationMeta[]
   conversationCatalog: ConversationMeta[]
   conversationRuntimes: WorkbenchConversationRuntimeSummary[]
-  work: WorkSessionSnapshot
+  work: Omit<WorkSessionSnapshot, 'window'>
   skills: WorkbenchSkillSummary[]
   context: WorkbenchContextSummary
   git: GitIntegrationState

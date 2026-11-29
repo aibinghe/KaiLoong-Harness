@@ -268,20 +268,31 @@ describe('WorkbenchRuntime durable queue and resend recovery', () => {
 
     let rejectStoppedRun: (error: Error & { aborted?: boolean }) => void = () => {}
     let engineRunning = false
-    vi.spyOn(runtime.runtime.engine, 'isRunning').mockImplementation(() => engineRunning)
-    vi.spyOn(runtime.runtime.engine, 'abort').mockImplementation(() => {
+    const finishStoppedRun = () => {
       engineRunning = false
-      const error = Object.assign(new Error('run aborted'), { aborted: true })
-      rejectStoppedRun(error)
-    })
+      rejectStoppedRun(Object.assign(new Error('run aborted'), { aborted: true }))
+    }
+    releasePendingRuns.push(finishStoppedRun)
+    vi.spyOn(runtime.runtime.engine, 'isRunning').mockImplementation(() => engineRunning)
+    const abort = vi.spyOn(runtime.runtime.engine, 'abort').mockImplementation(() => {})
     run.mockImplementationOnce(() => {
       engineRunning = true
       return new Promise((_, reject) => { rejectStoppedRun = reject })
     })
 
     expect(runtime.submitPrompt('stopped run')).toMatchObject({ status: 'started' })
-    expect(runtime.stop()).toBe(true)
+    const buildSnapshot = vi.spyOn(runtime, 'getSnapshot')
+    const snapshots: string[] = []
+    const unsubscribe = runtime.subscribe(event => {
+      if (event.type === 'snapshot') snapshots.push(event.snapshot.runtime.status)
+    })
+    expect(await runtime.executeCommand('run.stop')).toEqual({ message: '正在停止任务' })
+    expect(abort).toHaveBeenCalledOnce()
+    expect(buildSnapshot).not.toHaveBeenCalled()
+    finishStoppedRun()
     await vi.waitFor(() => expect(activeRun(runtime)).toBeNull())
+    expect(snapshots).toEqual(['ready'])
+    unsubscribe()
     expect(persist).toHaveBeenCalledTimes(1)
     expect(persist).toHaveBeenLastCalledWith(true)
   })

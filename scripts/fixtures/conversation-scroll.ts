@@ -34,7 +34,7 @@ for (const id of statuses) {
     workspace: { path: '/scroll-qa', name: 'Scroll QA', specified: true },
     runtime: { status: runtimeStatus, configured: true, provider: 'openai', model: 'offline-fixture', mode: 'vibe', approvalPolicy: 'full', capabilityProfile: 'danger-full-access', runState: { phase: id === 'running' ? 'thinking' : 'idle', startedAt, updatedAt: startedAt }, pendingRequests: [] },
     conversation: { id, turns }, conversations: catalog, conversationCatalog: catalog, conversationRuntimes: [],
-    work: { schemaVersion: 1, window: { schemaVersion: 1, conversationId: id, events: [], firstSeq: 1, lastSeq: 3 }, projection: { schemaVersion: 1, sessionId: id, threadId: id, generation: 1, revision: 3, lastSeq: 3, activeRunId: runId, nodes, order: Object.keys(nodes) } },
+    work: { schemaVersion: 1, projection: { schemaVersion: 1, sessionId: id, threadId: id, generation: 1, revision: 3, lastSeq: 3, activeRunId: runId, nodes, order: Object.keys(nodes) } },
     skills: [], context: { usage: { inputTokens: 1000, outputTokens: 500, totalTokens: 1500 }, contextWindow: 128000, segments: [], compaction: null },
     git: { enabled: false, available: false },
     activity: { execution: { schemaVersion: 1, currentRunId: runId, runs: [run] }, activeTask: null, taskTree: [], runtimeTasks: [], subagents: [], childSessions: [] },
@@ -50,6 +50,7 @@ const account = { configured: true, methods: { email: true, github: false }, use
 const browser = { visible: false, tabs: [], activeTabId: null, activity: null }
 const computer = { available: false, handoffActive: false, permissions: {}, activity: null }
 const bridge = {
+  edition: 'official',
   getSnapshot: async () => clone(snapshots.get(selected)!),
   switchConversation: async (id: string) => { if (!snapshots.has(id)) throw new Error(`Unknown fixture ${id}`); selected = id; nextSequence = snapshots.get(id)!.work.projection.lastSeq; return { id, snapshot: clone(snapshots.get(id)!) } },
   onRuntimeEvent: (listener: (event: unknown) => void) => { runtimeListeners.add(listener); return () => runtimeListeners.delete(listener) },

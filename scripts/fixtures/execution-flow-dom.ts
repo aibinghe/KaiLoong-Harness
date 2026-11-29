@@ -1,4 +1,4 @@
-import { createFallbackLinearMessage, createTaskExecutionFlowRenderer } from '../../apps/desktop/renderer/executionFlow'
+import { createFallbackLinearMessage, createTaskExecutionFlowRenderer } from '@fluxagent/renderer/taskExecutionFlow'
 import { setLocalePreference, t } from '@fluxagent/i18n'
 import type { ChangeSummary, TaskFlowNode, TaskFlowProjectionState, ToolCall, ToolResult, WorkRun } from '@fluxos/presentation'
 
@@ -493,15 +493,14 @@ export async function runExecutionFlowChecks() {
 
 export function renderCompletionScene(expanded = false) { completionScene?.(expanded) }
 
-let identityScenes: Record<string, () => void> = {}
-let clearIdentity: (() => void) | undefined
+let replyScenes: Record<string, () => void> = {}
+let clearReply: (() => void) | undefined
 
-/** Exercise the desktop identity adapter through the shared chat and task renderer. */
-export function runAssistantIdentityChecks() {
+export function runAssistantReplyChecks() {
   setLocalePreference('zh-CN')
-  clearIdentity?.()
-  document.body.innerHTML = '<main class="main-scroll conversation-mode"><div class="transcript" id="verification-identity"></div></main>'
-  const host = document.querySelector<HTMLElement>('#verification-identity')!
+  clearReply?.()
+  document.body.innerHTML = '<main class="main-scroll conversation-mode"><div class="transcript" id="verification-replies"></div></main>'
+  const host = document.querySelector<HTMLElement>('#verification-replies')!
   const checks: string[] = [], failures: string[] = []
   const assert = (value: unknown, message: string) => (value ? checks : failures).push(message)
   let runs = new Map<string, WorkRun>()
@@ -512,7 +511,7 @@ export function runAssistantIdentityChecks() {
     resolveRun: id => runs.get(id),
     resolveTool: item => read(item.id, 'src/identity.ts'),
   })
-  clearIdentity = renderer.clear
+  clearReply = renderer.clear
   const input = (id: string, content: string, runId?: string) => node(id, 'input', content, { runId })
   const answer = (id: string, content: string, runId?: string, extra: Partial<TaskFlowNode> = {}) => node(id, 'answer', content, { runId, turnId: id, ...extra })
   const chatRun: WorkRun = { id: 'identity-chat-run', conversationId: 'identity-chat', responseMode: 'chat', status: 'running', phase: 'thinking', objective: '普通聊天', startedAt: clock, updatedAt: clock + 1000 } as WorkRun
@@ -528,18 +527,18 @@ export function runAssistantIdentityChecks() {
     renderer.render(state, true)
   }
   const headers = () => [...host.querySelectorAll<HTMLElement>('.execution-run-header')]
-  const avatars = () => [...host.querySelectorAll<HTMLElement>('.execution-run-header .fluxbot-avatar')]
-  const hasDuration = () => headers().some(header => [...header.querySelectorAll<HTMLElement>('.execution-run-duration')]
-    .some(duration => !duration.hidden && getComputedStyle(duration).display !== 'none' && Boolean(duration.textContent?.trim())))
+  const hasBrand = () => Boolean(host.querySelector('.execution-agent-name, .execution-agent-brand, .fluxbot-avatar'))
+  const answerRow = (id: string) => host.querySelector(`[data-execution-key="node:${id}"]`)
+  const rowKeys = () => [...host.querySelectorAll<HTMLElement>(':scope > .execution-item')].map(row => row.dataset.executionKey).join(',')
   const history = [input('history-user-1', '这是一段没有执行记录的历史聊天。'),
     node('history-thinking-1', 'thinking', '核对之前的聊天内容。', { runId: undefined, turnId: 'history-answer-1' }),
-    answer('history-answer-1', '历史回答仍然带有 FluxAgent 的小球形象。'),
-    input('history-user-2', '请继续。'), answer('history-answer-2', '第二轮聊天独立显示身份，不添加任务耗时。')]
+    answer('history-answer-1', '这是保存在会话中的第一轮回答。'),
+    input('history-user-2', '请继续。'), answer('history-answer-2', '这是第二轮回答。')]
   const taskRun = { ...chatRun, id: 'identity-task-run', conversationId: 'identity-task', responseMode: 'task' as const, status: 'completed' as const, phase: 'completed', completedAt: clock + 4000, updatedAt: clock + 4000 } as WorkRun
   const taskNodes = [input('identity-task-input', '检查当前项目并说明结果。', taskRun.id),
     node('identity-task-thinking', 'thinking', '先核对项目入口。', { runId: taskRun.id }),
     toolNode('identity-task-read', 'read_file', { runId: taskRun.id }), answer('identity-task-answer', '项目检查完成。', taskRun.id)]
-  identityScenes = {
+  replyScenes = {
     'chat-awaiting': () => paint(chatRun.conversationId, [chatInput, chatPhase], [chatRun], chatRun.id),
     'chat-streaming': () => paint(chatRun.conversationId, [chatInput, chatAnswer], [chatRun], chatRun.id),
     'chat-completed': () => paint(chatRun.conversationId, [chatInput, { ...chatAnswer, content: '你好，我是 FluxAgent，可以帮你检查项目、回答问题并完成工作。', status: 'completed', settled: true }], [{ ...chatRun, status: 'completed', completedAt: clock + 4000 }]),
@@ -550,80 +549,67 @@ export function runAssistantIdentityChecks() {
   }
 
   paint(chatRun.conversationId, [chatInput], [chatRun], chatRun.id)
-  assert(headers().length === 0, 'a user-only message does not create an assistant identity before a response exists')
-  identityScenes['chat-awaiting']()
-  const awaitingHeader = headers()[0]
-  assert(headers().length === 1 && avatars().length === 1 && !hasDuration(), 'ordinary chat waiting for its first token already displays the orb without task timing')
-  identityScenes['chat-streaming']()
-  const streamingHeader = headers()[0], streamingAvatar = avatars()[0]
-  assert(headers().length === 1 && avatars().length === 1 && streamingHeader?.textContent?.includes('FluxAgent'), 'ordinary streaming chat renders one desktop FluxAgent orb identity')
-  assert(streamingHeader === awaitingHeader, 'the first chat token keeps the same orb header created while waiting')
-  assert(!hasDuration(), 'ordinary streaming chat identity has no task duration')
+  assert(rowKeys() === `node:${chatInput.id}`, 'a user-only chat has no assistant row')
+  replyScenes['chat-awaiting']()
+  assert(rowKeys() === `node:${chatInput.id},waiting:${chatRun.id}` && !hasBrand(), 'waiting starts directly after the chat input')
+  replyScenes['chat-streaming']()
+  const streamingAnswer = answerRow(chatAnswer.id)
+  assert(rowKeys() === `node:${chatInput.id},node:${chatAnswer.id}` && !hasBrand(), 'the first token replaces waiting with the answer and no title row')
+  assert(streamingAnswer?.textContent?.includes(chatAnswer.content), 'the answer preserves the product name when mentioned in message text')
   paint(chatRun.conversationId, [chatInput, { ...chatAnswer, content: chatAnswer.content + ' 我正在继续回答。', updatedAt: clock + 2000 }], [{ ...chatRun, updatedAt: clock + 2000 }], chatRun.id)
-  assert(headers().length === 1 && headers()[0] === streamingHeader && avatars()[0] === streamingAvatar, 'stream deltas retain the exact header and orb nodes instead of duplicating or replacing them')
-  identityScenes['chat-completed']()
-  assert(headers().length === 1 && headers()[0] === streamingHeader && avatars()[0] === streamingAvatar && !hasDuration(), 'completed ordinary chat retains its same single orb with no task duration')
+  assert(answerRow(chatAnswer.id) === streamingAnswer && headers().length === 0, 'stream deltas retain the answer row without inserting a header')
+  replyScenes['chat-completed']()
+  assert(answerRow(chatAnswer.id) === streamingAnswer && headers().length === 0, 'chat completion retains the same answer row without a header')
   renderer.clear()
-  identityScenes['chat-completed']()
-  assert(headers().length === 1 && avatars().length === 1 && !hasDuration(), 'replayed completed chat restores the orb identity without task timing')
+  replyScenes['chat-completed']()
+  assert(rowKeys() === `node:${chatInput.id},node:${chatAnswer.id}` && !hasBrand(), 'replayed completed chat has only the input and answer')
 
-  identityScenes.history()
-  assert(headers().length === 2 && avatars().length === 2 && !hasDuration(), 'runless historical thinking and answers have one orb per user turn and no duration')
-  const historyHeaders = headers()
+  replyScenes.history()
+  assert(rowKeys() === history.map(item => `node:${item.id}`).join(',') && !hasBrand(), 'historical thinking and answers replay without title rows')
+  const historyAnswer = answerRow('history-answer-2')
   paint('identity-history', history.map(item => item.id === 'history-answer-2' ? { ...item, content: item.content + ' 历史内容已补充。' } : item))
-  assert(headers().every((header, index) => header === historyHeaders[index]), 'historical answer updates preserve identities across separate user turns')
+  assert(answerRow('history-answer-2') === historyAnswer && headers().length === 0, 'historical answer updates retain the answer row')
   paint('identity-unresolved-run', [input('unresolved-user', '读取缺失执行记录的历史。', 'missing-run'),
-    answer('unresolved-answer', '执行记录缺失时，回答形象仍正常显示。', 'missing-run')])
-  assert(headers().length === 1 && avatars().length === 1 && !hasDuration(), 'an unresolved historical run still has a desktop orb without inventing task timing')
-  const unresolvedHeader = headers()[0]
+    answer('unresolved-answer', '执行记录缺失时，仍可读取历史回复。', 'missing-run')])
+  assert(rowKeys() === 'node:unresolved-user,node:unresolved-answer', 'an unresolved run renders the answer without a header')
+  const unresolvedAnswer = answerRow('unresolved-answer')
   const resolvedRun = { ...chatRun, id: 'missing-run', conversationId: 'identity-unresolved-run', status: 'completed', completedAt: clock + 4000 } as WorkRun
   const unresolvedNodes = state.order.map(id => state.nodes[id])
   paint('identity-unresolved-run', unresolvedNodes, [resolvedRun])
-  assert(headers()[0] === unresolvedHeader && avatars().length === 1 && !hasDuration(), 'late chat run metadata resolves under the original header key without duplicating the orb')
+  assert(answerRow('unresolved-answer') === unresolvedAnswer && headers().length === 0, 'late chat metadata retains the answer without adding a header')
   paint('identity-unresolved-run', unresolvedNodes, [{ ...resolvedRun, responseMode: 'task' }])
-  assert(headers()[0] === unresolvedHeader && avatars().length === 1 && hasDuration(), 'chat switching to task under the same run retains one orb and reveals task timing')
+  assert(answerRow('unresolved-answer') === unresolvedAnswer && headers().length === 1 && headers()[0].querySelector('.execution-run-duration') && !hasBrand(), 'task metadata adds timing above the same answer')
   paint('identity-unresolved-run', unresolvedNodes, [resolvedRun])
-  assert(headers()[0] === unresolvedHeader && avatars().length === 1 && !hasDuration(), 'returning the same run to chat removes task timing without replacing its identity')
+  assert(answerRow('unresolved-answer') === unresolvedAnswer && headers().length === 0, 'returning the run to chat removes the timing row')
 
-  identityScenes.task()
-  assert(headers().length === 1 && avatars().length === 1 && hasDuration(), 'task reasoning, tool stages and delivery share one orb header and retain task duration')
-  const clipIds = [...host.querySelectorAll('clipPath')].map(clip => clip.id)
-  assert(new Set(clipIds).size === clipIds.length, 'desktop orb SVG clipping identifiers remain unique')
-  const taskAvatar = avatars()[0]
+  replyScenes.task()
+  const taskHeader = headers()[0], duration = taskHeader?.querySelector('.execution-run-duration')
+  assert(headers().length === 1 && duration?.textContent?.trim() && taskHeader.textContent === duration.textContent && !hasBrand(), 'task timing is the only content in the task status row')
   paint(taskRun.conversationId, taskNodes, [taskRun])
-  assert(avatars().length === 1 && avatars()[0] === taskAvatar, 'repeated terminal task snapshots never duplicate the orb identity')
-  const measured = avatars().map(avatar => {
-    const bounds = avatar.getBoundingClientRect()
-    return { width: bounds.width, height: bounds.height, eyeCount: avatar.querySelectorAll('[data-bot-eye]').length }
-  })
-  assert(measured.length === 1 && measured.every(avatar => avatar.width === 24 && avatar.height === 24 && avatar.eyeCount === 2), 'the desktop task identity adapter renders its actual 24 pixel orb with two eyes')
-  return { checks, failures, measured }
+  assert(headers().length === 1 && headers()[0] === taskHeader, 'repeated task snapshots retain a single timing row')
+  return { checks, failures }
 }
 
-export function renderAssistantIdentityScene(scene: string) { identityScenes[scene]?.() }
-export function clearAssistantIdentityScene() { clearIdentity?.() }
-export function toggleAssistantIdentityThought() { document.querySelector<HTMLButtonElement>('#verification-identity .execution-thought-trigger')?.click() }
+export function renderAssistantReplyScene(scene: string) { replyScenes[scene]?.() }
+export function clearAssistantReplyScene() { clearReply?.() }
+export function toggleAssistantReplyThought() { document.querySelector<HTMLButtonElement>('#verification-replies .execution-thought-trigger')?.click() }
 export function measureAssistantReplySpacing() {
-  const host = document.querySelector<HTMLElement>('#verification-identity')!
-  const header = host.querySelector<HTMLElement>('.execution-run-header')!
-  const thought = host.querySelector<HTMLElement>('.execution-thought')
+  const host = document.querySelector<HTMLElement>('#verification-replies')!
+  const input = host.querySelector<HTMLElement>(':scope > .linear-flow-input')!
+  const thought = host.querySelector<HTMLElement>(':scope > .execution-thought')
   const trigger = thought?.querySelector<HTMLElement>('.execution-thought-trigger')
-  const answer = host.querySelector<HTMLElement>('.linear-flow-answer')!
+  const answer = host.querySelector<HTMLElement>(':scope > .linear-flow-answer')!
   const content = answer.querySelector<HTMLElement>('.message-content')!
-  const headRect = header.getBoundingClientRect(), triggerRect = trigger?.getBoundingClientRect(), bodyRect = content.getBoundingClientRect()
-  const styles = getComputedStyle(answer)
-  return { headerToThought: triggerRect ? triggerRect.top - headRect.bottom : null,
+  const triggerRect = trigger?.getBoundingClientRect(), bodyRect = content.getBoundingClientRect()
+  return { inputToReply: (triggerRect ?? bodyRect).top - input.getBoundingClientRect().bottom,
     thoughtToContent: triggerRect ? bodyRect.top - triggerRect.bottom : null,
-    headerToContent: bodyRect.top - headRect.bottom,
     previousToContent: answer.previousElementSibling ? bodyRect.top - answer.previousElementSibling.getBoundingClientRect().bottom : null,
     triggerHeight: triggerRect?.height ?? null,
     collapsedBodyHeight: thought?.querySelector('.execution-disclosure-content')?.getBoundingClientRect().height ?? null,
     thoughtExpanded: trigger?.getAttribute('aria-expanded') === 'true',
-    thoughtIdentity: trigger ? { brainIcons: trigger.querySelectorAll('.lucide-brain').length, svgCount: trigger.querySelectorAll('svg').length,
+    thoughtLabel: trigger ? { svgCount: trigger.querySelectorAll('svg').length,
       chevrons: trigger.querySelectorAll('svg.execution-chevron').length, labelLeft: trigger.querySelector('.execution-thought-label')!.getBoundingClientRect().left,
-      headerLeft: headRect.left, contentLeft: bodyRect.left } : null,
-    answer: { marginTop: styles.marginTop, marginBottom: styles.marginBottom, paddingTop: styles.paddingTop, paddingBottom: styles.paddingBottom, finalDelivery: answer.dataset.finalDelivery },
-    header: { top: headRect.top, bottom: headRect.bottom }, trigger: triggerRect ? { top: triggerRect.top, bottom: triggerRect.bottom } : null,
+      contentLeft: bodyRect.left } : null,
     content: { top: bodyRect.top, bottom: bodyRect.bottom },
   }
 }

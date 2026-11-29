@@ -3,11 +3,7 @@
 .execution-flow > .execution-item { min-width: 0; margin: 0; padding: 0; }
 .execution-flow > .execution-item + .execution-item { margin-top: var(--content-block-gap, 10px); }
 .execution-flow > .execution-item.linear-flow-input { margin-top: var(--content-turn-gap); }
-.execution-flow > .execution-item.execution-run-header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
-.execution-agent-name { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-size: var(--type-body); font-weight: var(--weight-semibold); }
-.execution-agent-brand { display: inline-flex; align-items: center; gap: 8px; }
-.execution-agent-name .fluxbot-avatar { display: inline-flex; width: 24px; height: 24px; flex: 0 0 24px; }
-.execution-agent-name .fluxbot-avatar svg { width: 100%; height: 100%; }
+.execution-flow > .execution-item.execution-run-header { display: flex; align-items: center; margin-top: 20px; }
 .execution-run-duration { color: var(--faint); font-size: var(--type-caption); }
 .execution-flow .linear-flow-answer[data-final-delivery="false"] .message-content { color: var(--text); }
 .execution-flow .linear-flow-answer { margin-top: 20px; }
@@ -16,7 +12,7 @@
 .execution-process-body > .execution-item { min-width: 0; margin: 0; padding: 0; }
 .execution-process:not(.is-open) > .execution-disclosure-content .execution-process-body { content-visibility: hidden; }
 .execution-flow > .execution-process + .linear-flow-answer[data-final-delivery="true"] { margin-top: 20px; }
-/* Identity, thought and prose share one rhythm in streaming and completed replies. */
+/* Keep reply spacing consistent across streaming and completion. */
 .execution-flow > :is(.execution-run-header, .execution-thought) + .linear-flow-answer { margin-top: var(--content-block-gap, 10px); }
 .execution-stage, .execution-thought, .execution-action { min-width: 0; color: var(--muted); }
 .execution-stage-trigger, .execution-thought-trigger, .execution-action-trigger { display: flex; align-items: center; gap: 9px; min-width: 0; max-width: 100%; width: fit-content; min-height: 28px; padding: 2px 0; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; font-size: var(--type-label); cursor: pointer; border-radius: var(--radius-small); }

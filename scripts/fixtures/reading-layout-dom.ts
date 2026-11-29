@@ -4,7 +4,7 @@ import { workbenchShellMarkup } from '../../apps/desktop/renderer/workbenchShell
 import type { TaskFlowNode, TaskFlowProjectionState, WorkRun } from '@fluxos/presentation'
 
 export function createWelcomeReview() {
-  document.body.innerHTML = workbenchShellMarkup([])
+  document.body.innerHTML = workbenchShellMarkup([], [])
 }
 
 // Fixed content separates layout changes from differences in generated answers.

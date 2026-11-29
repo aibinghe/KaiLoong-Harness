@@ -51,7 +51,7 @@ describe('WorkbenchRuntime', () => {
       for (const [id, path, port] of [['history-first', firstPath, 43891], ['history-second', secondPath, 49999]] as const) {
         const workspaceId = bindings.ensureBound(path).id
         repo.append([{ eventId: `${id}-created`, profileId: layout.profileId, conversationId: id, workspaceId, source: 'user', provenance: 'live', at: 1, type: 'conversation.created', payload: { record: { schemaVersion: 2, id, profileId: layout.profileId, workspaceId, title: id, titleSource: 'custom', mode: 'vibe', provider: 'custom', model: 'test', status: 'idle', createdAt: 1, updatedAt: 1, lastEventSeq: 0, turnCount: 0, runCount: 0, tags: [] } } },
-          { eventId: `${id}-item`, profileId: layout.profileId, conversationId: id, workspaceId, itemId: `${id}-message`, source: 'user', provenance: 'live', at: 2, type: 'item.created', payload: { item: { schemaVersion: 1, id: `${id}-message`, conversationId: id, kind: 'user_message', status: 'completed', createdAt: 2, updatedAt: 2, payload: { text: `部署端口 ${port}`, attachmentIds: [] } } } }])
+          { eventId: `${id}-item`, profileId: layout.profileId, conversationId: id, workspaceId, itemId: `${id}-message`, source: 'user', provenance: 'live', at: 2, type: 'item.created', payload: { item: { schemaVersion: 1, id: `${id}-message`, conversationId: id, kind: 'user_message', status: 'completed', createdAt: 2, updatedAt: 2, payload: { text: `部署端口 ${port}` } } } }])
       }
       const isolated = await first.listMemories({ query: '部署端口' })
       expect(isolated.maintenance?.policy.crossProjectHistory).toBe(false)

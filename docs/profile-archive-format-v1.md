@@ -79,6 +79,8 @@ components/conversations/interactions/<conversationId>.json  # 仅存在安全�
 
 Interaction 文档只允许 `schemaVersion`、`conversationId` 和 `draft`。`draft` 只允许文本、待粘贴文本与能力选择；附件路径、文件列表、排队输入、Steering、审批、Workflow、活动 Run 和其他运行态不得出现。所有文本仍执行秘密脱敏与绝对路径虚拟化。导入端始终创建空输入队列、空 Steering 和空审批集合。
 
+已提交的 V2 用户消息可带 `attachments`。每条引用保存附件 ID、类型、文件名、MIME、字节数和相对于所属工作区附件目录的路径，文件通过独立选择的 `attachments` 组件搬运。恢复时从当前资料的工作区附件目录解析引用，跳过缺失、大小变化和解析后越界的文件。
+
 当功能配置要求 Conversation V2 但事件目录不存在时，导出必须失败；不得静默回退为组件 v1。
 
 ## 资源预算

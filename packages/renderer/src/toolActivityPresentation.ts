@@ -19,6 +19,7 @@ export const TOOL_ACTIVITIES: Record<string, { titleKey: MessageKey; icon: ToolA
   search_files: { titleKey: 'activity.tool.search_files', icon: 'file-search' },
   search_content: { titleKey: 'activity.tool.search_content', icon: 'search' },
   code_navigation: { titleKey: 'activity.tool.code_navigation', icon: 'file-search' },
+  discover_tests: { titleKey: 'activity.tool.discover_tests', icon: 'file-search' },
   write_file: { titleKey: 'activity.tool.write_file', icon: 'edit' },
   replace_file: { titleKey: 'activity.tool.replace_file', icon: 'edit' },
   edit_file: { titleKey: 'activity.tool.edit_file', icon: 'edit' },

@@ -230,6 +230,7 @@ describe('ConversationRuntimeRepositoryV2', () => {
       isModelGenerated: true,
       originalCharCount: 120,
       isValid: true,
+      coveredTurnIds: ['message-turn-user', 'message-turn-assistant'],
     }]
     let seq = 0
     const event = <Type extends AnyConversationEvent['type']>(type: Type, payload: Extract<AnyConversationEvent, { type: Type }>['payload'], coordinates: Partial<AnyConversationEvent> = {}) => ({
@@ -251,7 +252,10 @@ describe('ConversationRuntimeRepositoryV2', () => {
     runtime.appendCanonical(event('approval.requested', { requestId: 'approval-1', kind: 'permission', question: 'Allow write?' }, { runId: 'run-1', itemId: 'approval-1' }), value)
     runtime.appendCanonical(event('approval.resolved', { requestId: 'approval-1', decision: 'allow-once' }, { runId: 'run-1', itemId: 'approval-1' }), value)
     runtime.appendCanonical(event('context.compaction', { state: { id: 'compact-1', phase: 'started', source: 'compact', startedAt: 105, updatedAt: 105, elapsedMs: 0, startMessageId: 'message-turn-user', endMessageId: 'message-turn-assistant', recoverable: true } }, { runId: 'run-1' }), value)
-    runtime.appendCanonical(event('context.compaction', { state: { id: 'compact-1', phase: 'completed', source: 'compact', startedAt: 105, updatedAt: 106, elapsedMs: 1, recoverable: false } }, { runId: 'run-1' }), value)
+    runtime.recordCompactionCheckpoint(value.id, { state: {
+      id: 'compact-1', phase: 'completed', source: 'compact', startedAt: 105, updatedAt: 106, elapsedMs: 1,
+      startMessageId: 'message-turn-user', endMessageId: 'message-turn-assistant', recoverable: false,
+    }, segment: value.contextSegments[0]!, snapshotAnchor: null, runId: 'run-1' })
     runtime.appendCanonical(event('tool.proposed', { toolCall: { id: 'browser-1', name: 'browser__navigate', arguments: { url: 'https://example.com' } } }, { runId: 'run-1', turnId: '0c638ba2-9d0e-51b5-ac18-36eacea833ad' }), value)
     runtime.appendCanonical(event('tool.completed', { toolResult: { toolCallId: 'browser-1', name: 'browser__navigate', output: 'Example Domain', isError: false } }, { runId: 'run-1', turnId: '0c638ba2-9d0e-51b5-ac18-36eacea833ad' }), value)
     runtime.appendCanonical(event('tool.proposed', { toolCall: { id: 'computer-1', name: 'computer__open_app', arguments: { application: 'Preview' } } }, { runId: 'run-1', turnId: '0c638ba2-9d0e-51b5-ac18-36eacea833ad' }), value)
@@ -288,7 +292,14 @@ describe('ConversationRuntimeRepositoryV2', () => {
     expect(projection.items).toEqual(expect.arrayContaining([
       expect.objectContaining({ kind: 'user_message', runId }),
       expect.objectContaining({ kind: 'approval', status: 'completed', payload: expect.objectContaining({ decision: 'allow-once' }) }),
-      expect.objectContaining({ kind: 'context_compaction', status: 'completed', payload: expect.objectContaining({ summary: 'The portable task was inspected and verified.' }) }),
+      expect.objectContaining({ kind: 'context_compaction', status: 'completed', payload: expect.objectContaining({
+        summary: 'The portable task was inspected and verified.',
+        checkpoint: expect.objectContaining({ segment: expect.objectContaining({
+          startMessageId: ids.normalize('turn', 'message-turn-user'),
+          endMessageId: ids.normalize('turn', 'message-turn-assistant'),
+          coveredTurnIds: ['message-turn-user', 'message-turn-assistant'].map(id => ids.normalize('turn', id)),
+        }) }),
+      }) }),
       expect.objectContaining({ kind: 'browser_activity', status: 'completed', payload: expect.objectContaining({ action: 'navigate', url: 'https://example.com' }) }),
       expect.objectContaining({ kind: 'computer_activity', status: 'completed', payload: expect.objectContaining({ action: 'open_app', application: 'Preview' }) }),
       expect.objectContaining({ kind: 'file_change', status: 'completed', payload: expect.objectContaining({ change: 'created' }) }),
