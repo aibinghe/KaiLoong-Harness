@@ -513,17 +513,23 @@ export function renderGitPanel(
     row.append(checkbox, state, copy)
     item.append(row)
     if (expandedGitPath === file.path) {
-      const diff = document.createElement('pre')
+      const diff = document.createElement('div')
       diff.className = 'git-inline-diff'
       const scope = file.staged && !file.unstaged ? 'staged' : file.staged && file.unstaged ? 'all' : 'working'
       const key = `${scope}:${file.path}`
       const cached = gitDiffCache.get(key)
-      diff.textContent = cached || t('panel.git.readingDiff')
+      if (cached !== undefined) {
+        renderStructuredGitDiff(diff, cached)
+      } else {
+        diff.textContent = t('panel.git.readingDiff')
+      }
       item.append(diff)
-      if (!cached) {
+      if (cached === undefined) {
         void actions.readGitDiff(file.path, scope).then(output => {
           gitDiffCache.set(key, output)
-          if (expandedGitPath === file.path && diff.isConnected) diff.textContent = output
+          if (expandedGitPath === file.path && diff.isConnected) {
+            renderStructuredGitDiff(diff, output)
+          }
         }).catch(error => {
           if (diff.isConnected) diff.textContent = presentDesktopError(error)
         })
@@ -569,4 +575,128 @@ export function renderGitPanel(
     }
     container.append(recent)
   }
+}
+
+const CODE_TOKEN_RE = /(\/\/.*$|#.*$|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`|\b(?:import|export|from|const|let|var|function|async|await|return|if|else|for|while|switch|case|break|continue|class|interface|type|enum|struct|fn|pub|def|try|catch|finally|throw|new|true|false|null|undefined)\b|-?\b\d+(?:\.\d+)?\b)/g
+
+function appendHighlightedCodeTokens(target: HTMLElement, text: string): void {
+  let cursor = 0
+  CODE_TOKEN_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = CODE_TOKEN_RE.exec(text)) !== null) {
+    if (match.index > cursor) {
+      target.append(document.createTextNode(text.slice(cursor, match.index)))
+    }
+    const token = match[0]
+    const span = document.createElement('span')
+    if (token.startsWith('//') || token.startsWith('#')) span.className = 'diff-tok-comment'
+    else if (token.startsWith('"') || token.startsWith("'") || token.startsWith('`')) span.className = 'diff-tok-string'
+    else if (/^-?\d/.test(token)) span.className = 'diff-tok-number'
+    else span.className = 'diff-tok-keyword'
+    span.textContent = token
+    target.append(span)
+    cursor = match.index + token.length
+  }
+  if (cursor < text.length) {
+    target.append(document.createTextNode(text.slice(cursor)))
+  }
+}
+
+function renderStructuredGitDiff(container: HTMLElement, rawDiff: string): void {
+  container.replaceChildren()
+  if (!rawDiff.trim()) {
+    container.textContent = 'No textual diff (untracked or binary).'
+    return
+  }
+
+  const lines = rawDiff.replace(/\r\n?/g, '\n').split('\n')
+  const hasUnifiedHunks = lines.some(line => line.startsWith('@@ '))
+  if (!hasUnifiedHunks) {
+    container.textContent = rawDiff
+    return
+  }
+
+  let added = 0
+  let removed = 0
+  let oldLine = 0
+  let newLine = 0
+
+  const summaryBar = document.createElement('div')
+  summaryBar.className = 'git-diff-stats-bar'
+
+  const table = document.createElement('div')
+  table.className = 'git-diff-lines'
+
+  for (const line of lines) {
+    if (
+      line.startsWith('diff --git ') ||
+      line.startsWith('index ') ||
+      line.startsWith('--- ') ||
+      line.startsWith('+++ ') ||
+      line.startsWith('new file mode ') ||
+      line.startsWith('deleted file mode ')
+    ) {
+      continue
+    }
+
+    const hunkMatch = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/)
+    if (hunkMatch) {
+      oldLine = Number(hunkMatch[1]) || 1
+      newLine = Number(hunkMatch[2]) || 1
+      const hunkRow = document.createElement('div')
+      hunkRow.className = 'git-diff-row hunk'
+      hunkRow.textContent = line
+      table.append(hunkRow)
+      continue
+    }
+
+    if (line === '' && oldLine === 0 && newLine === 0) continue
+
+    const row = document.createElement('div')
+    const oldCol = document.createElement('span')
+    oldCol.className = 'git-diff-ln'
+    const newCol = document.createElement('span')
+    newCol.className = 'git-diff-ln'
+    const signCol = document.createElement('span')
+    signCol.className = 'git-diff-sign'
+    const codeCol = document.createElement('span')
+    codeCol.className = 'git-diff-code'
+
+    if (line.startsWith('+')) {
+      added += 1
+      row.className = 'git-diff-row add'
+      oldCol.textContent = ''
+      newCol.textContent = String(newLine++)
+      signCol.textContent = '+'
+      appendHighlightedCodeTokens(codeCol, line.slice(1))
+    } else if (line.startsWith('-')) {
+      removed += 1
+      row.className = 'git-diff-row del'
+      oldCol.textContent = String(oldLine++)
+      newCol.textContent = ''
+      signCol.textContent = '-'
+      appendHighlightedCodeTokens(codeCol, line.slice(1))
+    } else if (line.startsWith('\\')) {
+      row.className = 'git-diff-row meta'
+      codeCol.textContent = line
+    } else {
+      row.className = 'git-diff-row ctx'
+      oldCol.textContent = oldLine > 0 ? String(oldLine++) : ''
+      newCol.textContent = newLine > 0 ? String(newLine++) : ''
+      signCol.textContent = ' '
+      appendHighlightedCodeTokens(codeCol, line.startsWith(' ') ? line.slice(1) : line)
+    }
+
+    row.append(oldCol, newCol, signCol, codeCol)
+    table.append(row)
+  }
+
+  const addBadge = document.createElement('span')
+  addBadge.className = 'git-diff-stat-add'
+  addBadge.textContent = `+${formatNumber(added)}`
+  const delBadge = document.createElement('span')
+  delBadge.className = 'git-diff-stat-del'
+  delBadge.textContent = `-${formatNumber(removed)}`
+  summaryBar.append(addBadge, delBadge)
+  container.append(summaryBar, table)
 }

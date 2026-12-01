@@ -145,8 +145,78 @@ export function createFileEditorPanel(
     editor.focus()
     updateStatus()
   }
-  monaco.editor.defineTheme('fluxagent-dark', { base: 'vs-dark', inherit: true, rules: [], colors: { 'editor.background': '#181818', 'editorGutter.background': '#181818', 'editor.lineHighlightBackground': '#222222', 'editorCursor.foreground': '#4daafc' } })
-  monaco.editor.defineTheme('fluxagent-light', { base: 'vs', inherit: true, rules: [], colors: { 'editor.background': '#fafafa', 'editorGutter.background': '#fafafa', 'editorCursor.foreground': '#1676d2' } })
+  monaco.editor.defineTheme('fluxagent-dark', {
+    base: 'vs-dark',
+    inherit: true,
+    rules: [
+      { token: '', foreground: 'e2e4e9' },
+      { token: 'comment', foreground: '6e7686', fontStyle: 'italic' },
+      { token: 'keyword', foreground: '83d6c5' },
+      { token: 'operator', foreground: '949da9' },
+      { token: 'delimiter', foreground: '8b93a1' },
+      { token: 'string', foreground: 'e394dc' },
+      { token: 'string.key.json', foreground: 'aa9bf5' },
+      { token: 'string.value.json', foreground: 'e394dc' },
+      { token: 'regexp', foreground: 'e394dc' },
+      { token: 'number', foreground: 'ebc88d' },
+      { token: 'constant', foreground: '82d2ce' },
+      { token: 'type', foreground: '87c3ff' },
+      { token: 'type.identifier', foreground: '87c3ff' },
+      { token: 'tag', foreground: '87c3ff' },
+      { token: 'attribute.name', foreground: 'aaa0fa' },
+      { token: 'attribute.value', foreground: 'e394dc' },
+      { token: 'function', foreground: 'efb080' },
+      { token: 'identifier', foreground: 'e2e4e9' },
+    ],
+    colors: {
+      'editor.background': '#17181c',
+      'editor.foreground': '#e2e4e9',
+      'editorGutter.background': '#17181c',
+      'editorLineNumber.foreground': '#5c6270',
+      'editorLineNumber.activeForeground': '#c4c8d0',
+      'editor.lineHighlightBackground': '#1d1f24',
+      'editor.selectionBackground': '#264f7866',
+      'editorCursor.foreground': '#eceef2',
+      'editorIndentGuide.background1': '#ffffff12',
+      'editorIndentGuide.activeBackground1': '#ffffff26',
+    },
+  })
+  monaco.editor.defineTheme('fluxagent-light', {
+    base: 'vs',
+    inherit: true,
+    rules: [
+      { token: '', foreground: '1f2328' },
+      { token: 'comment', foreground: '6e7781', fontStyle: 'italic' },
+      { token: 'keyword', foreground: 'cf222e' },
+      { token: 'operator', foreground: '57606a' },
+      { token: 'delimiter', foreground: '57606a' },
+      { token: 'string', foreground: '0a3069' },
+      { token: 'string.key.json', foreground: '116329' },
+      { token: 'string.value.json', foreground: '0a3069' },
+      { token: 'regexp', foreground: '116329' },
+      { token: 'number', foreground: '0550ae' },
+      { token: 'constant', foreground: '0550ae' },
+      { token: 'type', foreground: '953800' },
+      { token: 'type.identifier', foreground: '953800' },
+      { token: 'tag', foreground: '116329' },
+      { token: 'attribute.name', foreground: '0550ae' },
+      { token: 'attribute.value', foreground: '0a3069' },
+      { token: 'function', foreground: '7c3aed' },
+      { token: 'identifier', foreground: '1f2328' },
+    ],
+    colors: {
+      'editor.background': '#ffffff',
+      'editor.foreground': '#1f2328',
+      'editorGutter.background': '#ffffff',
+      'editorLineNumber.foreground': '#8c959f',
+      'editorLineNumber.activeForeground': '#1f2328',
+      'editor.lineHighlightBackground': '#f7f8fa',
+      'editor.selectionBackground': '#0969da24',
+      'editorCursor.foreground': '#181a1f',
+      'editorIndentGuide.background1': '#11131812',
+      'editorIndentGuide.activeBackground1': '#11131828',
+    },
+  })
   const applyTheme = () => monaco.editor.setTheme(documentElementTheme())
   const closePopup = (event: MouseEvent) => { if (!toolbar.contains(event.target as Node) && !popup.contains(event.target as Node)) popup.hidden = true }
   window.document.addEventListener('click', closePopup)
@@ -173,7 +243,7 @@ export function createFileEditorPanel(
         model = monaco.editor.createModel(next.content, language)
         editor = monaco.editor.create(surface, {
           model, automaticLayout: true, theme: documentElementTheme(),
-          fontFamily: 'SFMono-Regular, Menlo, Consolas, monospace', fontSize: 13, lineHeight: 21,
+          fontFamily: '"JetBrains Mono", "SF Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace', fontSize: 12.5, lineHeight: 20,
           minimap: { enabled: false }, scrollBeyondLastLine: false, wordWrap: 'on',
           lineNumbers: 'on', renderLineHighlight: 'line', renderLineHighlightOnlyWhenFocus: true,
           cursorStyle: 'line', cursorWidth: 2, selectionHighlight: false, occurrencesHighlight: 'off',

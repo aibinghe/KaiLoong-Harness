@@ -3,6 +3,7 @@
   :where(html, body, #app) { width: 100%; height: 100%; }
   :where(body) { margin: 0; min-width: 0; overflow: hidden; background: var(--bg); }
   :where(button, textarea, input, select) { font: inherit; }
+  :where(textarea, input, [contenteditable="true"]) { text-wrap: stable; }
   :where(button) { border: 0; color: inherit; cursor: pointer; }
   :where(button:disabled) { cursor: default; }
   :where(#app) { position: relative; isolation: isolate; overflow: hidden; background: var(--bg); }

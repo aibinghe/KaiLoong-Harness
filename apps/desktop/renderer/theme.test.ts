@@ -26,46 +26,47 @@ describe('desktop theme preference', () => {
   })
 
   it('themes every major raised surface used by the desktop workbench', () => {
-    expect(darkRule('.visual-evidence-thumbnail {')).toContain('background: #1e1e1e')
-    expect(darkRule('.artifact-preview pre {')).toContain('background: #181818')
-    expect(darkRule('.model-only-menu {')).toContain('background: #1b1b1b')
+    expect(darkRule('.visual-evidence-thumbnail {')).toContain('background: var(--surface-soft)')
+    expect(darkRule('.artifact-preview pre {')).toContain('background: var(--code-surface)')
+    expect(darkRule('.model-only-menu {')).toContain('background: var(--surface-overlay)')
   })
 
   it('defines dark semantic aliases used by Work panels', () => {
     const rootRule = darkRule('{')
-    expect(rootRule).toContain('--muted-strong: #c5c5c5')
-    expect(rootRule).toContain('--ink: #f3f3f3')
+    expect(rootRule).toContain('--muted-strong: #c4c8d0')
+    expect(rootRule).toContain('--ink: #f3f4f6')
   })
 
-  it('preserves the neutral graphite hierarchy', () => {
+  it('enforces the recessed-sidebar to elevated-composer dark spatial hierarchy', () => {
     const rootRule = darkRule('{')
-    expect(rootRule).toContain('--surface: #181818')
-    expect(rootRule).toContain('--composer-surface: #242424')
-    expect(darkRule('.sidebar {')).toContain('background: #202020')
+    expect(rootRule).toContain('--sidebar-bg: #121316')
+    expect(rootRule).toContain('--surface: #17181c')
+    expect(rootRule).toContain('--composer-surface: #1e2026')
+    expect(darkRule('.sidebar {')).toContain('background: var(--sidebar-bg)')
+    expect(darkRule('.topbar {')).toContain('background: var(--surface)')
     expect(darkRule('.main-panel,')).toContain('background: var(--surface)')
   })
 
-  it('renders ordinary controls with a high-contrast white foreground', () => {
-    expect(darkRule('.window-sidebar-toggle {')).toContain('color: #f1f1f1')
-    expect(darkRule('.sidebar-nav-item,')).toContain('color: #f1f1f1')
-    expect(darkRule('.sidebar-nav-item.active .icon {')).toContain('color: #f1f1f1')
-    expect(darkRule('.workspace-task-group.contains-current .workspace-task-group-toggle > .icon-workspace {')).toContain('color: #a2c4b0')
-    expect(darkRule('.composer-slant-tab,')).toContain('color: #f1f1f1')
-    expect(darkRule('.composer-menu-glyph {')).toContain('color: #f1f1f1')
-    expect(darkRule('.inspector-tab-slot.active .inspector-tab-icon {')).toContain('color: #f1f1f1')
+  it('renders ordinary controls with semantic high-contrast foreground tokens', () => {
+    expect(darkRule('.window-sidebar-toggle {')).toContain('color: var(--muted-strong)')
+    expect(darkRule('.sidebar-nav-item,')).toContain('color: var(--text)')
+    expect(darkRule('.sidebar-nav-item.active .icon {')).toContain('color: var(--ink)')
+    expect(darkRule('.workspace-task-group.contains-current .workspace-task-group-toggle > .icon-workspace {')).toContain('color: var(--ink)')
+    expect(darkRule('.composer-slant-tab,')).toContain('color: var(--text)')
+    expect(darkRule('.composer-menu-glyph {')).toContain('color: var(--text)')
+    expect(darkRule('.inspector-tab-slot.active .inspector-tab-icon {')).toContain('color: var(--ink)')
   })
 
   it('keeps ordinary activity surfaces neutral instead of teal', () => {
-    expect(darkRule('.message-capabilities span {')).toContain('color: #f1f1f1')
-    expect(darkRule('.message-capabilities span {')).toContain('background: #292929')
-    expect(darkRule('.browser-activity-pill {')).toContain('color: #f1f1f1')
-    expect(darkRule('.browser-activity-pill {')).toContain('background: #292929')
+    expect(darkRule('.message-capabilities span {')).toContain('color: var(--text)')
+    expect(darkRule('.message-capabilities span {')).toContain('background: var(--surface-soft)')
+    expect(darkRule('.browser-activity-pill {')).toContain('color: var(--text)')
+    expect(darkRule('.browser-activity-pill {')).toContain('background: var(--surface-soft)')
   })
 
   it('retains color for permission and status semantics', () => {
     expect(darkRule('{')).toContain('--approval-full-access: #f59452')
     expect(styles).not.toContain('.conversation.running time::before')
-
-    expect(darkRule('{')).toContain('--success: #68bd8d')
+    expect(darkRule('{')).toContain('--success: #58c48d')
   })
 })

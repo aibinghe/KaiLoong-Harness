@@ -57,7 +57,7 @@ describe('workflow surface product presentation', () => {
 
   it('uses restrained staged motion with an accessibility fallback', () => {
     expect(styles).toContain('@keyframes workflow-item-enter')
-    expect(styles).toContain('calc(var(--workflow-index) * 38ms + 80ms)')
+    expect(styles).toContain('calc(var(--workflow-index) * 32ms + 60ms)')
     expect(styles).toContain('@media (prefers-reduced-motion: reduce)')
     expect(styles).toContain('.workflow-surface-inline, .workflow-surface-inline .workflow-surface { animation: none !important; transition: none !important; }')
   })

@@ -102,7 +102,7 @@ const launcher = join(output, 'launch.cjs')
 await writeFile(launcher, `
 const assert=require('node:assert/strict');const{app,BrowserWindow}=require('electron');const{writeFileSync}=require('node:fs');const{join}=require('node:path');
 const output=${JSON.stringify(output)},strict=${strict},records=[],errors=[];let window,currentScenario='load';
-const WIDTHS=[660,720,800,1000,1280,1680],APPEARANCES=[['light','white'],['dark','white'],['light','blue'],['dark','blue']];
+const WIDTHS=[660,720,800,1000,1280,1680],APPEARANCES=[['light','graphite'],['dark','graphite'],['light','cobalt'],['dark','cobalt']];
 app.setPath('userData',join(output,'profile-'+process.pid));
 app.whenReady().then(async()=>{
  window=new BrowserWindow({show:false,width:1440,height:900,webPreferences:{contextIsolation:true,sandbox:true,backgroundThrottling:false}});
@@ -125,7 +125,7 @@ app.whenReady().then(async()=>{
   approval:async()=>{await evaluate('transcriptQa.reset(1)');await frames(8);await submit('运行测试');await evaluate('transcriptQa.approval()')},
  };
  for(const [scenario,setup] of Object.entries(SCENARIOS)){
-  currentScenario=scenario;window.setSize(1440,900);await evaluate('transcriptQa.appearance("light","white")');await setup();await settle();
+  currentScenario=scenario;window.setSize(1440,900);await evaluate('transcriptQa.appearance("light","graphite")');await setup();await settle();
   for(const [theme,accent] of APPEARANCES){
    await evaluate('transcriptQa.appearance('+JSON.stringify(theme)+','+JSON.stringify(accent)+')');
    for(const width of WIDTHS){

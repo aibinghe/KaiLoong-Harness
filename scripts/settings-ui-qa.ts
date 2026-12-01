@@ -7,6 +7,7 @@ import { createProfileMenu } from '../apps/desktop/renderer/profileMenu'
 import { createUserProfile } from '../apps/desktop/renderer/userProfile'
 import { initializeTheme, setThemePreference } from '../apps/desktop/renderer/theme'
 import { applyAccentPreference } from '../apps/desktop/renderer/accent'
+import { DEFAULT_SANDBOX_CONFIG, normalizeSandboxConfig } from '@fluxos/contracts'
 import type { WorkbenchSettingsSnapshot, WorkbenchSettingsUpdate } from '@fluxagent/workbench'
 import type { AccountSnapshot } from '../apps/desktop/accountTypes'
 
@@ -24,8 +25,10 @@ initializeTheme()
 const now = Date.now()
 let account: AccountSnapshot = { configured: true, methods: { email: true, github: true }, credits: { enabled: true, balanceMicros: 4820500000, availableMicros: 4810500000, heldMicros: 10000000, expiringMicros: 800000000, nextExpiryAt: now + 3 * 86400000, unitScale: 1000000, plan: { id: 'plus', name: 'Plus', cycle: 'month', paidUntil: now + 20 * 86400000, window: { usedMicros: 300000000, limitMicros: 1250000000, resetAt: null, windowMs: 18000000 } }, modelRates: [{ modelId: 'qa-model', multiplierMicros: 1200000, offpeakPercent: 50, version: 1, effectiveAt: now }, { modelId: 'qa-fast', multiplierMicros: 300000, offpeakPercent: 100, version: 1, effectiveAt: now }] }, user: { id: 'qa-account', displayName: '设置体验测试', email: 'qa@example.test', providers: ['email'], createdAt: now, updatedAt: now } }
 let settings: WorkbenchSettingsSnapshot = {
-  memoryPolicy: { referenceHistory: true, crossProjectHistory: false, backgroundConsolidation: true, maxCallsPerDay: 20, maxInputCharacters: 24000, maxOutputTokens: 2000 },
+  memoryPolicy: { referenceHistory: true, crossProjectHistory: false, backgroundConsolidation: true, maxCallsPerDay: 20, maxInputCharacters: 24000, maxOutputTokens: 2000, continuumEnabled: true, continuumNarrative: true, maxContinuumCallsPerDay: 10 },
   schemaVersion: 1, activeApiConfigId: 'fluxagent-managed', approvalPolicy: 'ask', capabilityProfile: 'workspace-write', gitEnabled: true,
+  sandbox: normalizeSandboxConfig(DEFAULT_SANDBOX_CONFIG),
+  sandboxStatus: { available: true, backend: 'macos-seatbelt', networkProxyActive: false },
   apiProfiles: [
     { id: 'fluxagent-managed', name: 'FluxAgent', provider: 'openai', baseUrl: '', model: 'qa-model', contextWindow: 128000, maxTokens: 8192, hasApiKey: false, createdAt: now, updatedAt: now },
     { id: 'qa-gateway', name: '已有网关', provider: 'custom', baseUrl: 'https://gateway.example.test/v1', model: 'qa-model', contextWindow: 96000, maxTokens: 4096, hasApiKey: true, createdAt: now, updatedAt: now, modelCapabilities: { tools: true, vision: false, reasoning: false, supportedEndpoints: ['chat/completions'] } },
@@ -33,7 +36,7 @@ let settings: WorkbenchSettingsSnapshot = {
   models: [{ id: 'qa-model', model: 'qa-model', name: '工作模型', description: '适用于日常开发与项目协作', provider: 'openai', contextWindow: 128000, maxTokens: 8192, reasoningCapabilities: null, capabilities: { tools: true, vision: true, reasoning: false } }, { id: 'qa-fast', model: 'qa-fast', name: '快速模型', description: '适用于简短任务', provider: 'openai', contextWindow: 64000, maxTokens: 8192, reasoningCapabilities: null }],
   modelDiscovery: { source: 'network', stale: false, fetchedAt: now },
   profile: { version: 1, interfaceLanguage: 'zh-CN', aiOutputLanguage: 'follow-user', customAiOutputLanguage: '', enabledPersonaIds: ['default'], defaultPersonaId: 'custom', customPersonaName: 'FluxAgent', customPersonaPrompt: 'You are FluxAgent.', customInstructions: '默认中文，先阅读相关文件。', updatedAt: '' },
-  skills: [], mcpServers: [{ name: 'qa-tools', displayName: '项目工具', description: '为当前项目提供工具', system: false, enabled: true, status: 'connected', envKeys: [], headerKeys: [], tools: [] }], plugins: { plugins: [], warnings: [] },
+  skills: [], mcpServers: [{ name: 'qa-tools', displayName: '项目工具', description: '为当前项目提供工具', system: false, enabled: true, status: 'connected', envKeys: [], headerKeys: [], tools: [] }], projectMcp: { untrusted: [], digest: null, errors: [] }, plugins: { plugins: [], warnings: [] },
 }
 let host = { schemaVersion: 1 as const, closeWindowBehavior: 'platform-default' as const,  }
 let remote = { available: true, enabled: false, active: false, port: 0, endpointUrls: [], pairedDevices: [], pendingPairings: [], recoveryRequired: false }
@@ -59,7 +62,15 @@ function modelCatalog(profile: WorkbenchSettingsUpdate['apiProfiles'][number]) {
 }
 function settingsForUpdate(update: WorkbenchSettingsUpdate): WorkbenchSettingsSnapshot {
   const active = update.apiProfiles.find(profile => profile.id === update.activeApiConfigId)!
-  return { ...settings, ...update, mcpServers: settings.mcpServers, apiProfiles: update.apiProfiles.map(({ apiKey, ...profile }) => ({ ...profile, hasApiKey: Boolean(apiKey || secrets.get(profile.id)), createdAt: now, updatedAt: now })),
+  const nextSandbox = update.sandbox
+    ? normalizeSandboxConfig({
+        ...settings.sandbox!,
+        ...update.sandbox,
+        filesystem: { ...settings.sandbox!.filesystem, ...update.sandbox.filesystem },
+        network: { ...settings.sandbox!.network, ...update.sandbox.network },
+      })
+    : settings.sandbox
+  return { ...settings, ...update, sandbox: nextSandbox, mcpServers: settings.mcpServers, apiProfiles: update.apiProfiles.map(({ apiKey, ...profile }) => ({ ...profile, hasApiKey: Boolean(apiKey || secrets.get(profile.id)), createdAt: now, updatedAt: now })),
     profile: { ...settings.profile, ...update.profile }, models: discoveryError ? [] : modelCatalog(active),
     modelDiscovery: { source: 'network', stale: Boolean(discoveryError), fetchedAt: Date.now(), ...(discoveryError ? { error: discoveryError } : {}) } }
 }
@@ -109,7 +120,7 @@ void accountController.initialize()
 Object.assign(window, { settingsQa: {
   settings: settingsController, menu, calls,
   async openPicker() { picker.handleSettingsUpdate(structuredClone(settings)); await picker.openModelPicker(pickerAnchor, true) },
-  setSidebarAppearance(theme: 'light' | 'dark', accent: Parameters<typeof applyAccentPreference>[0] | null) { setThemePreference(theme); applyAccentPreference(accent || 'white'); if (!accent) delete document.documentElement.dataset.accent },
+  setSidebarAppearance(theme: 'light' | 'dark', accent: Parameters<typeof applyAccentPreference>[0] | null) { setThemePreference(theme); applyAccentPreference(accent || 'graphite'); if (!accent) delete document.documentElement.dataset.accent },
   setFailure(value: boolean) { failingSave = value }, setDelay(value: number) { readDelay = value }, getSettings: () => settings, getHost: () => host,
   setDiscoveryError(value: string) { discoveryError = value; settings.modelDiscovery = { ...settings.modelDiscovery, error: value || undefined, stale: Boolean(value) }; if (value) settings.models = []; else settings.models = modelCatalog(settings.apiProfiles.find(profile => profile.id === settings.activeApiConfigId)!) },
   hasSavedKey(id: string, expected: string) { return secrets.get(id) === expected },

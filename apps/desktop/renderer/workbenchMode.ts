@@ -5,8 +5,8 @@ export type WorkbenchBaseTheme = 'light' | 'dark'
 const WORKBENCH_MODE_STORAGE_KEY = 'fluxagent.appearance.workbench-mode'
 
 const BASE_THEME_COLORS: Record<WorkbenchBaseTheme, string> = {
-  light: '#f5f5f3',
-  dark: '#171717',
+  light: '#f4f5f7',
+  dark: '#17181c',
 }
 
 export function normalizeWorkbenchMode(value: unknown): WorkbenchMode {

@@ -1,6 +1,7 @@
 import hljs from 'highlight.js/lib/common'
 import { createBrandIcon } from './brandIcons'
 import { formatNumber, t } from '@fluxagent/i18n'
+import { resolvePathLanguage } from './richContentReact'
 
 export function copyContentButton(text: string, title: string): HTMLButtonElement {
   const button = document.createElement('button')
@@ -26,8 +27,7 @@ export function createSourceView(lines: Array<{ line: number; text: string; matc
   host.tabIndex = 0
   host.setAttribute('role', 'region')
   host.setAttribute('aria-label', t('source.region', { path }))
-  const extension = path.split('.').at(-1)?.toLowerCase() || ''
-  const language = ({ ts: 'typescript', tsx: 'typescript', js: 'javascript', jsx: 'javascript', py: 'python', sh: 'bash' } as Record<string, string>)[extension] || extension
+  const language = resolvePathLanguage(path)
   let previousLine: number | undefined
   for (const line of lines) {
     if (previousLine !== undefined && line.line > previousLine + 1) {
@@ -42,7 +42,7 @@ export function createSourceView(lines: Array<{ line: number; text: string; matc
     number.className = 'evidence-line-number'
     number.textContent = formatNumber(line.line)
     const code = document.createElement('code')
-    if (hljs.getLanguage(language)) code.innerHTML = hljs.highlight(line.text, { language, ignoreIllegals: true }).value
+    if (language) code.innerHTML = hljs.highlight(line.text, { language, ignoreIllegals: true }).value || ' '
     else code.textContent = line.text || ' '
     row.append(number, code)
     host.append(row)

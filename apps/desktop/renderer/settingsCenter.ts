@@ -3,6 +3,7 @@ import { RenderLifetime } from '@fluxagent/renderer'
 import type { WorkbenchSettingsSnapshot, WorkbenchSettingsUpdate, WorkbenchMemorySnapshot, WorkbenchWorkPackSnapshot } from '@fluxagent/workbench'
 import type { DesktopWorkbenchSnapshot } from '../desktopTypes'
 import type { ComputerSystemSnapshot } from '@fluxos/contracts'
+import { DEFAULT_SANDBOX_CONFIG, normalizeDomainList, normalizeSandboxConfig, normalizeSandboxNetworkMode } from '@fluxos/contracts/sandboxTypes'
 import { presentDesktopError } from './conversationRendering'
 import { createSettingsUpdate } from './desktopSettingsUpdate'
 import { currentThemePreference, setThemePreference, type ThemePreference } from './theme'
@@ -70,6 +71,7 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
   let pendingAccess: WorkbenchSettingsUpdate | null = null
   let instructionDraft: string | null = null
   let languageDraft: string | null = null
+  let sandboxDomainsDraft: string | null = null
   let remoteDraft: { clientUrl: string; publicEndpoint: string } | null = null
   let memoryDraft = ''
   let memorySearch = ''
@@ -111,7 +113,7 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
   }
   async function open(next: SettingsSection = 'general', anchor?: HTMLElement) {
     if (opening) return
-    if (isOpen()) { if (canLeave()) await navigate(next); return }
+    if (isOpen()) { if (canLeave()) await navigate(next, undefined, true); return }
     opening = true
     try {
       returnFocus = anchor || app.querySelector<HTMLElement>('#profile-center-button')
@@ -224,7 +226,7 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
     const prefs = readUiPreferences()
     return group(t('settings.themeAndColor'), row('theme', t('settings.theme'), t('settings.themeDescription'), `<div class="setting-theme-options" role="radiogroup" aria-labelledby="setting-label-theme">${(['light', 'dark', 'system'] as const).map((theme, index) => `<button class="setting-theme-choice" type="button" data-theme="${theme}" role="radio" aria-checked="${theme === currentThemePreference()}" tabindex="${theme === currentThemePreference() ? 0 : -1}"><span class="setting-theme-preview" data-preview-theme="${theme}" aria-hidden="true"><i></i><span><b></b><b></b><em></em></span></span><span class="setting-theme-name">${[t('settings.light'), t('settings.dark'), t('settings.followSystem')][index]}<span class="setting-theme-check" aria-hidden="true">${glyph('check')}</span></span></button>`).join('')}</div>`, 'stacked')
       + row('accent', t('settings.accent'), t('settings.accentDescription'), `<div class="setting-accents" role="radiogroup" aria-labelledby="setting-label-accent">${ACCENT_CHOICES.map(choice => `<button class="ui-button" type="button" data-accent="${choice.id}" role="radio" aria-checked="${choice.id === currentAccentPreference()}" tabindex="${choice.id === currentAccentPreference() ? 0 : -1}" aria-label="${choice.title}" title="${choice.title}" style="--swatch:${choice.swatch}"><span>${choice.id === currentAccentPreference() ? glyph('check') : ''}</span></button>`).join('')}</div>`))
-      + group(t('settings.layoutAndReading'), row('cornerStyle', t('settings.cornerStyle'), t('settings.cornerStyleDescription'), `<div class="setting-segments" role="radiogroup" aria-labelledby="setting-label-cornerStyle">${(['square', 'rounded'] as const).map((style, index) => `<button class="ui-button" type="button" data-corner-style="${style}" role="radio" aria-checked="${style === prefs.cornerStyle}" tabindex="${style === prefs.cornerStyle ? 0 : -1}">${[t('settings.square'), t('settings.rounded')][index]}</button>`).join('')}</div>`)
+      + group(t('settings.layoutAndReading'), row('cornerStyle', t('settings.cornerStyle'), t('settings.cornerStyleDescription'), `<div class="setting-segments" role="radiogroup" aria-labelledby="setting-label-cornerStyle">${(['rounded', 'compact'] as const).map((style, index) => `<button class="ui-button" type="button" data-corner-style="${style}" role="radio" aria-checked="${style === prefs.cornerStyle}" tabindex="${style === prefs.cornerStyle ? 0 : -1}">${[t('settings.rounded'), t('settings.compact')][index]}</button>`).join('')}</div>`)
       + row('font', t('settings.font'), t('settings.fontDescription'), select('font', prefs.font, localizedUiFontChoices()))
       + row('textSize', t('settings.textSize'), t('settings.textSizeDescription'), select('textSize', prefs.textSize, [['small', t('settings.small')], ['default', t('common.default')], ['large', t('settings.large')]]))
       + row('contentWidth', t('settings.contentWidth'), t('settings.contentWidthDescription'), select('contentWidth', prefs.contentWidth, [['standard', t('settings.standard')], ['wide', t('settings.wide')]])) )
@@ -243,8 +245,29 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
     return apiConnections.render(settings!) + (settings!.activeApiConfigId === MANAGED_API_CONFIG_ID ? group(t('settings.modelSelection'), row('model', t('settings.defaultModel'), t('settings.defaultModelDescription'), select('model', model, choices, models.length === 0))) : '')
   }
   function permissionsPage() {
+    const sandbox = normalizeSandboxConfig(settings!.sandbox ?? DEFAULT_SANDBOX_CONFIG)
+    const sbStatus = settings!.sandboxStatus
+    const isHostFullAccess = settings!.approvalPolicy === 'full' || settings!.capabilityProfile === 'danger-full-access'
+    const engineBadge = !sandbox.enabled || isHostFullAccess
+      ? `<span class="setting-badge">${t('settings.sandboxStatusDisabled')}</span>`
+      : sbStatus?.available && sbStatus.backend === 'macos-seatbelt'
+        ? `<span class="setting-badge is-success">${t('settings.sandboxStatusSeatbelt')}</span>`
+        : sbStatus?.available && sbStatus.backend === 'linux-bwrap'
+          ? `<span class="setting-badge is-success">${t('settings.sandboxStatusBwrap')}</span>`
+          : `<span class="setting-badge">${t('settings.sandboxStatusUnavailable')}</span>`
+    const domainsValue = sandboxDomainsDraft ?? sandbox.network.allowedDomains.join(', ')
+    const domainsEditor = sandbox.network.mode === 'allowlist'
+      ? `<div class="setting-editor" data-setting-row="sandboxAllowedDomains"><label for="setting-sandboxAllowedDomains">${t('settings.sandboxAllowedDomains')}</label><p>${t('settings.sandboxAllowedDomainsDescription')}</p><form data-form="sandbox-domains"><textarea class="ui-textarea" id="setting-sandboxAllowedDomains" rows="3" maxlength="8000" placeholder="registry.npmjs.org, *.npmjs.org, github.com">${escape(domainsValue)}</textarea><div class="setting-editor-footer"><small>${escape(String(sandbox.network.allowedDomains.length))}</small><button class="ui-button preferences-primary" type="submit">${t('settings.saveDomains')}</button></div></form></div>`
+      : ''
     return group(t('settings.executionMode'), row('approvalPolicy', t('settings.approvalMode'), t('settings.approvalModeDescription'), select('approvalPolicy', settings!.approvalPolicy, [['ask', t('settings.askEveryTime')], ['agent', t('settings.autoLowRisk')], ['full', t('settings.fullAccess')]]))
       + row('capabilityProfile', t('settings.executionEnvironment'), t('settings.executionEnvironmentDescription'), select('capabilityProfile', settings!.capabilityProfile, [['read-only', t('settings.readOnly')], ['workspace-write', t('settings.workspaceWrite')], ['danger-full-access', t('settings.fullHostAccess')]], settings!.approvalPolicy === 'full')))
+      + group(t('settings.sandboxSection'), row('sandboxEngine', t('settings.sandboxEngine'), sbStatus?.reason && !sbStatus.available ? escape(sbStatus.reason) : t('settings.sandboxEngineDescription'), engineBadge)
+        + row('sandboxEnabled', t('settings.sandboxEnabled'), t('settings.sandboxEnabledDescription'), toggle('sandboxEnabled', sandbox.enabled))
+        + row('sandboxNetworkMode', t('settings.sandboxNetworkMode'), t('settings.sandboxNetworkModeDescription'), select('sandboxNetworkMode', sandbox.network.mode, [['isolated', t('settings.sandboxNetworkIsolated')], ['allowlist', t('settings.sandboxNetworkAllowlist')], ['open', t('settings.sandboxNetworkOpen')]], !sandbox.enabled || isHostFullAccess))
+        + row('sandboxAllowLocalBinding', t('settings.sandboxAllowLocalBinding'), t('settings.sandboxAllowLocalBindingDescription'), toggle('sandboxAllowLocalBinding', sandbox.network.allowLocalBinding))
+        + row('sandboxAutoAllow', t('settings.sandboxAutoAllow'), t('settings.sandboxAutoAllowDescription'), toggle('sandboxAutoAllow', sandbox.autoAllowSandboxedCommands))
+        + row('sandboxAllowUnsandboxed', t('settings.sandboxAllowUnsandboxed'), t('settings.sandboxAllowUnsandboxedDescription'), toggle('sandboxAllowUnsandboxed', sandbox.allowUnsandboxedCommands))
+        + domainsEditor)
       + group(t('settings.project'), row('gitEnabled', t('settings.gitIntegration'), t('settings.gitIntegrationDescription'), toggle('gitEnabled', settings!.gitEnabled)))
   }
   function memoryPage() {
@@ -384,6 +407,7 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
     if (apiConnections.onInput(target)) return
     if (target.id === 'setting-instructions') instructionDraft = target.value
     if (target.id === 'setting-customAiOutputLanguage') languageDraft = target.value
+    if (target.id === 'setting-sandboxAllowedDomains') sandboxDomainsDraft = target.value
     if (target.dataset.remoteField && remote) {
       remoteDraft ??= { clientUrl: remote.clientUrl || '', publicEndpoint: remote.publicEndpoint || '' }
       remoteDraft[target.dataset.remoteField as keyof typeof remoteDraft] = target.value
@@ -429,6 +453,11 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
       if (value === 'full' || value === 'danger-full-access') { requestAccess(id === 'approvalPolicy' ? { approvalPolicy: 'full', capabilityProfile: 'danger-full-access' } : { capabilityProfile: 'danger-full-access' }); return }
       void perform(() => save({ [id]: value as "platform-default" | "keep-running" | "quit" })); return
     }
+    if (id === 'sandboxNetworkMode') {
+      const current = normalizeSandboxConfig(settings!.sandbox ?? DEFAULT_SANDBOX_CONFIG)
+      void perform(() => save({ sandbox: { ...current, network: { ...current.network, mode: normalizeSandboxNetworkMode(value) } } }))
+      return
+    }
     if (id === 'aiOutputLanguage') { void perform(() => save({ profile: { aiOutputLanguage: value as WorkbenchSettingsSnapshot['profile']['aiOutputLanguage'] } })); return }
     if (id === 'model') void perform(async () => {
       const fresh = await bridge.getSettings(false)
@@ -447,7 +476,7 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
     const data = button.dataset
     if (apiConnections.onClick(button)) return
     if (data.searchSection) { void navigate(data.searchSection as SettingsSection, data.searchTarget); return }
-    if (data.cornerStyle === 'square' || data.cornerStyle === 'rounded') {
+    if (data.cornerStyle === 'compact' || data.cornerStyle === 'rounded') {
       try {
         saveUiPreferences({ cornerStyle: data.cornerStyle })
         content.innerHTML = appearancePage()
@@ -469,6 +498,10 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
     }
     if (data.toggle === 'completionSound') { try { saveUiPreferences({ completionSound: !readUiPreferences().completionSound }); button.setAttribute('aria-checked', String(readUiPreferences().completionSound)); showStatus(t('settings.saved')) } catch (error) { showStatus(presentDesktopError(error), 'error') } return }
     if (data.toggle === 'gitEnabled') { void perform(() => save({ gitEnabled: !settings!.gitEnabled })); return }
+    if (data.toggle === 'sandboxEnabled') { const current = normalizeSandboxConfig(settings!.sandbox ?? DEFAULT_SANDBOX_CONFIG); void perform(() => save({ sandbox: { ...current, enabled: !current.enabled } })); return }
+    if (data.toggle === 'sandboxAllowLocalBinding') { const current = normalizeSandboxConfig(settings!.sandbox ?? DEFAULT_SANDBOX_CONFIG); void perform(() => save({ sandbox: { ...current, network: { ...current.network, allowLocalBinding: !current.network.allowLocalBinding } } })); return }
+    if (data.toggle === 'sandboxAutoAllow') { const current = normalizeSandboxConfig(settings!.sandbox ?? DEFAULT_SANDBOX_CONFIG); void perform(() => save({ sandbox: { ...current, autoAllowSandboxedCommands: !current.autoAllowSandboxedCommands } })); return }
+    if (data.toggle === 'sandboxAllowUnsandboxed') { const current = normalizeSandboxConfig(settings!.sandbox ?? DEFAULT_SANDBOX_CONFIG); void perform(() => save({ sandbox: { ...current, allowUnsandboxedCommands: !current.allowUnsandboxedCommands } })); return }
     if (data.toggle === 'remoteEnabled') { void perform(async () => { remote = await bridge.setRemoteEnabled(!remote!.enabled); pairing = null }); return }
     if (data.memoryConversation) { const id = data.memoryConversation; close(); void options.openConversation?.(id); return }
     if (data.memoryPin) { const item = memories!.items.find(item => item.id === data.memoryPin); if (!item || item.readOnly) return; void perform(async () => { memories = await bridge.updateMemory(item.id, { pinned: !item.pinned }) }); return }
@@ -503,6 +536,7 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
     if (busy) return
     if (apiConnections.onSubmit(form)) return
     if (form.dataset.form === 'instructions') { const value = (form.querySelector('textarea') as HTMLTextAreaElement).value; instructionDraft = value; void perform(async () => { await save({ profile: { customInstructions: value } }); instructionDraft = null }, t('settings.instructionsSaved')); return }
+    if (form.dataset.form === 'sandbox-domains') { const raw = (form.querySelector('textarea') as HTMLTextAreaElement).value; sandboxDomainsDraft = raw; const domains = normalizeDomainList(raw.split(/[\s,;]+/), []); const current = normalizeSandboxConfig(settings!.sandbox ?? DEFAULT_SANDBOX_CONFIG); void perform(async () => { await save({ sandbox: { ...current, network: { ...current.network, allowedDomains: domains } } }); sandboxDomainsDraft = null }, t('settings.domainsSaved')); return }
     if (form.dataset.form === 'language') { const value = form.querySelector<HTMLInputElement>('input')!.value.trim(); void perform(async () => { await save({ profile: { customAiOutputLanguage: value } }); languageDraft = null }); return }
     if (form.dataset.form === 'memory') { const text = form.querySelector('textarea')!.value.trim(); if (!text) return; const scope = form.querySelector('select')!.value as 'global' | 'workspace_private'; void perform(async () => { memories = await bridge.rememberMemory({ text, scope, kind: 'preference', confidence: 'asserted' }); memoryDraft = '' }, t('settings.memoryAdded')); return }
     if (form.dataset.form === 'remote') { const client = form.querySelector<HTMLInputElement>('[data-remote-field="clientUrl"]')!.value.trim(); const endpoint = form.querySelector<HTMLInputElement>('[data-remote-field="publicEndpoint"]')!.value.trim(); void perform(async () => { remote = await bridge.setRemoteClientUrl(client || undefined); remote = await bridge.setRemotePublicEndpoint(endpoint || undefined); pairing = null; remoteDraft = null }, t('settings.addressesSaved')) }
@@ -511,7 +545,7 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
   lifetime.listen(overlay, 'keydown', rawEvent => {
     const event = rawEvent as KeyboardEvent
     if (overlay.inert) return
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (search.value) void navigate(section); else returnToWorkbench(); return }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (search.value) void navigate(section, undefined, true); else returnToWorkbench(); return }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') { event.preventDefault(); event.stopPropagation(); search.focus(); search.select(); return }
     if (event.key === 'Tab') {
       const controls = [...overlay.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled)')].filter(control => control.tabIndex >= 0 && control.getClientRects().length)

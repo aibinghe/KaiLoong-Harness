@@ -48,12 +48,13 @@ app.whenReady().then(async () => {
     checks.push('window behavior and completion sound save through their own settings boundaries')
 
     await open('appearance')
+    await click('[data-corner-style="compact"]')
+    assert.equal(await evaluate('document.documentElement.dataset.cornerStyle'), 'compact')
     await click('[data-corner-style="rounded"]')
     assert.equal(await evaluate('document.documentElement.dataset.cornerStyle'), 'rounded')
-    await click('[data-corner-style="square"]')
     await change('[data-setting="textSize"]', 'large')
     assert.equal(await evaluate(`getComputedStyle(document.documentElement).getPropertyValue('--type-content').trim()`), '16px')
-    for (const [font, family] of [['system', '-apple-system'], ['arial', 'Arial'], ['helvetica', 'Helvetica Neue'], ['avenir', 'Avenir Next'], ['georgia', 'Georgia'], ['times', 'Times New Roman'], ['sans', 'PingFang SC'], ['serif', 'Songti SC'], ['kai', 'Kaiti SC'], ['rounded', 'Yuanti SC'], ['mono', 'Menlo']]) {
+    for (const [font, family] of [['system', 'Inter'], ['serif', 'Iowan Old Style'], ['mono', 'JetBrains Mono']]) {
       await change('[data-setting="font"]', font)
       assert.equal(await evaluate('document.documentElement.dataset.uiFont'), font)
       assert.equal(await evaluate(`JSON.parse(localStorage.getItem('fluxagent.desktop.ui')).font`), font)
@@ -66,19 +67,21 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate(`document.querySelector('[data-setting="font"]').value`), 'mono')
     assert.equal(await evaluate('document.documentElement.dataset.uiFont'), 'mono')
     await change('[data-setting="font"]', 'system')
-    checks.push('all eleven system font choices apply to conversation text, persist, and restore after reload')
+    checks.push('curated studio font presets apply to conversation prose, persist, and restore after reload')
+    await click('[data-corner-style="compact"]')
     for (const theme of ['light', 'dark']) {
       await click(`[data-theme="${theme}"]`)
-      await click('[data-accent="blue"]')
+      await click('[data-accent="cobalt"]')
       for (const [width, height] of [[1440, 900], [1100, 740]]) {
         window.setSize(width, height)
         const geometry = await evaluate(`(() => { const panel = document.querySelector('.preferences-main'); const content = document.querySelector('.preferences-content'); const title = document.querySelector('.preferences-header-rail'); return { overflow: panel.scrollWidth - panel.clientWidth, contentLeft: content.getBoundingClientRect().left, titleLeft: title.getBoundingClientRect().left, radius: getComputedStyle(document.querySelector('[data-setting="textSize"]')).borderRadius } })()`)
         assert.ok(geometry.overflow <= 1, JSON.stringify(geometry))
         assert.ok(Math.abs(geometry.contentLeft - geometry.titleLeft) <= 1, JSON.stringify(geometry))
-        assert.equal(geometry.radius, '0px')
+        assert.equal(geometry.radius, '4px')
         await shot(`appearance-${theme}-${width}x${height}`)
       }
     }
+    await click('[data-corner-style="rounded"]')
     checks.push('appearance changes apply in both themes; control shapes, heading alignment and widths are measured')
 
     await open('personalization')
@@ -94,7 +97,7 @@ app.whenReady().then(async () => {
     checks.push('failed saves retain instruction drafts and permit a successful retry')
 
     await open('models')
-    await evaluate(`settingsQa.setSidebarAppearance('dark', 'white')`)
+    await evaluate(`settingsQa.setSidebarAppearance('dark', 'graphite')`)
     const hoverPoint = await evaluate(`(() => { const bounds = document.querySelector('[data-api-action="add"]').getBoundingClientRect(); return { x: Math.floor(bounds.left + bounds.width / 2), y: Math.floor(bounds.top + bounds.height / 2) } })()`)
     window.webContents.sendInputEvent({ type: 'mouseMove', ...hoverPoint })
     await wait(`document.querySelector('[data-api-action="add"]').matches(':hover')`)
@@ -103,11 +106,11 @@ app.whenReady().then(async () => {
     const hoverStyle = await evaluate(`(() => { const style = getComputedStyle(document.querySelector('[data-api-action="add"]')); const luminance = color => { const channels = color.match(/[\\d.]+/g).slice(0, 3).map(value => Number(value) / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4); return .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2] }; const background = luminance(style.backgroundColor); const foreground = luminance(style.color); return { background: style.backgroundColor, color: style.color, contrast: (Math.max(background, foreground) + .05) / (Math.min(background, foreground) + .05) } })()`)
     assert.equal(hoverStyle.background, hoverBackground)
     assert.ok(hoverStyle.contrast >= 4.5, JSON.stringify(hoverStyle))
-    geometries.push({ page: 'api-primary-hover', theme: 'dark', accent: 'white', ...hoverStyle })
-    await shot('api-primary-hover-dark-white')
+    geometries.push({ page: 'api-primary-hover', theme: 'dark', accent: 'graphite', ...hoverStyle })
+    await shot('api-primary-hover-dark-graphite')
     window.webContents.sendInputEvent({ type: 'mouseMove', x: 5, y: 5 })
-    await evaluate(`settingsQa.setSidebarAppearance('dark', 'blue')`)
-    checks.push('real pointer hover retains the white accent background and readable primary button text in dark theme')
+    await evaluate(`settingsQa.setSidebarAppearance('dark', 'cobalt')`)
+    checks.push('real pointer hover retains the graphite accent background and readable primary button text in dark theme')
     await change('[data-setting="model"]', 'qa-fast')
     await saved()
     assert.equal(await evaluate('settingsQa.getSettings().apiProfiles[0].model'), 'qa-fast')
@@ -198,7 +201,7 @@ app.whenReady().then(async () => {
     checks.push('manual model IDs and API format changes discard metadata from the previously discovered model')
     await evaluate(`document.querySelector('[data-api-advanced]').open = true`)
     for (const theme of ['light', 'dark']) {
-      await evaluate(`settingsQa.setSidebarAppearance(${JSON.stringify(theme)}, 'blue')`)
+      await evaluate(`settingsQa.setSidebarAppearance(${JSON.stringify(theme)}, 'cobalt')`)
       for (const [width, height] of [[1440, 900], [1100, 740]]) {
         window.setSize(width, height)
         await evaluate(`document.querySelector('.preferences-scroll').scrollTop = 0`)
@@ -323,7 +326,7 @@ app.whenReady().then(async () => {
     await evaluate(`document.querySelector('[data-model-connection="qa-qoder"][data-quick-model="claude-qa-model"]').scrollIntoView({ block: 'end' })`)
     await shot('model-branding-private-gpt-claude')
     for (const theme of ['light', 'dark']) {
-      await evaluate(`settingsQa.setSidebarAppearance(${JSON.stringify(theme)}, 'blue'); document.querySelector('[data-model-connection="qa-qoder"][data-quick-model="GLM-5.3"]').scrollIntoView({ block: 'end' })`)
+      await evaluate(`settingsQa.setSidebarAppearance(${JSON.stringify(theme)}, 'cobalt'); document.querySelector('[data-model-connection="qa-qoder"][data-quick-model="GLM-5.3"]').scrollIntoView({ block: 'end' })`)
       const icons = await evaluate(`['claude-qa-model', 'Qwen3.8-Max', 'MiniMax-M2.7', 'GLM-5.3'].map(model => { const row = Array.from(document.querySelectorAll('[data-model-connection="qa-qoder"]')).find(button => button.dataset.quickModel === model); const svg = row.querySelector('svg'); const bounds = svg.getBoundingClientRect(); return { model, provider: row.querySelector('.model-selection-icon').dataset.provider, width: bounds.width, height: bounds.height, color: getComputedStyle(svg).color, fills: Array.from(svg.querySelectorAll('path,polygon')).map(shape => getComputedStyle(shape).fill) } })`)
       for (const mark of icons) {
         assert.equal(mark.width, 14)
@@ -336,12 +339,22 @@ app.whenReady().then(async () => {
     await evaluate(`document.querySelector('.model-popover').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); settingsQa.endModelBranding()`)
     checks.push('gateway model rows keep their own brand across provider and selection changes; Qwen, MiniMax and GLM retain distinct marks while Auto and unknown models remain generic')
     await open('permissions')
+    assert.match(await evaluate(`document.querySelector('[data-setting-row="sandboxEngine"] .setting-badge').textContent`), /Seatbelt/)
+    await change('[data-setting="sandboxNetworkMode"]', 'allowlist')
+    await saved()
+    assert.equal(await evaluate('settingsQa.getSettings().sandbox.network.mode'), 'allowlist')
+    assert.equal(await evaluate(`Boolean(document.querySelector('#setting-sandboxAllowedDomains'))`), true)
+    await input('#setting-sandboxAllowedDomains', 'registry.npmjs.org, github.com')
+    await evaluate(`document.querySelector('[data-form="sandbox-domains"]').requestSubmit()`)
+    await wait(`document.querySelector('.preferences-status').textContent === '沙盒域名白名单已保存' && !document.querySelector('.preferences-content').hasAttribute('aria-busy')`)
+    assert.deepEqual(await evaluate('settingsQa.getSettings().sandbox.network.allowedDomains'), ['registry.npmjs.org', 'github.com'])
     await change('[data-setting="approvalPolicy"]', 'full')
     assert.equal(await evaluate('settingsQa.getSettings().approvalPolicy'), 'ask')
     await click('[data-action="confirm-access"]')
     await saved()
     assert.equal(await evaluate('settingsQa.getSettings().capabilityProfile'), 'danger-full-access')
-    checks.push('model selection persists; full access requires the existing explicit confirmation')
+    assert.match(await evaluate(`document.querySelector('[data-setting-row="sandboxEngine"] .setting-badge').textContent`), /已停用/)
+    checks.push('OS kernel sandbox status, network allowlist editor, model selection and full-access confirmation persist cleanly')
 
     await open('memory')
     await click('[data-toggle="crossProjectHistory"]')

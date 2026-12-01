@@ -1,44 +1,35 @@
 @import './ui/layers.css';
 @layer components {
 .account-menu[hidden] { display: none; }
-.account-menu { position: fixed; z-index: var(--layer-menu); width: 216px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 80px); overflow-y: auto; padding: 5px; border: 1px solid var(--line-strong); border-radius: var(--radius-overlay); color: var(--text); background: var(--surface); box-shadow: 0 16px 40px #00000020, 0 3px 10px #00000012; opacity: 0; transition: opacity 120ms ease; pointer-events: none; }
-html[data-theme="dark"] .account-menu {
-  --surface: var(--surface-selected);
-  --surface-hover: #3d3d3d;
-  --line: #494949;
-  --line-strong: #545454;
-  --faint: #b3b3b3;
-  --muted: #b3b3b3;
-  --danger: #e89794;
-}
-.account-menu.is-open { opacity: 1; pointer-events: auto; }
+.account-menu { position: fixed; z-index: var(--layer-menu); width: 220px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 80px); overflow-y: auto; padding: 4px; border: var(--hairline) solid var(--border-strong); border-radius: var(--radius-overlay); background-clip: padding-box; color: var(--text); background: var(--surface-overlay); box-shadow: var(--shadow-popover); opacity: 0; transform: translateY(3px) scale(.985); transform-origin: bottom left; transition: opacity var(--motion-fast) var(--ease-enter), transform var(--motion-fast) var(--ease-enter); pointer-events: none; }
+.account-menu.is-open { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
 .account-menu-identity { display: flex; align-items: center; gap: 3px; padding: 1px 0 4px; }
-.account-menu-profile { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; padding: 5px; border-radius: var(--radius-small); background: transparent; text-align: left; }
+.account-menu-profile { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; padding: 5px 6px; border-radius: var(--radius-row); background: transparent; text-align: left; transition: background-color var(--motion-fast) var(--ease-standard); }
 .account-menu-profile:hover, .account-menu-copy:hover { background: var(--surface-hover); }
-.account-menu-avatar { display: grid; width: 26px; height: 26px; flex-shrink: 0; place-items: center; overflow: hidden; border-radius: 50%; color: var(--text); background: color-mix(in srgb, var(--profile-color) 16%, var(--surface)); font-size: 12px; }
+.account-menu-avatar { display: grid; width: 26px; height: 26px; flex-shrink: 0; place-items: center; overflow: hidden; border-radius: 50%; color: var(--text); background: color-mix(in srgb, var(--profile-color) 16%, var(--surface)); font-size: 12px; font-weight: var(--weight-medium); }
 .account-menu-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .account-menu-profile > span:last-child { min-width: 0; }
 .account-menu-profile strong, .account-menu-profile small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.account-menu-profile strong { font-size: 12px; font-weight: 550; }
-.account-menu-profile small { color: var(--faint); font-size: 10px; margin-top: 1px; }
+.account-menu-profile strong { font-size: 12.5px; font-weight: var(--weight-medium); }
+.account-menu-profile small { color: var(--faint); font-size: 11px; margin-top: 1px; }
 .account-menu-copy { display: grid; width: 24px; height: 24px; padding: 0; place-items: center; border-radius: var(--radius-small); color: var(--muted); background: transparent; }
 .account-menu-copy svg { width: 14px; height: 14px; }
-.account-menu-group { padding: 3px 0; border-top: 1px solid var(--line); }
-.account-menu-group > button, .account-theme-menu button { display: flex; width: 100%; height: 30px; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-small); background: transparent; text-align: left; font-size: 12px; transition: background 100ms ease; }
+.account-menu-group { padding: 3px 0; border-top: var(--hairline) solid var(--border-subtle); }
+.account-menu-group > button, .account-theme-menu button { display: flex; width: 100%; height: 30px; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-row); background: transparent; text-align: left; font-size: 12.5px; transition: background-color var(--motion-fast) var(--ease-standard); }
 .account-menu-group > button:hover, .account-theme-menu button:hover { background: var(--surface-hover); }
 .account-menu-group > button > svg:first-child { width: 15px; height: 15px; color: var(--muted); }
 .account-menu-group > button > small, .account-menu-group > button > kbd { margin-left: auto; font-size: 11px; color: var(--faint); font-family: inherit; }
 .account-menu-group > button > svg:last-child:not(:first-child) { width: 13px; color: var(--faint); }
 .account-menu-signout > button:hover { color: var(--danger); }
-.account-menu-signout p { padding: 2px 11px; margin: 6px 0 9px; font-size: 12px; }
+.account-menu-signout p { padding: 2px 10px; margin: 6px 0 9px; font-size: 12px; }
 .account-menu-signout p small { display: block; margin-top: 4px; color: var(--faint); font-size: 11px; }
-.account-menu-signout > div { display: flex; justify-content: flex-end; gap: 6px; padding: 0 7px 6px; }
-.account-menu-signout > div button { min-height: 30px; padding: 0 10px; border-radius: var(--radius-small); background: var(--surface-hover); font-size: 12px; }
+.account-menu-signout > div { display: flex; justify-content: flex-end; gap: 6px; padding: 0 6px 6px; }
+.account-menu-signout > div button { min-height: 28px; padding: 0 10px; border-radius: var(--radius-small); background: var(--surface-hover); font-size: 12px; }
 .account-menu-signout > div button:last-child { color: var(--danger); }
 .account-menu.has-theme-menu > :not(.account-theme-menu) { display: none; }
-.account-theme-menu { animation: account-submenu-enter 130ms ease; }
-.account-theme-menu button { justify-content: space-between; font-size: 12px; }
-.account-theme-menu .account-theme-back { justify-content: flex-start; margin-bottom: 3px; padding-bottom: 3px; height: 34px; border-bottom: 1px solid var(--line); border-radius: 0; color: var(--muted); }
+.account-theme-menu { animation: account-submenu-enter 110ms var(--ease-enter); }
+.account-theme-menu button { justify-content: space-between; font-size: 12.5px; }
+.account-theme-menu .account-theme-back { justify-content: flex-start; margin-bottom: 3px; padding-bottom: 3px; height: 32px; border-bottom: var(--hairline) solid var(--border-subtle); border-radius: 0; color: var(--muted); }
 .account-theme-menu svg { width: 14px; height: 14px; }
 
 @keyframes account-submenu-enter { from { opacity: 0; } to { opacity: 1; } }

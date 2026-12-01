@@ -2,8 +2,8 @@
 @layer components {
 .main-scroll:not(.conversation-mode):not([hidden]) {
   --home-composer-width: min(100%, clamp(620px, 64cqw, var(--composer-rail)));
-  --home-composer-context: #f0f0f2;
-  --home-composer-fill: #fdfdfd;
+  --home-composer-context: var(--surface-soft);
+  --home-composer-fill: var(--composer-surface);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(min-content, 1fr) auto;
@@ -11,8 +11,8 @@
   padding-inline: clamp(16px, 4cqw, 48px);
 }
 html[data-theme="dark"] .main-scroll:not(.conversation-mode) {
-  --home-composer-context: #252526;
-  --home-composer-fill: #303031;
+  --home-composer-context: color-mix(in srgb, var(--surface-soft) 92%, #000);
+  --home-composer-fill: var(--composer-surface);
 }
 .main-scroll:not(.conversation-mode) > .recovery-banner {
   grid-row: 1;
@@ -25,8 +25,8 @@ html[data-theme="dark"] .main-scroll:not(.conversation-mode) {
 }
 .welcome-block .welcome-product-name {
   font-size: clamp(26px, 2.6cqw, 32px);
-  font-weight: var(--weight-medium);
-  letter-spacing: -.035em;
+  font-weight: var(--weight-semibold);
+  letter-spacing: -.02em;
 }
 .welcome-description {
   margin: 10px 0 0;
@@ -57,9 +57,10 @@ html[data-theme="dark"] .main-scroll:not(.conversation-mode) {
   order: -1;
   margin: 0 var(--space-3) calc(-1 * var(--space-1));
   padding: var(--space-1) var(--space-3) var(--space-2);
-  border: 1px solid color-mix(in srgb, var(--text) 6%, var(--home-composer-context));
+  border: var(--hairline) solid var(--border-base);
   border-bottom: 0;
   border-radius: var(--radius-surface) var(--radius-surface) 0 0;
+  background-clip: padding-box;
   color: var(--muted-strong);
   background: var(--home-composer-context);
 }
@@ -73,12 +74,13 @@ html[data-theme="dark"] .main-scroll:not(.conversation-mode) {
   padding-block: var(--space-3);
 }
 .main-scroll:not(.conversation-mode) .composer-card:not(.drop-active) {
-  border-color: color-mix(in srgb, var(--text) 9%, var(--home-composer-fill));
+  border-color: var(--border-strong);
   background: var(--home-composer-fill);
-  box-shadow: none;
+  background-clip: padding-box;
+  box-shadow: var(--shadow-composer);
 }
 .main-scroll:not(.conversation-mode) .composer-card:not(.drop-active):focus-within {
-  border-color: color-mix(in srgb, var(--text) 20%, var(--home-composer-fill));
+  border-color: var(--line-hover);
 }
 .main-scroll:not(.conversation-mode) .composer-card textarea {
   min-height: 1lh;
@@ -90,11 +92,11 @@ html[data-theme="dark"] .main-scroll:not(.conversation-mode) {
 }
 .main-scroll:not(.conversation-mode) .composer-add-button:is(:hover, [aria-expanded="true"]) {
   color: var(--text);
-  background: color-mix(in srgb, var(--text) 9%, transparent);
+  background: var(--surface-hover);
 }
 .main-scroll:not(.conversation-mode) .run-button[data-action="send"]:disabled {
-  color: var(--muted);
-  background: color-mix(in srgb, var(--text) 9%, var(--home-composer-fill));
+  color: var(--faint);
+  background: color-mix(in srgb, var(--text) 8%, var(--home-composer-fill));
 }
 @container workbench (min-width: 640px) {
   .main-scroll:not(.conversation-mode) .model-pill {

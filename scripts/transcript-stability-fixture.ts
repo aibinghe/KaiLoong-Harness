@@ -337,7 +337,7 @@ Object.assign(window, { transcriptQa: {
     replay()
   },
   replay,
-  appearance(theme: 'light' | 'dark', accent: AccentPreference = 'white') {
+  appearance(theme: 'light' | 'dark', accent: AccentPreference = 'graphite') {
     setThemePreference(theme)
     applyAccentPreference(accent)
   },

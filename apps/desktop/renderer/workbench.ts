@@ -5069,9 +5069,20 @@ export function mountWorkbench(app: HTMLDivElement): () => void {
   transcript.addEventListener('click', event => {
     const target = event.target
     const anchor = target instanceof Element ? target.closest<HTMLAnchorElement>('a[href]') : null
-    if (!anchor) return
-    event.preventDefault()
-    void bridge?.openExternal(anchor.href).catch(error => showToast(errorMessage(error)))
+    if (anchor) {
+      event.preventDefault()
+      void bridge?.openExternal(anchor.href).catch(error => showToast(errorMessage(error)))
+      return
+    }
+    const pathCode = target instanceof Element ? target.closest<HTMLElement>('code[data-inline-code-kind="path"][data-file-path]') : null
+    if (pathCode && window.getSelection()?.isCollapsed !== false) {
+      event.preventDefault()
+      openFileInspectorTab({
+        path: pathCode.dataset.filePath!,
+        line: Number(pathCode.dataset.fileLine) || undefined,
+        column: Number(pathCode.dataset.fileColumn) || undefined,
+      })
+    }
   })
 
   lifetime.listen(window, 'keydown', event => {

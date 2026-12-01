@@ -67,7 +67,7 @@ function interfaceLocaleForLanguage(language) {
 let desktopInterfaceLocale = interfaceLocaleForLanguage(preferredSystemLanguage())
 let rendererInterfaceLocaleSet = false
 const mainT = (key, values = {}) => translateForLocale(desktopInterfaceLocale, key, values)
-const desktopWindowBackground = theme => theme === 'dark' ? '#171717' : '#f5f5f3'
+const desktopWindowBackground = theme => theme === 'dark' ? '#17181c' : '#f4f5f7'
 const desktopDirectory = desktopAppRoot
 const repositoryRoot = resolve(desktopDirectory, '..', '..')
 const rendererEntryPath = app.isPackaged

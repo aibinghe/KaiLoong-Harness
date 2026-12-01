@@ -19,6 +19,8 @@ export const TOOL_ACTIVITIES: Record<string, { titleKey: MessageKey; icon: ToolA
   search_files: { titleKey: 'activity.tool.search_files', icon: 'file-search' },
   search_content: { titleKey: 'activity.tool.search_content', icon: 'search' },
   code_navigation: { titleKey: 'activity.tool.code_navigation', icon: 'file-search' },
+  repo_map: { titleKey: 'activity.tool.repo_map', icon: 'file-search' },
+  flux_script: { titleKey: 'activity.tool.flux_script', icon: 'terminal' },
   discover_tests: { titleKey: 'activity.tool.discover_tests', icon: 'file-search' },
   write_file: { titleKey: 'activity.tool.write_file', icon: 'edit' },
   replace_file: { titleKey: 'activity.tool.replace_file', icon: 'edit' },
@@ -109,8 +111,16 @@ export function retrievalSummary(result: RetrievalResult): string {
   const scope = result.scope === '.' || !result.scope ? t('activity.retrieval.currentWorkspace') : result.scope
   if (result.navigation) {
     const info = result.navigation
-    if (info.status === 'unsupported') return scope
-    const label = t(({ definition: 'activity.retrieval.definition', references: 'activity.retrieval.references', diagnostics: 'activity.retrieval.diagnostics' } as const)[info.operation])
+    if (info.status === 'unsupported' || info.status === 'unavailable') return scope
+    const label = t(({
+      definition: 'activity.retrieval.definition',
+      references: 'activity.retrieval.references',
+      hover: 'activity.retrieval.hover',
+      documentSymbols: 'activity.retrieval.documentSymbols',
+      workspaceSymbols: 'activity.retrieval.workspaceSymbols',
+      implementations: 'activity.retrieval.implementations',
+      diagnostics: 'activity.retrieval.diagnostics',
+    } as const)[info.operation])
     return `${scope} · ${label} ${result.resources.length}`
   }
   if (result.operation === 'read_file') {

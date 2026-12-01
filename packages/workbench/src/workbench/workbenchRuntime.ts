@@ -42,6 +42,7 @@ import {
   type AgentTurn,
   type ApprovalPolicy,
 } from '@fluxos/contracts/agentTypes'
+import { normalizeSandboxConfig } from '@fluxos/contracts/sandboxTypes'
 import {
   ConversationCatalog,
   ConversationManager,
@@ -716,6 +717,7 @@ export class WorkbenchRuntime {
       mode: this.activeConversationRuntime.pendingMode ?? this.runtime.engine.getMode(),
       approvalPolicy: this.activeConversationRuntime.pendingConfiguration?.[1]?.approvalPolicy ?? this.runtime.engine.getApprovalPolicy(),
       capabilityProfile: this.options.config.capabilityProfile,
+      sandboxStatus: this.runtime.toolExecutor.getSandboxStatus?.(),
       runState,
       pendingRequests,
     }
@@ -1183,6 +1185,8 @@ export class WorkbenchRuntime {
       memoryPolicy: this.runtime.toolExecutor.memoryMaintenanceStatus()?.policy,
       approvalPolicy: config.approvalPolicy,
       capabilityProfile: config.capabilityProfile ?? 'workspace-write',
+      sandbox: normalizeSandboxConfig(config.sandbox),
+      sandboxStatus: this.runtime.toolExecutor.getSandboxStatus?.(),
       gitEnabled: config.gitEnabled !== false,
       apiProfiles: getApiConfigProfiles(config).map(({ apiKey, ...profile }) => ({
         ...profile,
@@ -1367,10 +1371,27 @@ export class WorkbenchRuntime {
       update.capabilityProfile,
       this.options.config.capabilityProfile,
     )
+    const sandbox = normalizeSandboxConfig(
+      update.sandbox
+        ? {
+          ...normalizeSandboxConfig(this.options.config.sandbox),
+          ...update.sandbox,
+          filesystem: {
+            ...normalizeSandboxConfig(this.options.config.sandbox).filesystem,
+            ...(update.sandbox.filesystem ?? {}),
+          },
+          network: {
+            ...normalizeSandboxConfig(this.options.config.sandbox).network,
+            ...(update.sandbox.network ?? {}),
+          },
+        }
+        : this.options.config.sandbox,
+    )
     const savedConfig = (this.options.persistConfig ?? saveConfig)({
       ...nextConfig,
       approvalPolicy,
       capabilityProfile,
+      sandbox,
       gitEnabled: update.gitEnabled !== false,
     })
     const savedProfile = saveProfile(productPersonalization({ ...loadProfile(), ...update.profile }))
@@ -1389,6 +1410,7 @@ export class WorkbenchRuntime {
         profile: savedProfile,
         approvalPolicy,
         capabilityProfile,
+        sandbox,
       })
       slot.conversations.updateConfig(savedConfig)
     }

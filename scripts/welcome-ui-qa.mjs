@@ -49,7 +49,7 @@ app.whenReady().then(async () => {
   const window = new BrowserWindow({ show: false, width: 1480, height: 940, webPreferences: { contextIsolation: true, sandbox: true, backgroundThrottling: false } })
   window.webContents.on('console-message', e => { if (e.level === 'error' && !e.message.includes('Electron Security Warning')) errors.push(e.message) })
   const run = e => window.webContents.executeJavaScript(e, true), wait = ms => new Promise(r => setTimeout(r, ms))
-  for (const theme of ['light', 'dark']) for (const corner of ['square', 'rounded']) for (const [width, height] of [[1480, 940], [1120, 720]]) {
+  for (const theme of ['light', 'dark']) for (const corner of ['compact', 'rounded']) for (const [width, height] of [[1480, 940], [1120, 720]]) {
     window.setContentSize(width, height)
     await window.loadFile(join(output, 'index.html'))
     for (let i = 0; i < 200 && !(await run('window.__ready === true')); i++) await wait(30)

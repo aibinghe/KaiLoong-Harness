@@ -106,35 +106,3 @@ export function reasoningOptionIndex(options: ReasoningOption[], current: Native
   })
   return index >= 0 ? index : 0
 }
-
-export function reasoningSliderIndex(value: number, optionCount: number): number {
-  if (optionCount <= 1 || !Number.isFinite(value)) return 0
-  return Math.round(Math.min(optionCount - 1, Math.max(0, value)))
-}
-
-const reasoningDetentReleaseDistance = 0.68
-
-export function reasoningSliderDetentIndex(value: number, optionCount: number, currentIndex: number): number {
-  if (optionCount <= 1 || !Number.isFinite(value)) return 0
-  const clampedValue = Math.min(optionCount - 1, Math.max(0, value))
-  const index = reasoningSliderIndex(currentIndex, optionCount)
-  // Separate entry and release thresholds keep a latched stop stable on reversal.
-  if (Math.abs(clampedValue - index) < reasoningDetentReleaseDistance) return index
-  return reasoningSliderIndex(clampedValue, optionCount)
-}
-
-export function reasoningSliderDetentValue(value: number, optionCount: number, currentIndex: number): number {
-  if (optionCount <= 1 || !Number.isFinite(value)) return 0
-  const clampedValue = Math.min(optionCount - 1, Math.max(0, value))
-  const index = reasoningSliderIndex(currentIndex, optionCount)
-  const offset = clampedValue - index
-  const holdDistance = 0.34
-  const pull = Math.min(1, Math.max(0, (Math.abs(offset) - holdDistance) / (reasoningDetentReleaseDistance - holdDistance)))
-  return Math.min(optionCount - 1, Math.max(0, index + Math.sign(offset) * 0.08 * pull * pull))
-}
-
-export function reasoningSliderProgress(value: number, optionCount: number): number {
-  if (optionCount <= 1 || !Number.isFinite(value)) return 0
-  const clampedValue = Math.min(optionCount - 1, Math.max(0, value))
-  return (clampedValue / (optionCount - 1)) * 100
-}

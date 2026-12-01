@@ -1,13 +1,12 @@
 import { t, type MessageKey } from '@fluxagent/i18n'
 
-const UI_FONT_VALUES = ['system', 'arial', 'helvetica', 'avenir', 'georgia', 'times', 'sans', 'serif', 'kai', 'rounded', 'mono'] as const
+const UI_FONT_VALUES = ['system', 'serif', 'mono'] as const
 export type UiFont = typeof UI_FONT_VALUES[number]
 
 const FONT_LABEL_KEYS: Record<UiFont, MessageKey> = {
-  system: 'settings.fontChoice.system', arial: 'settings.fontChoice.arial', helvetica: 'settings.fontChoice.helvetica',
-  avenir: 'settings.fontChoice.avenir', georgia: 'settings.fontChoice.georgia', times: 'settings.fontChoice.times',
-  sans: 'settings.fontChoice.sans', serif: 'settings.fontChoice.serif', kai: 'settings.fontChoice.kai',
-  rounded: 'settings.fontChoice.rounded', mono: 'settings.fontChoice.mono',
+  system: 'settings.fontChoice.system',
+  serif: 'settings.fontChoice.serif',
+  mono: 'settings.fontChoice.mono',
 }
 
 export function localizedUiFontChoices(): [UiFont, string][] {
@@ -19,7 +18,7 @@ export interface DesktopUiPreferences {
   textSize: 'small' | 'default' | 'large'
   contentWidth: 'standard' | 'wide'
   completionSound: boolean
-  cornerStyle: 'square' | 'rounded'
+  cornerStyle: 'compact' | 'rounded'
 }
 
 export const UI_PREFERENCES_KEY = 'fluxagent.desktop.ui'
@@ -31,7 +30,7 @@ export function readUiPreferences(): DesktopUiPreferences {
     textSize: value.textSize === 'small' || value.textSize === 'large' ? value.textSize : 'default',
     contentWidth: value.contentWidth === 'wide' ? 'wide' : 'standard',
     completionSound: value.completionSound !== false,
-    cornerStyle: value.cornerStyle === 'rounded' ? 'rounded' : 'square',
+    cornerStyle: value.cornerStyle === 'compact' ? 'compact' : 'rounded',
   }
 }
 

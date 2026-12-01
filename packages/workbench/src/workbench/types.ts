@@ -27,6 +27,7 @@ import type {
   NativeReasoningConfig,
   TokenUsage,
 } from '@fluxos/contracts/agentTypes'
+import type { SandboxConfig, SandboxRuntimeStatus } from '@fluxos/contracts/sandboxTypes'
 import type { ConversationMeta, ConversationPersistenceHealth } from '@fluxos/conversations/conversations/index'
 import type { AnyConversationEvent } from '@fluxos/conversations/events/index'
 import type { ProjectSnapshot } from '../projects/projectService'
@@ -295,6 +296,7 @@ export interface WorkbenchRuntimeSummary {
   mode: AgentMode
   approvalPolicy: ApprovalPolicy
   capabilityProfile?: CapabilityProfile
+  sandboxStatus?: SandboxRuntimeStatus
   runState: AgentRunState
   pendingRequests: WorkbenchInteractiveRequest[]
 }
@@ -378,6 +380,8 @@ export interface WorkbenchSettingsSnapshot {
   activeApiConfigId?: string
   approvalPolicy: ApprovalPolicy
   capabilityProfile: CapabilityProfile
+  sandbox?: SandboxConfig
+  sandboxStatus?: SandboxRuntimeStatus
   gitEnabled: boolean
   apiProfiles: WorkbenchApiConfigSummary[]
   models: WorkbenchModelOption[]
@@ -423,6 +427,7 @@ export interface WorkbenchSettingsUpdate {
   activeApiConfigId?: string
   approvalPolicy: ApprovalPolicy
   capabilityProfile: CapabilityProfile
+  sandbox?: Partial<SandboxConfig>
   gitEnabled: boolean
   mcpServers?: WorkbenchMcpServerInput[]
   apiProfiles: WorkbenchApiConfigInput[]

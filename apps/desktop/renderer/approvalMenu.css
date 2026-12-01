@@ -6,16 +6,19 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 30px;
+    min-height: 28px;
     padding-inline: var(--space-2);
     border-radius: var(--radius-control);
-    color: var(--text);
+    color: var(--muted-strong);
     background: transparent;
     font-size: var(--type-caption);
+    font-weight: var(--weight-medium);
+    transition: color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard);
   }
 
   .approval-pill:is(:hover, [aria-expanded="true"]) {
-    background: color-mix(in srgb, var(--text) 9%, transparent);
+    color: var(--text);
+    background: var(--surface-hover);
   }
 
   .approval-pill[aria-expanded="true"] + .composer-tooltip,
@@ -30,51 +33,53 @@
   }
 
   .approval-menu {
-    --approval-surface: var(--surface);
-    --approval-hover: var(--surface-hover);
     display: none;
     position: absolute;
     z-index: 145;
-    bottom: calc(anchor(--approval-trigger top) + var(--space-1));
-    left: clamp(0px, anchor(--approval-trigger left), max(0px, 100% - 320px));
-    width: min(320px, 100%);
+    bottom: calc(anchor(--approval-trigger top) + 6px);
+    left: clamp(0px, anchor(--approval-trigger left), max(0px, 100% - 312px));
+    width: min(312px, 100%);
     max-height: var(--composer-menu-max-height, calc(100vh - 150px));
     overflow: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
     padding: var(--space-1);
-    border: 1px solid var(--line-strong);
+    border: var(--hairline) solid var(--border-strong);
     border-radius: var(--radius-overlay);
-    background: var(--approval-surface);
+    background-clip: padding-box;
+    background: var(--surface-overlay);
     box-shadow: var(--shadow-popover);
+    transform-origin: bottom left;
+    animation: approval-menu-enter var(--motion-fast) var(--ease-enter) both;
   }
 
   .approval-menu.visible { display: block; }
 
-  html[data-theme="dark"] .approval-menu {
-    --approval-surface: #2d2c2b;
-    --approval-hover: #3e3d3c;
+  @keyframes approval-menu-enter {
+    from { opacity: 0; transform: translateY(3px) scale(.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
   }
 
   .approval-menu .composer-menu-label {
-    padding: var(--space-1) var(--space-2);
-    color: var(--muted);
-    font-size: var(--type-caption);
+    padding: 6px var(--space-2) 4px;
+    color: var(--faint);
+    font-size: var(--type-micro);
     font-weight: var(--weight-medium);
     letter-spacing: normal;
   }
 
   .approval-menu .composer-menu-row {
-    min-height: 43px;
+    min-height: 40px;
     grid-template-columns: 16px minmax(0, 1fr) 16px;
     gap: var(--space-2);
-    padding: var(--space-1) var(--space-2);
+    padding: 6px var(--space-2);
+    border-radius: var(--radius-row);
     background: transparent;
-    transition: none;
+    transition: background-color var(--motion-fast) var(--ease-standard);
   }
 
   .approval-menu .composer-menu-row:is(:hover, :focus-visible) {
-    background: var(--approval-hover);
+    background: var(--surface-hover);
   }
 
   .approval-menu .composer-menu-copy {
@@ -85,6 +90,7 @@
 
   .approval-menu .composer-menu-row strong {
     font-size: var(--type-label);
+    font-weight: var(--weight-medium);
     line-height: 1.35;
   }
 

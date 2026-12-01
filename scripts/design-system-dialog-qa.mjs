@@ -116,7 +116,7 @@ if (!process.versions.electron) {
     assert.equal(await evaluate('dialogQa.outcomes.at(-1)'), true)
     assert.equal(await evaluate(`document.activeElement.id`), 'launch')
     checks.push('danger confirmation uses alertdialog semantics, focuses Cancel by default, and only explicit confirmation returns true')
-    for (const theme of ['light', 'dark']) for (const corners of ['square', 'rounded']) for (const [width, height] of [[1000, 720], [480, 360], [320, 320]]) {
+    for (const theme of ['light', 'dark']) for (const corners of ['compact', 'rounded']) for (const [width, height] of [[1000, 720], [480, 360], [320, 320]]) {
       window.setContentSize(width, height)
       await evaluate(`dialogQa.setAppearance(${JSON.stringify(theme)},${JSON.stringify(corners)})`)
       await open('rename')
@@ -126,13 +126,13 @@ if (!process.versions.electron) {
       assert.ok(metrics.overlayOverflow <= 1 && metrics.panelOverflow <= 1, JSON.stringify(metrics))
       assert.ok(metrics.buttons.every(button => button.width >= 44 && button.height >= 32 && button.bottom <= height), JSON.stringify(metrics))
       assert.ok(metrics.inputHeight >= 34, JSON.stringify(metrics))
-      assert.equal(parseFloat(metrics.radius) > 0, corners === 'rounded')
+      assert.equal(parseFloat(metrics.radius), corners === 'rounded' ? 10 : 8)
       geometry.push({ theme, corners, width, height, ...metrics })
       await shot(`rename-${theme}-${corners}-${width}x${height}`)
       await key('Escape')
       await wait(`!document.querySelector('dialog')`)
     }
-    checks.push('12 light/dark, square/rounded, full/narrow/short layouts preserve visible panels, readable controls, user corner preferences and no horizontal overflow')
+    checks.push('12 light/dark, compact/rounded, full/narrow/short layouts preserve visible panels, readable controls, user corner preferences and no horizontal overflow')
     assert.deepEqual(errors, [])
     await writeFile(resolve(output, 'report.json'), JSON.stringify({ ok: true, checks, geometry, consoleErrors: errors, note: 'Native Electron renders the real source dialog component in an isolated test profile. This does not replace installed-app verification.' }, null, 2))
     await Promise.all(['failure.json', 'failure.png'].map(name => rm(resolve(output, name), { force: true })))
