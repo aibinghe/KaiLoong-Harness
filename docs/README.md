@@ -20,7 +20,6 @@ Current product documentation for FluxAgent and its integration with the indepen
 - [Product accounts](architecture/product-accounts.md)
 - [Managed models and personalization](architecture/desktop-managed-models.md)
 - [Conversation lifecycle](architecture/conversation-lifecycle.md)
-- [Continuum layered memory](features/continuum-memory.md)
 - [Visualizations](features/visualizations.md)
 - [Desktop rendering performance](features/desktop-rendering-performance.md)
 - [Renderer UI foundation, typography and settings](architecture/renderer-ui-foundation.md)

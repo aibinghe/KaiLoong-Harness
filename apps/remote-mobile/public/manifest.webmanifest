@@ -1,8 +1,8 @@
 {
-  "name": "FluxAgent Remote",
-  "short_name": "Flux Remote",
+  "name": "KaiLoong Harness Remote",
+  "short_name": "KaiLoong Remote",
   "lang": "en",
-  "description": "Remote workspace for FluxAgent",
+  "description": "Remote workspace for KaiLoong Harness",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f4f4f0",

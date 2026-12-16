@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ComputerObservation } from '@fluxos/contracts'
+import type { ComputerObservation } from '@fluxagent/presentation'
 import {
   assertFreshObservation,
   keyCombinationRequiresEscalation,

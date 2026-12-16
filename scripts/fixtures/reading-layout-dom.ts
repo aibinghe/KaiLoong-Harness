@@ -1,7 +1,8 @@
 import { createFallbackLinearMessage, createTaskExecutionFlowRenderer } from '@fluxagent/renderer/taskExecutionFlow'
 import { renderMarkdown } from '../../packages/renderer/src/richContent'
 import { workbenchShellMarkup } from '../../apps/desktop/renderer/workbenchShell'
-import type { TaskFlowNode, TaskFlowProjectionState, WorkRun } from '@fluxos/presentation'
+import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
+import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
 
 export function createWelcomeReview() {
   document.body.innerHTML = workbenchShellMarkup([], [])

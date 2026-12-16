@@ -1,7 +1,7 @@
 import './workbenchDialog.css'
 import { t } from '@fluxagent/i18n'
 
-interface WorkbenchDialogOptions {
+export interface WorkbenchDialogOptions {
   title: string
   message: string
   confirmLabel: string

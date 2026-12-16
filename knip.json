@@ -21,9 +21,6 @@
         "scripts/**/*.ts",
         "scripts/**/*.tsx",
         "scripts/**/*.mjs"
-      ],
-      "ignoreDependencies": [
-        "@fluxos/geek"
       ]
     },
     "apps/desktop": {
@@ -41,15 +38,6 @@
       ],
       "ignoreDependencies": [
         "@vscode/ripgrep"
-      ]
-    },
-    "apps/tui": {
-      "entry": [
-        "scripts/*.ts"
-      ],
-      "project": [
-        "**/*.{ts,tsx,mjs}",
-        "!dist/**"
       ]
     }
   }

@@ -85,7 +85,7 @@ export function createNodeDeviceIdentity(displayName: string, now = Date.now()):
     publicIdentity: {
       protocolVersion: REMOTE_PROTOCOL_VERSION,
       deviceId: identityId(signingPublicKey, exchangePublicKey),
-      displayName: displayName.trim().slice(0, 80) || 'FluxAgent device',
+      displayName: displayName.trim().slice(0, 80) || 'KaiLoong Harness device',
       signingPublicKey,
       exchangePublicKey,
       createdAt: now,
@@ -132,7 +132,7 @@ export function encodePairingInvite(invite: SignedPairingInvite): string {
 }
 
 export function decodePairingInvite(value: string, now = Date.now()): SignedPairingInvite {
-  if (!value.startsWith(PAIRING_PREFIX)) throw new Error('Invalid FluxAgent pairing code')
+  if (!value.startsWith(PAIRING_PREFIX)) throw new Error('Invalid KaiLoong Harness pairing code')
   const invite = JSON.parse(Buffer.from(value.slice(PAIRING_PREFIX.length), 'base64url').toString('utf8')) as SignedPairingInvite
   if (!verifyPairingInvite(invite, now)) throw new Error('Pairing invite is invalid or expired')
   return invite

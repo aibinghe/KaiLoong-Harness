@@ -1,6 +1,6 @@
 import { extractProviderErrorDetail, requestErrorSummary } from '@fluxos/presentation'
 import type { AgentTurn, WorkbenchSnapshot } from '@fluxagent/workbench'
-import { t } from '@fluxagent/i18n'
+import { getLocale, t } from '@fluxagent/i18n'
 
 export interface ConversationFailurePresentation {
   runId: string
@@ -71,8 +71,47 @@ function managedRefusal(error: string): { message: string; billing: boolean } | 
   return message ? { message, billing: kind === 'fluxagent_billing' } : undefined
 }
 
+function localizedRequestErrorSummary(error: string): string {
+  if (getLocale() !== 'zh-CN') return requestErrorSummary(error)
+  const normalized = error.toLowerCase()
+  if (/unknown variant [`'"]?image_url|image_url.*expected [`'"]?text|image (?:input|content).*(?:not supported|unsupported)|vision.*(?:not supported|unsupported)/.test(normalized)) {
+    return '当前模型不支持图像输入。截图已保留在对话中，请切换支持视觉的模型后重试，或让智能代理继续使用页面文字信息。'
+  }
+  if (/\bhttp\s+402\b|"(?:code|type|error)"\s*:\s*"insufficient_(?:quota|credits?|balance)"/.test(normalized)) {
+    return '你配置的模型 API 拒绝了请求，请检查该连接的服务状态。'
+  }
+  if (/\b(401|403)\b|invalid[_ -]?api[_ -]?key|authentication|unauthorized|forbidden|认证失败|密钥无效/.test(normalized)) {
+    return '模型服务认证失败，请检查服务配置后重试。'
+  }
+  if (/\b429\b|rate[_ -]?limit|too many requests|请求过于频繁/.test(normalized)) {
+    return '模型服务当前请求过多，请稍后重试。'
+  }
+  if (/timed? out|timeout|超时/.test(normalized)) {
+    return '模型服务响应超时，请稍后重试。'
+  }
+  if (/\b(500|502|503|504)\b|service unavailable|temporarily unavailable|服务不可用/.test(normalized)) {
+    return '模型服务暂时不可用，请稍后重试。'
+  }
+  if (/stop_reason:\s*refusal|finish_reason:\s*(?:refusal|content_filter|content_filtered|safety|sensitive|moderation|blocked)|model refused|content[_ -]?filter(?:ed)?|安全策略拦截/.test(normalized)) {
+    return '当前模型或上游网关触发安全策略拦截，拒绝了本次请求；请切换模型或服务连接后重试。'
+  }
+  if (/\b0\s+output\s+tokens\b|empty\s+0-token\s+response|returned\s+an\s+empty\s+response/.test(normalized)) {
+    return '模型返回了空内容（0 输出 token），请切换模型或关闭思考模式后重试。'
+  }
+  if (/context.*(?:length|limit)|prompt.*too long|上下文.*超/.test(normalized)) {
+    return '当前对话超过模型上下文长度限制，请压缩对话或新建对话后重试。'
+  }
+  if (/model.*(?:not found|not available|does not exist|not supported)|model_not_found/.test(normalized)) {
+    return '当前模型暂不可用，请切换模型后重试。'
+  }
+  if (/stream[_ -]?(read[_ -]?)?error|econnreset|fetch failed|socket|network|connection|连接中断/.test(normalized)) {
+    return '与模型服务的连接中断了，请重试。'
+  }
+  return '模型服务未能完成这次请求，请重试。'
+}
+
 export function presentFailureMessage(error: string): string {
-  return managedRefusal(error)?.message ?? requestErrorSummary(error)
+  return managedRefusal(error)?.message ?? localizedRequestErrorSummary(error)
 }
 
 export function presentDesktopError(error: unknown): string {

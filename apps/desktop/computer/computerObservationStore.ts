@@ -1,7 +1,7 @@
 import type {
   ComputerControlMode,
   ComputerObservation,
-} from '@fluxos/contracts'
+} from '@fluxagent/presentation'
 import { assertFreshObservation } from './computerPolicy'
 
 export class ComputerObservationStore {

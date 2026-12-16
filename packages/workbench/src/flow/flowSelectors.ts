@@ -1,5 +1,5 @@
 import type { AgentAttachment, AgentCapabilitySelection, AgentMode, AgentRunState, ApprovalPolicy, TokenUsage } from '@fluxos/contracts/agentTypes'
-import type { FlowActiveTask } from '@fluxos/contracts/flowEvents'
+import type { FlowActiveTask } from './flowEvents'
 import type { FlowToolDraftState, ThreadFlowState } from './flowReducer'
 
 export type PrimaryFlowActivityCode =

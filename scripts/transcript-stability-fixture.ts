@@ -43,7 +43,7 @@ function buildSnapshot(id: string, count: number, mode: 'task' | 'chat' = 'task'
   }
   const catalog = [{ id, title: '消息位置稳定性验收', titleSource: 'generated', workspacePath: '/transcript-qa', createdAt: startedAt, updatedAt: startedAt, mode: 'vibe', model: 'offline-fixture', provider: 'openai', turnCount: turns.length }]
   return {
-    schemaVersion: 1, product: 'FluxAgent Workbench', platform: 'darwin', workspace: { path: '/transcript-qa', name: 'Transcript QA', specified: true },
+    schemaVersion: 1, product: 'KaiLoong Harness Workbench', platform: 'darwin', workspace: { path: '/transcript-qa', name: 'Transcript QA', specified: true },
     runtime: { status: 'ready', configured: true, provider: 'openai', model: 'offline-fixture', mode: 'vibe', approvalPolicy: 'full', capabilityProfile: 'danger-full-access', runState: { phase: 'idle', updatedAt: startedAt }, pendingRequests: [] },
     conversation: { id, turns }, conversations: catalog, conversationCatalog: catalog, conversationRuntimes: [],
     work: { schemaVersion: 1, projection: { schemaVersion: 1, sessionId: id, threadId: id, generation, revision: sequence, lastSeq: sequence, nodes, order: Object.keys(nodes) } },

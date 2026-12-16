@@ -36,6 +36,6 @@ describe('workflow screenshot attachment boundary', () => {
     const host = Object.create(DesktopRuntimeHost.prototype) as DesktopRuntimeHost
     ;(host as unknown as { workspacePath: string }).workspacePath = workspacePath
 
-    await expect(host.resolveImageAttachment(screenshotPath)).rejects.toThrow('outside the FluxAgent visual workspace')
+    await expect(host.resolveImageAttachment(screenshotPath)).rejects.toThrow('outside the KaiLoong Harness visual workspace')
   })
 })

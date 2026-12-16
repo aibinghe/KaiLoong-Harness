@@ -13,7 +13,7 @@ export interface VpsWorkspaceCapabilityActions {
 
 const definitions: McpLocalToolDefinition[] = [
   tool('list_hosts', 'List saved VPS workspaces, their stable IDs and the desktop execution location. Use these IDs to remove or switch to a saved host.', {}, []),
-  tool('add_host', 'Verify an SSH connection and save its workspace in FluxAgent. Ask for any missing host, SSH user, name or absolute directory. Port defaults to 22. Uses the desktop’s existing SSH keys and known hosts. Never ask the user to paste credentials or a private key.', {
+  tool('add_host', 'Verify an SSH connection and save its workspace in KaiLoong Harness. Ask for any missing host, SSH user, name or absolute directory. Port defaults to 22. Uses the desktop’s existing SSH keys and known hosts. Never ask the user to paste credentials or a private key.', {
     name: { ...text, maxLength: 120 },
     host: { ...text, maxLength: 253 },
     user: { ...text, maxLength: 64 },

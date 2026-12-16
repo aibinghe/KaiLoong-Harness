@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { TaskFlowNode } from '@fluxos/presentation'
+import type { TaskFlowNode } from '@fluxagent/presentation'
 import { EXECUTION_STAGE_PAGE_SIZE, executionNodeSnapshot, executionStagePage, sameExecutionSnapshot } from './executionFlowModel'
 
 const node = (): TaskFlowNode => ({ id: 'tool:read', runId: 'run-1', kind: 'tool', phase: 'execution',

@@ -1,4 +1,6 @@
-import type { AgentTurn, TaskFlowNode, TaskFlowProjectionState, WorkRun } from '@fluxos/presentation'
+import type { AgentTurn } from '@fluxos/contracts/agentTypes'
+import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
+import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
 import { isFinalDeliveryAnswer, type LinearTaskFlowTool } from './linearTaskFlow'
 import { executionFlowItems, executionNodeSnapshot, sameExecutionSnapshot, type ExecutionItem } from './executionFlowModel'
 import { toolActivityStatus } from './toolActivityPresentation'

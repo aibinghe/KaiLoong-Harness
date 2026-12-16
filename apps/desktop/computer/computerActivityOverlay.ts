@@ -5,7 +5,7 @@ import type {
   ComputerControlMode,
   ComputerSystemEvent,
   ComputerSystemSnapshot,
-} from '@fluxos/contracts'
+} from '@fluxagent/presentation'
 import { desktopAppRoot } from '../desktopPaths'
 
 const OVERLAY_HEIGHT = 66
@@ -125,7 +125,7 @@ export function computerOverlayPresentation(
   if (errorActive) {
     return {
       title: activity?.appName || snapshot.activeApp?.name || '电脑操控',
-      detail: '操作遇到问题，请返回 FluxAgent 查看',
+      detail: '操作遇到问题，请返回 KaiLoong Harness 查看',
       phase: 'error',
       controlMode: activity?.controlMode,
       ...controls,
@@ -134,7 +134,7 @@ export function computerOverlayPresentation(
   if (snapshot.handoffActive || activity?.phase === 'handoff') {
     return {
       title: activity?.appName || snapshot.activeApp?.name || '需要你接管',
-      detail: activity?.description || '完成受保护步骤后回到 FluxAgent 继续',
+      detail: activity?.description || '完成受保护步骤后回到 KaiLoong Harness 继续',
       phase: 'handoff',
       controlMode: 'takeover',
       ...controls,

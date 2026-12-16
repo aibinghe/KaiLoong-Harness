@@ -1,9 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import type {
-  AgentAttachment,
-  BrowserSystemEvent,
-} from '@fluxos/contracts'
+import type { AgentAttachment } from '@fluxos/contracts'
+import type { BrowserSystemEvent } from '@fluxagent/presentation'
 import { assertOperationActive } from '../systems/operationCoordinator'
 import { withBrowserDebugger } from './browserDebugger'
 import { BrowserRuntime } from './browserRuntime'

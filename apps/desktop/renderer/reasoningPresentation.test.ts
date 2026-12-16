@@ -68,4 +68,19 @@ describe('desktop reasoning picker presentation', () => {
     expect(options.some(option => option.config.budgetTokens === 12_288)).toBe(true)
     expect(reasoningOptionIndex(options, { enabled: true, budgetTokens: 12_288 })).toBeGreaterThan(0)
   })
+
+  it('renders selectable effort options for adaptive Anthropic reasoning', () => {
+    const adaptiveCapability = {
+      family: 'anthropic',
+      control: 'adaptive',
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      supportsToggle: true,
+      defaultEnabled: true,
+      defaultEffort: 'high',
+      omitTemperature: true,
+      description: 'Anthropic adaptive thinking',
+    } as NonNullable<WorkbenchModelOption['reasoningCapabilities']>
+    const options = buildReasoningOptions(adaptiveCapability)
+    expect(options.map(option => option.label)).toEqual(['关闭', '低', '中', '高', '增强', '最高'])
+  })
 })

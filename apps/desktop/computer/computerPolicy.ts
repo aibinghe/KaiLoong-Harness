@@ -1,10 +1,9 @@
 import type {
-  ComputerActionSafetyClass,
   ComputerAppSnapshot,
   ComputerBounds,
   ComputerObservation,
   ComputerPoint,
-} from '@fluxos/contracts'
+} from '@fluxagent/presentation'
 
 const PROTECTED_BUNDLE_IDS = new Map<string, string>([
   ['com.apple.Terminal', 'Terminal cannot be controlled through Computer Use'],
@@ -23,7 +22,7 @@ const PROTECTED_BUNDLE_IDS = new Map<string, string>([
 export const COMPUTER_OBSERVATION_TTL_MS = 20_000
 
 export function protectedComputerAppReason(app: Pick<ComputerAppSnapshot, 'pid' | 'bundleId' | 'name'>, ownPid: number): string | undefined {
-  if (app.pid === ownPid) return 'FluxAgent cannot operate its own window'
+  if (app.pid === ownPid) return 'KaiLoong Harness cannot operate its own window'
   if (app.bundleId) {
     const exact = PROTECTED_BUNDLE_IDS.get(app.bundleId)
     if (exact) return exact

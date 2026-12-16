@@ -1,9 +1,10 @@
-import { toolResultExecutionStatus } from '@fluxos/presentation'
+import { toolResultExecutionStatus } from '@fluxos/contracts/toolResultData'
 import type { ChildAgentDetail, ChildAgentSnapshot, ChildTranscriptItem } from '@fluxos/contracts/childAgentTypes'
+import type { SubAgentHandoffReceipt } from '@fluxos/contracts/subAgentTypes'
 import { childAgentAccessibleLabel } from '@fluxos/contracts/childAgentTypes'
-import { projectChildTranscript, type ChildConversationItem } from '@fluxos/presentation/childTranscriptProjection'
+import { projectChildTranscript, type ChildConversationItem } from '@fluxagent/presentation'
 import { ReactMarkdown, disposeRichContent } from '@fluxagent/renderer/richContent'
-import { createElement as h, type ReactNode } from 'react'
+import { createElement as h, type ReactElement, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { revealNavigatedView } from './navigationMotion'
 import { flushSync } from 'react-dom'
@@ -44,6 +45,103 @@ function childToolSummary(tools: Extract<ChildConversationItem, { kind: 'tools' 
   const failures = tools.filter(tool => tool.result && toolResultExecutionStatus(tool.result) === 'failed').length
   return `${settled ? t('child.toolSummary.completed') : t('child.toolSummary.running')}${new Intl.ListFormat(getLocale(), { style: 'long', type: 'conjunction' }).format(summary)}${failures ? ` · ${t('child.toolSummary.failures', { count: formatNumber(failures) })}` : ''}`
 }
+const MAX_VISIBLE_RECEIPT_FILES = 6
+const CHILD_RECEIPT_STYLE_ID = 'fluxagent-child-receipt-styles'
+const CHILD_RECEIPT_CSS = `
+.child-session-receipt-host { flex: 0 0 auto; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--code-surface, var(--surface)) 72%, var(--surface)); }
+.child-session-receipt { display: grid; gap: 6px; padding: 9px 18px; font-size: 11.5px; color: var(--muted); }
+.child-receipt-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.child-receipt-branch {
+  display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 8px;
+  border: 1px solid var(--line); border-radius: var(--radius-xs, 5px); background: var(--surface);
+  color: var(--text); font-family: var(--font-mono); font-size: 10.5px; font-weight: 550; white-space: nowrap;
+}
+.child-receipt-branch > code { font-family: inherit; font-weight: 560; }
+.child-receipt-branch > small { color: var(--muted); font-size: 10px; }
+.child-receipt-branch > em { font-style: normal; color: var(--muted); font-size: 10px; }
+.child-receipt-branch > em[data-worktree-clean="false"] { color: var(--warning, #b57614); }
+.child-receipt-count { font-size: 11px; font-weight: 500; color: var(--text); }
+.child-receipt-count.is-empty { color: var(--muted); font-size: 11px; }
+.child-receipt-files { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
+.child-receipt-file {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 1.5px 6px; border: 1px solid var(--line); border-radius: var(--radius-xs, 5px);
+  background: var(--surface); color: var(--text); font-family: var(--font-mono); font-size: 10.5px;
+}
+button.child-receipt-file {
+  cursor: pointer; appearance: none; line-height: inherit;
+  transition: border-color .14s ease, background-color .14s ease, color .14s ease;
+}
+button.child-receipt-file:hover {
+  border-color: var(--border-strong, var(--line));
+  background: var(--surface-hover, var(--surface));
+  color: var(--accent, var(--text));
+}
+button.child-receipt-file:focus-visible { outline: 2px solid var(--focus-ring, currentColor); outline-offset: 1px; }
+.child-receipt-more { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); padding: 0 4px; }
+`
+
+function ensureChildReceiptStyles(): void {
+  if (typeof document === 'undefined' || document.getElementById(CHILD_RECEIPT_STYLE_ID)) return
+  const style = document.createElement('style')
+  style.id = CHILD_RECEIPT_STYLE_ID
+  style.textContent = CHILD_RECEIPT_CSS
+  document.head.append(style)
+}
+
+export interface ChildAgentReceiptBannerProps {
+  receipt?: SubAgentHandoffReceipt
+  worktreeBranch?: string
+  onOpenFile?: (filePath: string) => void
+}
+
+export function ChildAgentReceiptBanner({ receipt, worktreeBranch, onOpenFile }: ChildAgentReceiptBannerProps): ReactElement | null {
+  const branchName = receipt?.worktree?.branchName?.trim() || worktreeBranch?.trim() || ''
+  if (!receipt && !branchName) return null
+  const changedFiles = receipt?.changedFiles ?? []
+  const visibleFiles = changedFiles.slice(0, MAX_VISIBLE_RECEIPT_FILES)
+  const hiddenFiles = changedFiles.slice(MAX_VISIBLE_RECEIPT_FILES)
+  return h('section', { className: 'child-session-receipt', 'aria-label': t('child.receipt.label') },
+    h('div', { className: 'child-receipt-badges' },
+      branchName
+        ? h('span', {
+          className: 'child-receipt-branch',
+          'data-worktree-branch': branchName,
+          title: receipt?.worktree?.worktreePath || branchName,
+        },
+        h('code', null, branchName),
+        receipt?.worktree?.headSha ? h('small', null, receipt.worktree.headSha.slice(0, 7)) : null,
+        receipt?.worktree
+          ? h('em', { 'data-worktree-clean': String(receipt.worktree.clean) }, t(receipt.worktree.clean ? 'child.receipt.worktreeClean' : 'child.receipt.worktreeDirty'))
+          : null)
+        : null,
+      receipt
+        ? h('span', {
+          className: `child-receipt-count${changedFiles.length === 0 ? ' is-empty' : ''}`,
+          'data-changed-files-count': String(changedFiles.length),
+        }, changedFiles.length > 0
+          ? t('child.receipt.changedCount', { count: formatNumber(changedFiles.length) })
+          : t('child.receipt.noChanges'))
+        : null),
+    visibleFiles.length > 0
+      ? h('div', { className: 'child-receipt-files' },
+        ...visibleFiles.map((filePath, index) => onOpenFile
+          ? h('button', {
+            key: `${filePath}:${index}`,
+            type: 'button',
+            className: 'child-receipt-file is-interactive',
+            'data-file-path': filePath,
+            title: filePath,
+            'aria-label': t('child.receipt.openFile', { path: filePath }),
+            onClick: () => onOpenFile(filePath),
+          }, filePath)
+          : h('code', { key: `${filePath}:${index}`, className: 'child-receipt-file', title: filePath }, filePath)),
+        hiddenFiles.length > 0
+          ? h('span', { key: '__more__', className: 'child-receipt-more', title: hiddenFiles.join('\n') }, t('child.receipt.moreFiles', { count: formatNumber(hiddenFiles.length) }))
+          : null)
+      : null)
+}
+
 interface ViewState {
   records: Map<number, ChildTranscriptItem>
   cursor: number
@@ -55,23 +153,29 @@ interface ViewState {
   failure: string
   projected: ChildConversationItem[]
   projectionDirty: boolean
+  receipt?: SubAgentHandoffReceipt
   ui: ChildTranscriptUiState
 }
-export interface ChildPanelHost { open(): void }
+export interface ChildPanelHost {
+  open(): void
+  openFile?(path: string): void
+}
 
 /** A conversation inspector, not a modal over the root transcript. Mounting,
  * hiding and switching this view never changes agent execution ownership.
  */
 export function createChildAgentPanel(root: HTMLElement, bridge: FluxAgentDesktopBridge, host: ChildPanelHost) {
+  ensureChildReceiptStyles()
   const strip = document.createElement('section'); strip.className = 'child-agent-strip'; strip.hidden = true
   strip.setAttribute('aria-label', t('child.strip'))
   const entry = document.createElement('button'); entry.type = 'button'; entry.className = 'child-agent-summary'; entry.innerHTML = activityIcon + '<span></span><span class="child-entry-arrow" aria-hidden="true">' + brandIcon('chevron', { width: 14, height: 14 }) + '</span>'
   strip.append(entry); root.querySelector('#transcript')!.insertAdjacentElement('beforebegin', strip)
   const panel = document.createElement('section'); panel.className = 'child-session-panel'; panel.setAttribute('aria-label', t('child.session'))
-  panel.innerHTML = `<div class="child-session-list"><header><h2>${t('child.title')}</h2><span data-count></span></header><div data-agent-list></div></div><div class="child-session-detail" hidden><header class="child-session-heading"><button type="button" data-back aria-label="${t('child.back')}">${arrow}</button><div data-title></div><small data-model></small><details class="child-session-menu"><summary aria-label="${t('child.options')}">${brandIcon('more', { width: 16, height: 16 })}</summary><div><p data-mode></p><p data-status></p><button type="button" data-stop>${t('child.interrupt')}</button><button type="button" data-shutdown>${t('child.close')}</button></div></details></header><div class="child-session-scroll"><div class="child-session-transcript linear-task-flow"></div><article class="message-row assistant streaming child-session-stream" hidden><div class="message-content"></div></article><div class="child-session-load"><button type="button" data-more>${t('child.loadMore')}</button><span data-loading hidden>${t('child.reading')}</span></div></div><div class="child-session-requests"></div><p class="child-session-error" role="status" hidden></p><form class="child-session-composer"><textarea rows="1" aria-label="${t('child.followupLabel')}" placeholder="${t('child.followupPlaceholder')}"></textarea><button type="submit" data-send aria-label="${t('child.send')}">${brandIcon('sendUp', { width: 20, height: 20 })}</button></form></div>`
+  panel.innerHTML = `<div class="child-session-list"><header><h2>${t('child.title')}</h2><span data-count></span></header><div data-agent-list></div></div><div class="child-session-detail" hidden><header class="child-session-heading"><button type="button" data-back aria-label="${t('child.back')}">${arrow}</button><div data-title></div><small data-model></small><details class="child-session-menu"><summary aria-label="${t('child.options')}">${brandIcon('more', { width: 16, height: 16 })}</summary><div><p data-mode></p><p data-status></p><button type="button" data-stop>${t('child.interrupt')}</button><button type="button" data-shutdown>${t('child.close')}</button></div></details></header><div class="child-session-receipt-host" data-receipt hidden></div><div class="child-session-scroll"><div class="child-session-transcript linear-task-flow"></div><article class="message-row assistant streaming child-session-stream" hidden><div class="message-content"></div></article><div class="child-session-load"><button type="button" data-more>${t('child.loadMore')}</button><span data-loading hidden>${t('child.reading')}</span></div></div><div class="child-session-requests"></div><p class="child-session-error" role="status" hidden></p><form class="child-session-composer"><textarea rows="1" aria-label="${t('child.followupLabel')}" placeholder="${t('child.followupPlaceholder')}"></textarea><button type="submit" data-send aria-label="${t('child.send')}">${brandIcon('sendUp', { width: 20, height: 20 })}</button></form></div>`
   const list = panel.querySelector<HTMLElement>('.child-session-list')!
   const listRows = panel.querySelector<HTMLElement>('[data-agent-list]')!
   const detail = panel.querySelector<HTMLElement>('.child-session-detail')!
+  const receiptHost = panel.querySelector<HTMLElement>('[data-receipt]')!
   const scroll = panel.querySelector<HTMLElement>('.child-session-scroll')!
   const body = panel.querySelector<HTMLElement>('.child-session-transcript')!
   const stream = panel.querySelector<HTMLElement>('.child-session-stream')!
@@ -87,8 +191,10 @@ export function createChildAgentPanel(root: HTMLElement, bridge: FluxAgentDeskto
   const menu = panel.querySelector<HTMLDetailsElement>('.child-session-menu')!
   const views = new Map<string, ViewState>()
   const listRoot = createRoot(listRows)
+  const receiptRoot = createRoot(receiptHost)
   const transcriptRoot = createRoot(body)
   const streamRoot = createRoot(streamContent)
+  let receiptPaint: string | undefined
   let transcriptPaint: { key: string; items: readonly ChildConversationItem[]; resultText: string } | undefined
   let streamPaint: string | undefined
   const commit = (target: Root, content: ReactNode) => flushSync(() => target.render(content))
@@ -104,6 +210,33 @@ export function createChildAgentPanel(root: HTMLElement, bridge: FluxAgentDeskto
   const button = (text: string, action: () => void) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.onclick = action; return b }
   const saveView = () => { if (selected && visible) { const v = viewFor(); v.draft = textarea.value; v.scrollTop = scroll.scrollTop } }
   const fail = (message: string) => { error.textContent = message; error.hidden = !message }
+  const openReceiptFile = (filePath: string) => {
+    const cleaned = filePath.trim()
+    if (!cleaned) return
+    if (host.openFile) {
+      host.openFile(cleaned)
+      return
+    }
+    const openEvent = new CustomEvent('fluxagent:open-file', {
+      bubbles: true,
+      cancelable: true,
+      detail: { path: cleaned },
+    })
+    receiptHost.dispatchEvent(openEvent)
+    if (openEvent.defaultPrevented) return
+    const transcriptHost = root.querySelector<HTMLElement>('#transcript')
+    if (!transcriptHost) return
+    const proxyCode = document.createElement('code')
+    proxyCode.hidden = true
+    proxyCode.dataset.inlineCodeKind = 'path'
+    proxyCode.dataset.filePath = cleaned
+    transcriptHost.append(proxyCode)
+    try {
+      proxyCode.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    } finally {
+      proxyCode.remove()
+    }
+  }
 
   function renderList() {
     if (!visible || list.hidden) return
@@ -119,10 +252,13 @@ export function createChildAgentPanel(root: HTMLElement, bridge: FluxAgentDeskto
     // detach complete subtrees before their nested rich roots finish cleanup.
     disposeRichContent(body)
     disposeRichContent(streamContent)
+    commit(receiptRoot, null)
     commit(transcriptRoot, null)
     commit(streamRoot, null)
+    receiptPaint = undefined
     transcriptPaint = undefined
     streamPaint = undefined
+    receiptHost.hidden = true
     stream.hidden = true
   }
   function paintTranscript(state: ViewState, agent = active()) {
@@ -160,6 +296,23 @@ export function createChildAgentPanel(root: HTMLElement, bridge: FluxAgentDeskto
     panel.querySelector<HTMLButtonElement>('[data-stop]')!.hidden = agent.state !== 'running'
     panel.querySelector<HTMLButtonElement>('[data-shutdown]')!.hidden = agent.state === 'closed'
     syncComposer(agent)
+    const state = viewFor()
+    const receipt = agent.receipt ?? state.receipt
+    const worktreeBranch = receipt?.worktree?.branchName || (agent.isolation === 'worktree' ? agent.worktreeBranch : undefined)
+    if (receipt || worktreeBranch) {
+      receiptHost.hidden = false
+      const nextReceiptPaint = JSON.stringify([getLocale(), receipt, worktreeBranch])
+      if (receiptPaint !== nextReceiptPaint) {
+        receiptPaint = nextReceiptPaint
+        commit(receiptRoot, h(ChildAgentReceiptBanner, { receipt, worktreeBranch, onOpenFile: openReceiptFile }))
+      }
+    } else {
+      receiptHost.hidden = true
+      if (receiptPaint !== undefined) {
+        receiptPaint = undefined
+        commit(receiptRoot, null)
+      }
+    }
     const followStream = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 90
     const streamingText = agent.streamingText || ''
     stream.hidden = !streamingText
@@ -167,7 +320,7 @@ export function createChildAgentPanel(root: HTMLElement, bridge: FluxAgentDeskto
       streamPaint = streamingText
       commit(streamRoot, streamingText ? h(ReactMarkdown, { key: keyFor(), source: streamingText, streaming: true }) : null)
     }
-    paintTranscript(viewFor(), agent)
+    paintTranscript(state, agent)
     if (followStream) scroll.scrollTop = scroll.scrollHeight
     const requests = JSON.stringify(agent.pendingRequests)
     if (requests !== approvalsVersion) {
@@ -190,6 +343,9 @@ export function createChildAgentPanel(root: HTMLElement, bridge: FluxAgentDeskto
     try {
       const result: ChildAgentDetail = await bridge.readChildSession(owner, target, state.cursor)
       if (disposed) return
+      const externalReceipt = (result as ChildAgentDetail & { result?: { receipt?: SubAgentHandoffReceipt } }).result?.receipt
+      if (externalReceipt) state.receipt = externalReceipt
+      else if (result.agent.receipt) state.receipt = result.agent.receipt
       for (const item of result.items) state.records.set(item.sequence, item)
       if (result.items.length) state.projectionDirty = true
       state.cursor = result.items.length ? Math.max(state.cursor, ...result.items.map(item => item.sequence + 1)) : state.cursor
@@ -294,7 +450,7 @@ export function createChildAgentPanel(root: HTMLElement, bridge: FluxAgentDeskto
       disposeRichContent(panel)
       // Keep detached root containers intact until React releases its children.
       strip.remove(); panel.remove(); views.clear()
-      queueMicrotask(() => { listRoot.unmount(); transcriptRoot.unmount(); streamRoot.unmount() })
+      queueMicrotask(() => { listRoot.unmount(); receiptRoot.unmount(); transcriptRoot.unmount(); streamRoot.unmount() })
     },
   }
 }

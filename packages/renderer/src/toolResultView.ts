@@ -1,7 +1,10 @@
 import './toolResultView.css'
 import { createBrandIcon } from './brandIcons'
-import type { AgentAttachment, ChangeSummary, TaskFlowNode, ToolCall, ToolResult, ToolResultData } from '@fluxos/presentation'
-import { toolResultExecutionStatus } from '@fluxos/presentation'
+import type { AgentAttachment, ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
+import type { ChangeSummary } from '@fluxos/contracts/agentTypes'
+import type { TaskFlowNode } from '@fluxagent/presentation'
+import type { ToolResultData } from '@fluxos/contracts/toolResultData'
+import { toolResultExecutionStatus } from '@fluxos/contracts/toolResultData'
 import { t, type MessageKey } from '@fluxagent/i18n'
 import { copyContentButton } from './sourceView'
 import { createRetrievalView, type RetrievalViewOptions } from './retrievalView'
@@ -231,30 +234,6 @@ function renderCommand(host: HTMLElement, data: Extract<ToolResultData, { kind: 
   host.classList.add('tool-command')
   host = commandPanel(host)
   if (data.command) appendCommandSource(host, data.command)
-  const verification = data.verification
-  if (verification) {
-    const { section } = commandSection(host, t(`toolResult.verification.${verification.status}`))
-    section.dataset.verificationStatus = verification.status
-    if (verification.counts) {
-      const counts = verification.testFiles
-        ? t('toolResult.verification.counts', { ...verification.counts, files: verification.testFiles.total })
-        : t('toolResult.verification.assertionCounts', verification.counts)
-      section.append(textElement('p', counts, 'tool-result-note'))
-      if (verification.runner === 'pytest' && verification.counts.failedSuites) {
-        section.append(textElement('p', t('toolResult.verification.collectionErrors', {
-          count: verification.counts.failedSuites,
-        }), 'tool-result-note'))
-      }
-    }
-    if (verification.sources?.length) {
-      section.append(textElement('p', t('toolResult.verification.observed', { observed: verification.sources.map(source => source.path).join(' · ') }), 'tool-result-note'))
-    }
-    for (const failure of verification.failures ?? []) {
-      const location = failure.path ? `${failure.path}${failure.line ? `:${failure.line}` : ''}` : undefined
-      section.append(textElement('p', [location, failure.name].filter(Boolean).join(' · '), 'tool-command-stream-label'))
-      if (failure.message) section.append(textElement('pre', cleanResultText(failure.message), 'tool-command-error'))
-    }
-  }
   const { section: output, header } = commandSection(host, t('toolResult.commandOutput'))
   const state = { label: commandProcessLabel(data), failed: data.process.state !== 'running' && data.process.state !== 'exited' }
   header.append(textElement('small', state.label, failed || state.failed ? 'is-error' : ''))
@@ -407,16 +386,6 @@ function createToolResultContent(call: ToolCall, result: ToolResult | undefined,
     return host
   }
   if (data?.kind === 'command') { renderCommand(host, data, Boolean(result && toolResultExecutionStatus(result) === 'failed')); return host }
-  if (data?.kind === 'verification_check') {
-    host.dataset.verificationCheck = data.status
-    host.append(textElement('p', t(`toolResult.verification.check.${data.status}`), 'tool-result-note'))
-    const paths = [...data.changedPaths, ...data.unavailablePaths]
-    if (paths.length) host.append(textElement('p', paths.join(' · '), 'tool-result-target'))
-    if (result.output) host.append(createToolResultDisclosure('verification-log', t('toolResult.rawRecord'), body => {
-      body.append(textElement('pre', result.output, 'tool-command-log'))
-    }))
-    return host
-  }
   if (call.name === 'run_command' && result.isError && !data) {
     host.classList.add('tool-command')
     const content = commandPanel(host)

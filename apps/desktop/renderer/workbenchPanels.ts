@@ -37,8 +37,73 @@ export interface WorkbenchPanelActions {
 
 const expandedWorkStepIds = new Set<string>()
 const selectedGitPaths = new Set<string>()
+export const GIT_DIFF_VIEW_MODE_STORAGE_KEY = 'fluxagent.git.diffViewMode'
+export type GitDiffViewMode = 'unified' | 'split'
+
+function readSavedGitDiffViewMode(): GitDiffViewMode {
+  try {
+    return globalThis.localStorage?.getItem(GIT_DIFF_VIEW_MODE_STORAGE_KEY) === 'split' ? 'split' : 'unified'
+  } catch {
+    return 'unified'
+  }
+}
+
+function writeSavedGitDiffViewMode(mode: GitDiffViewMode): void {
+  try {
+    globalThis.localStorage?.setItem(GIT_DIFF_VIEW_MODE_STORAGE_KEY, mode)
+  } catch {
+    // Ignore restricted storage environments.
+  }
+}
+
 const gitDiffCache = new Map<string, string>()
+const gitSnapshotFingerprints = new Map<string, string>()
+const commitMessageDrafts = new Map<string, string>()
+const lastClearedCommitTimestamps = new Map<string, number>()
+const latestGitStates = new Map<string, WorkbenchSnapshot['git']>()
 let expandedGitPath: string | null = null
+
+export function resetGitPanelState(): void {
+  gitDiffCache.clear()
+  gitSnapshotFingerprints.clear()
+  commitMessageDrafts.clear()
+  lastClearedCommitTimestamps.clear()
+  latestGitStates.clear()
+  selectedGitPaths.clear()
+  expandedGitPath = null
+}
+
+function gitWorkspaceScope(snapshot: WorkbenchSnapshot): string {
+  return snapshot.workspace?.path?.trim() || 'default'
+}
+
+function gitDiffCacheKey(workspaceScope: string, diffScope: 'working' | 'staged' | 'all', filePath: string): string {
+  return `${workspaceScope}\0${diffScope}\0${filePath}`
+}
+
+function clearGitDiffCacheForScope(workspaceScope: string): void {
+  const prefix = `${workspaceScope}\0`
+  for (const key of [...gitDiffCache.keys()]) {
+    if (key.startsWith(prefix)) gitDiffCache.delete(key)
+  }
+}
+
+function clearGitDiffCacheForPaths(workspaceScope: string, paths: Iterable<string>): void {
+  for (const path of paths) {
+    for (const diffScope of ['working', 'staged', 'all'] as const) {
+      gitDiffCache.delete(gitDiffCacheKey(workspaceScope, diffScope, path))
+    }
+  }
+}
+
+function computeGitSnapshotFingerprint(workspaceScope: string, snapshot: WorkbenchSnapshot): string {
+  const git = snapshot.git.snapshot
+  if (!git) return `${workspaceScope}::none`
+  const filesSignature = git.files
+    .map(file => `${file.path}:${file.originalPath || ''}:${file.indexStatus}:${file.worktreeStatus}:${Number(file.staged)}:${Number(file.unstaged)}:${Number(file.untracked)}:${Number(file.conflicted)}`)
+    .join('|')
+  return `${workspaceScope}:${git.branch}:${git.head || ''}:${snapshot.git.updatedAt || 0}:${filesSignature}`
+}
 const gitBranchIcon = brandIcon('git')
 const rightChevronIcon = brandIcon('chevron')
 const gitAheadIcon = brandIcon('sendUp')
@@ -389,6 +454,22 @@ export function renderGitPanel(
   snapshot: WorkbenchSnapshot,
   actions: WorkbenchPanelActions,
 ): void {
+  const workspaceScope = gitWorkspaceScope(snapshot)
+  latestGitStates.set(workspaceScope, snapshot.git)
+  if (
+    snapshot.git.operation?.name === 'commit'
+    && snapshot.git.operation.status === 'success'
+    && lastClearedCommitTimestamps.get(workspaceScope) !== snapshot.git.operation.updatedAt
+  ) {
+    lastClearedCommitTimestamps.set(workspaceScope, snapshot.git.operation.updatedAt)
+    commitMessageDrafts.delete(workspaceScope)
+  }
+  const snapshotFingerprint = computeGitSnapshotFingerprint(workspaceScope, snapshot)
+  if (gitSnapshotFingerprints.get(workspaceScope) !== snapshotFingerprint) {
+    gitSnapshotFingerprints.set(workspaceScope, snapshotFingerprint)
+    clearGitDiffCacheForScope(workspaceScope)
+  }
+
   container.replaceChildren()
   const header = document.createElement('section')
   header.className = `git-summary-card phase-${snapshot.git.phase}`
@@ -396,7 +477,10 @@ export function renderGitPanel(
   header.innerHTML = `<div><span class="git-branch-symbol">${gitBranchIcon}</span><span><strong></strong><small></small></span><button id="refresh-git">${t('panel.refresh')}</button></div>`
   header.querySelector('strong')!.textContent = git?.branch || (snapshot.git.enabled ? t('panel.readingRepository') : t('panel.gitDisabled'))
   header.querySelector('small')!.textContent = snapshot.git.error || (git ? `${git.head?.slice(0, 8) || t('panel.noCommit')}${git.upstream ? ` · ${git.upstream}` : ''}` : statusLabel(snapshot.git.phase))
-  header.querySelector<HTMLButtonElement>('#refresh-git')!.addEventListener('click', () => void actions.refreshGit())
+  header.querySelector<HTMLButtonElement>('#refresh-git')!.addEventListener('click', () => {
+    clearGitDiffCacheForScope(workspaceScope)
+    void actions.refreshGit()
+  })
   container.append(header)
   if (!git) {
     container.append(empty(snapshot.git.enabled ? t('panel.notGitRepository') : t('panel.enableGitHint')))
@@ -434,14 +518,20 @@ export function renderGitPanel(
       branchSelect.value = git.branch
       return
     }
+    clearGitDiffCacheForScope(workspaceScope)
     await actions.switchGitBranch(name)
+    clearGitDiffCacheForScope(workspaceScope)
   })
   const createBranch = document.createElement('button')
   createBranch.textContent = t('panel.git.newBranch')
   createBranch.disabled = snapshot.git.phase === 'syncing'
   createBranch.addEventListener('click', async () => {
     const name = await actions.prompt(t('panel.git.newBranch'), t('panel.git.newBranchPrompt', { branch: git.branch }))
-    if (name) await actions.createGitBranch(name)
+    if (name) {
+      clearGitDiffCacheForScope(workspaceScope)
+      await actions.createGitBranch(name)
+      clearGitDiffCacheForScope(workspaceScope)
+    }
   })
   const push = document.createElement('button')
   push.textContent = git.ahead > 0 ? t('panel.git.pushCount', { count: formatNumber(git.ahead) }) : t('panel.git.push')
@@ -464,11 +554,19 @@ export function renderGitPanel(
   const stage = document.createElement('button')
   stage.textContent = t('panel.git.stage')
   stage.disabled = !git.files.some(file => selectedGitPaths.has(file.path) && (file.unstaged || file.untracked)) || snapshot.git.phase === 'syncing'
-  stage.addEventListener('click', () => void actions.stageGit([...selectedGitPaths]))
+  stage.addEventListener('click', () => {
+    const paths = [...selectedGitPaths]
+    clearGitDiffCacheForPaths(workspaceScope, paths)
+    void actions.stageGit(paths).finally(() => clearGitDiffCacheForPaths(workspaceScope, paths))
+  })
   const unstage = document.createElement('button')
   unstage.textContent = t('panel.git.unstage')
   unstage.disabled = !git.files.some(file => selectedGitPaths.has(file.path) && file.staged) || snapshot.git.phase === 'syncing'
-  unstage.addEventListener('click', () => void actions.unstageGit([...selectedGitPaths]))
+  unstage.addEventListener('click', () => {
+    const paths = [...selectedGitPaths]
+    clearGitDiffCacheForPaths(workspaceScope, paths)
+    void actions.unstageGit(paths).finally(() => clearGitDiffCacheForPaths(workspaceScope, paths))
+  })
   const restore = document.createElement('button')
   restore.className = 'danger'
   restore.textContent = t('panel.git.restore')
@@ -476,7 +574,11 @@ export function renderGitPanel(
   restore.addEventListener('click', async () => {
     const paths = git.files.filter(file => selectedGitPaths.has(file.path) && file.unstaged && !file.untracked).map(file => file.path)
   const confirmed = await actions.confirm(t('panel.git.restoreTitle'), t('panel.git.restoreBody', { paths: paths.join('\n') }), true)
-    if (confirmed) await actions.restoreGit(paths)
+    if (confirmed) {
+      clearGitDiffCacheForPaths(workspaceScope, paths)
+      await actions.restoreGit(paths)
+      clearGitDiffCacheForPaths(workspaceScope, paths)
+    }
   })
   toolbar.append(selection, stage, unstage, restore)
   container.append(toolbar)
@@ -507,6 +609,7 @@ export function renderGitPanel(
     copy.querySelector('strong')!.textContent = file.path.split(/[\\/]/).at(-1) || file.path
     copy.querySelector('small')!.textContent = file.path
     copy.addEventListener('click', () => {
+      clearGitDiffCacheForPaths(workspaceScope, [file.path])
       expandedGitPath = expandedGitPath === file.path ? null : file.path
       renderGitPanel(container, snapshot, actions)
     })
@@ -516,19 +619,22 @@ export function renderGitPanel(
       const diff = document.createElement('div')
       diff.className = 'git-inline-diff'
       const scope = file.staged && !file.unstaged ? 'staged' : file.staged && file.unstaged ? 'all' : 'working'
-      const key = `${scope}:${file.path}`
+      const key = gitDiffCacheKey(workspaceScope, scope, file.path)
       const cached = gitDiffCache.get(key)
       if (cached !== undefined) {
-        renderStructuredGitDiff(diff, cached)
+        renderStructuredGitDiff(diff, cached, file.path, readSavedGitDiffViewMode())
       } else {
         diff.textContent = t('panel.git.readingDiff')
       }
       item.append(diff)
       if (cached === undefined) {
+        const requestFingerprint = snapshotFingerprint
         void actions.readGitDiff(file.path, scope).then(output => {
-          gitDiffCache.set(key, output)
+          if (gitSnapshotFingerprints.get(workspaceScope) === requestFingerprint) {
+            gitDiffCache.set(key, output)
+          }
           if (expandedGitPath === file.path && diff.isConnected) {
-            renderStructuredGitDiff(diff, output)
+            renderStructuredGitDiff(diff, output, file.path, readSavedGitDiffViewMode())
           }
         }).catch(error => {
           if (diff.isConnected) diff.textContent = presentDesktopError(error)
@@ -546,6 +652,11 @@ export function renderGitPanel(
   message.maxLength = 4_000
   message.placeholder = git.stagedCount > 0 ? t('panel.git.commitDescription') : t('panel.git.stageBeforeCommit')
   message.disabled = git.stagedCount === 0 || snapshot.git.phase === 'syncing'
+  message.value = commitMessageDrafts.get(workspaceScope) ?? ''
+  message.addEventListener('input', () => {
+    if (message.value) commitMessageDrafts.set(workspaceScope, message.value)
+    else commitMessageDrafts.delete(workspaceScope)
+  })
   const commitButton = document.createElement('button')
   commitButton.textContent = t('panel.git.commit', { count: git.stagedCount ? formatNumber(git.stagedCount) : '' }).trim()
   commitButton.disabled = git.stagedCount === 0 || snapshot.git.phase === 'syncing'
@@ -557,7 +668,15 @@ export function renderGitPanel(
     }
     const paths = git.files.filter(file => file.staged).map(file => file.path)
   const confirmed = await actions.confirm(t('panel.git.commitTitle'), t('panel.git.commitBody', { paths: paths.join('\n') }))
-    if (confirmed) await actions.commitGit(value)
+    if (!confirmed) return
+    await actions.commitGit(value)
+    const latestGit = latestGitStates.get(workspaceScope)
+    const commitFailed = latestGit?.phase === 'error' || (latestGit?.operation?.name === 'commit' && latestGit.operation.status === 'error')
+    if (!commitFailed) {
+      commitMessageDrafts.delete(workspaceScope)
+      clearGitDiffCacheForScope(workspaceScope)
+      if (message.isConnected) message.value = ''
+    }
   })
   commit.append(message, commitButton)
   container.append(commit)
@@ -602,18 +721,69 @@ function appendHighlightedCodeTokens(target: HTMLElement, text: string): void {
   }
 }
 
-function renderStructuredGitDiff(container: HTMLElement, rawDiff: string): void {
+export function renderStructuredGitDiff(
+  diffText: string,
+  filePath?: string,
+  viewMode?: GitDiffViewMode,
+): HTMLElement
+export function renderStructuredGitDiff(
+  container: HTMLElement,
+  rawDiff: string,
+  filePath?: string,
+  viewMode?: GitDiffViewMode,
+): HTMLElement
+export function renderStructuredGitDiff(
+  containerOrDiffText: HTMLElement | string,
+  rawDiffOrFilePath?: string,
+  filePathOrViewMode?: string,
+  maybeViewMode?: GitDiffViewMode,
+): HTMLElement {
+  let container: HTMLElement
+  let rawDiff: string
+  let filePath: string | undefined
+  let viewMode: GitDiffViewMode
+
+  if (typeof containerOrDiffText === 'string') {
+    container = document.createElement('div')
+    container.className = 'git-inline-diff'
+    rawDiff = containerOrDiffText
+    if (filePathOrViewMode === undefined && (rawDiffOrFilePath === 'unified' || rawDiffOrFilePath === 'split')) {
+      filePath = undefined
+      viewMode = rawDiffOrFilePath
+    } else {
+      filePath = rawDiffOrFilePath
+      viewMode = filePathOrViewMode === 'split' ? 'split' : 'unified'
+    }
+  } else {
+    container = containerOrDiffText
+    rawDiff = rawDiffOrFilePath ?? ''
+    if (maybeViewMode === undefined && (filePathOrViewMode === 'unified' || filePathOrViewMode === 'split')) {
+      filePath = undefined
+      viewMode = filePathOrViewMode
+    } else {
+      filePath = filePathOrViewMode
+      viewMode = maybeViewMode === 'split' ? 'split' : 'unified'
+    }
+  }
+
   container.replaceChildren()
+  const baseClasses = (container.className || 'git-inline-diff')
+    .split(/\s+/)
+    .filter(token => token && token !== 'split-mode')
+  if (viewMode === 'split') baseClasses.push('split-mode')
+  container.className = baseClasses.join(' ')
+
   if (!rawDiff.trim()) {
-    container.textContent = 'No textual diff (untracked or binary).'
-    return
+    container.textContent = t('panel.git.noTextualDiff')
+    return container
   }
 
   const lines = rawDiff.replace(/\r\n?/g, '\n').split('\n')
+  if (lines.length > 1 && lines.at(-1) === '') lines.pop()
   const hasUnifiedHunks = lines.some(line => line.startsWith('@@ '))
   if (!hasUnifiedHunks) {
     container.textContent = rawDiff
-    return
+    return container
   }
 
   let added = 0
@@ -625,70 +795,171 @@ function renderStructuredGitDiff(container: HTMLElement, rawDiff: string): void 
   summaryBar.className = 'git-diff-stats-bar'
 
   const table = document.createElement('div')
-  table.className = 'git-diff-lines'
+  table.className = `git-diff-lines ${viewMode}`
 
-  for (const line of lines) {
-    if (
-      line.startsWith('diff --git ') ||
-      line.startsWith('index ') ||
-      line.startsWith('--- ') ||
-      line.startsWith('+++ ') ||
-      line.startsWith('new file mode ') ||
-      line.startsWith('deleted file mode ')
-    ) {
-      continue
+  const isMetadataHeaderLine = (line: string): boolean => (
+    line.startsWith('diff --git ') ||
+    line.startsWith('index ') ||
+    line.startsWith('--- ') ||
+    line.startsWith('+++ ') ||
+    line.startsWith('new file mode ') ||
+    line.startsWith('deleted file mode ') ||
+    line.startsWith('old mode ') ||
+    line.startsWith('new mode ') ||
+    line.startsWith('similarity index ') ||
+    line.startsWith('rename from ') ||
+    line.startsWith('rename to ')
+  )
+
+  if (viewMode === 'split') {
+    const pendingRemovals: Array<{ lineNumber: number; code: string }> = []
+    const pendingAdditions: Array<{ lineNumber: number; code: string }> = []
+
+    const createSplitSide = (
+      sideRole: 'left' | 'right',
+      kind: 'ctx' | 'del' | 'add' | 'empty',
+      lineNumber: number | null,
+      sign: string,
+      code?: string,
+    ): HTMLElement => {
+      const side = document.createElement('div')
+      side.className = `git-diff-split-side ${sideRole} ${kind}`
+      const lnCol = document.createElement('span')
+      lnCol.className = 'git-diff-ln'
+      lnCol.textContent = lineNumber !== null && lineNumber > 0 ? String(lineNumber) : ''
+      const signCol = document.createElement('span')
+      signCol.className = 'git-diff-sign'
+      signCol.textContent = sign
+      const codeCol = document.createElement('span')
+      codeCol.className = 'git-diff-code'
+      if (code !== undefined) appendHighlightedCodeTokens(codeCol, code)
+      side.append(lnCol, signCol, codeCol)
+      return side
     }
 
-    const hunkMatch = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/)
-    if (hunkMatch) {
-      oldLine = Number(hunkMatch[1]) || 1
-      newLine = Number(hunkMatch[2]) || 1
-      const hunkRow = document.createElement('div')
-      hunkRow.className = 'git-diff-row hunk'
-      hunkRow.textContent = line
-      table.append(hunkRow)
-      continue
+    const flushSplitChanges = (): void => {
+      const count = Math.max(pendingRemovals.length, pendingAdditions.length)
+      for (let idx = 0; idx < count; idx += 1) {
+        const delItem = pendingRemovals[idx]
+        const addItem = pendingAdditions[idx]
+        const splitRow = document.createElement('div')
+        splitRow.className = `git-diff-split-row ${delItem && addItem ? 'pair' : delItem ? 'del-only' : 'add-only'}`
+        const leftSide = delItem
+          ? createSplitSide('left', 'del', delItem.lineNumber, '-', delItem.code)
+          : createSplitSide('left', 'empty', null, '')
+        const rightSide = addItem
+          ? createSplitSide('right', 'add', addItem.lineNumber, '+', addItem.code)
+          : createSplitSide('right', 'empty', null, '')
+        splitRow.append(leftSide, rightSide)
+        table.append(splitRow)
+      }
+      pendingRemovals.length = 0
+      pendingAdditions.length = 0
     }
 
-    if (line === '' && oldLine === 0 && newLine === 0) continue
+    for (const line of lines) {
+      if (isMetadataHeaderLine(line)) continue
 
-    const row = document.createElement('div')
-    const oldCol = document.createElement('span')
-    oldCol.className = 'git-diff-ln'
-    const newCol = document.createElement('span')
-    newCol.className = 'git-diff-ln'
-    const signCol = document.createElement('span')
-    signCol.className = 'git-diff-sign'
-    const codeCol = document.createElement('span')
-    codeCol.className = 'git-diff-code'
+      const hunkMatch = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/)
+      if (hunkMatch) {
+        flushSplitChanges()
+        oldLine = Number(hunkMatch[1]) || 1
+        newLine = Number(hunkMatch[2]) || 1
+        const hunkRow = document.createElement('div')
+        hunkRow.className = 'git-diff-row hunk'
+        hunkRow.textContent = line
+        table.append(hunkRow)
+        continue
+      }
 
-    if (line.startsWith('+')) {
-      added += 1
-      row.className = 'git-diff-row add'
-      oldCol.textContent = ''
-      newCol.textContent = String(newLine++)
-      signCol.textContent = '+'
-      appendHighlightedCodeTokens(codeCol, line.slice(1))
-    } else if (line.startsWith('-')) {
-      removed += 1
-      row.className = 'git-diff-row del'
-      oldCol.textContent = String(oldLine++)
-      newCol.textContent = ''
-      signCol.textContent = '-'
-      appendHighlightedCodeTokens(codeCol, line.slice(1))
-    } else if (line.startsWith('\\')) {
-      row.className = 'git-diff-row meta'
-      codeCol.textContent = line
-    } else {
-      row.className = 'git-diff-row ctx'
-      oldCol.textContent = oldLine > 0 ? String(oldLine++) : ''
-      newCol.textContent = newLine > 0 ? String(newLine++) : ''
-      signCol.textContent = ' '
-      appendHighlightedCodeTokens(codeCol, line.startsWith(' ') ? line.slice(1) : line)
+      if (line === '' && oldLine === 0 && newLine === 0) continue
+
+      if (line.startsWith('-')) {
+        if (pendingAdditions.length > 0) flushSplitChanges()
+        removed += 1
+        pendingRemovals.push({ lineNumber: oldLine++, code: line.slice(1) })
+      } else if (line.startsWith('+')) {
+        added += 1
+        pendingAdditions.push({ lineNumber: newLine++, code: line.slice(1) })
+      } else if (line.startsWith('\\')) {
+        flushSplitChanges()
+        const metaRow = document.createElement('div')
+        metaRow.className = 'git-diff-row meta'
+        const codeCol = document.createElement('span')
+        codeCol.className = 'git-diff-code'
+        codeCol.textContent = line
+        metaRow.append(codeCol)
+        table.append(metaRow)
+      } else {
+        flushSplitChanges()
+        const text = line.startsWith(' ') ? line.slice(1) : line
+        const leftNo = oldLine > 0 ? oldLine++ : null
+        const rightNo = newLine > 0 ? newLine++ : null
+        const splitRow = document.createElement('div')
+        splitRow.className = 'git-diff-split-row ctx'
+        splitRow.append(
+          createSplitSide('left', 'ctx', leftNo, ' ', text),
+          createSplitSide('right', 'ctx', rightNo, ' ', text),
+        )
+        table.append(splitRow)
+      }
     }
+    flushSplitChanges()
+  } else {
+    for (const line of lines) {
+      if (isMetadataHeaderLine(line)) continue
 
-    row.append(oldCol, newCol, signCol, codeCol)
-    table.append(row)
+      const hunkMatch = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/)
+      if (hunkMatch) {
+        oldLine = Number(hunkMatch[1]) || 1
+        newLine = Number(hunkMatch[2]) || 1
+        const hunkRow = document.createElement('div')
+        hunkRow.className = 'git-diff-row hunk'
+        hunkRow.textContent = line
+        table.append(hunkRow)
+        continue
+      }
+
+      if (line === '' && oldLine === 0 && newLine === 0) continue
+
+      const row = document.createElement('div')
+      const oldCol = document.createElement('span')
+      oldCol.className = 'git-diff-ln'
+      const newCol = document.createElement('span')
+      newCol.className = 'git-diff-ln'
+      const signCol = document.createElement('span')
+      signCol.className = 'git-diff-sign'
+      const codeCol = document.createElement('span')
+      codeCol.className = 'git-diff-code'
+
+      if (line.startsWith('+')) {
+        added += 1
+        row.className = 'git-diff-row add'
+        oldCol.textContent = ''
+        newCol.textContent = String(newLine++)
+        signCol.textContent = '+'
+        appendHighlightedCodeTokens(codeCol, line.slice(1))
+      } else if (line.startsWith('-')) {
+        removed += 1
+        row.className = 'git-diff-row del'
+        oldCol.textContent = String(oldLine++)
+        newCol.textContent = ''
+        signCol.textContent = '-'
+        appendHighlightedCodeTokens(codeCol, line.slice(1))
+      } else if (line.startsWith('\\')) {
+        row.className = 'git-diff-row meta'
+        codeCol.textContent = line
+      } else {
+        row.className = 'git-diff-row ctx'
+        oldCol.textContent = oldLine > 0 ? String(oldLine++) : ''
+        newCol.textContent = newLine > 0 ? String(newLine++) : ''
+        signCol.textContent = ' '
+        appendHighlightedCodeTokens(codeCol, line.startsWith(' ') ? line.slice(1) : line)
+      }
+
+      row.append(oldCol, newCol, signCol, codeCol)
+      table.append(row)
+    }
   }
 
   const addBadge = document.createElement('span')
@@ -698,5 +969,36 @@ function renderStructuredGitDiff(container: HTMLElement, rawDiff: string): void 
   delBadge.className = 'git-diff-stat-del'
   delBadge.textContent = `-${formatNumber(removed)}`
   summaryBar.append(addBadge, delBadge)
+
+  if (filePath) {
+    const fileBadge = document.createElement('span')
+    fileBadge.className = 'git-diff-file-path'
+    fileBadge.textContent = filePath
+    fileBadge.title = filePath
+    summaryBar.append(fileBadge)
+  }
+
+  const modeSwitch = document.createElement('div')
+  modeSwitch.className = 'git-diff-mode-switch'
+  modeSwitch.setAttribute('role', 'group')
+  modeSwitch.setAttribute('aria-label', 'Diff view mode')
+  for (const mode of ['unified', 'split'] as const) {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = `git-diff-mode-btn${viewMode === mode ? ' active' : ''}`
+    btn.dataset.diffMode = mode
+    btn.setAttribute('aria-pressed', String(viewMode === mode))
+    btn.textContent = mode === 'unified' ? 'Unified' : 'Split'
+    btn.addEventListener('click', event => {
+      event.stopPropagation()
+      if (viewMode === mode) return
+      writeSavedGitDiffViewMode(mode)
+      renderStructuredGitDiff(container, rawDiff, filePath, mode)
+    })
+    modeSwitch.append(btn)
+  }
+  summaryBar.append(modeSwitch)
+
   container.append(summaryBar, table)
+  return container
 }

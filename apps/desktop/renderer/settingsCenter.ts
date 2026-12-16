@@ -2,7 +2,7 @@ import './settingsCenter.css'
 import { RenderLifetime } from '@fluxagent/renderer'
 import type { WorkbenchSettingsSnapshot, WorkbenchSettingsUpdate, WorkbenchMemorySnapshot, WorkbenchWorkPackSnapshot } from '@fluxagent/workbench'
 import type { DesktopWorkbenchSnapshot } from '../desktopTypes'
-import type { ComputerSystemSnapshot } from '@fluxos/contracts'
+import type { ComputerSystemSnapshot } from '@fluxagent/presentation'
 import { DEFAULT_SANDBOX_CONFIG, normalizeDomainList, normalizeSandboxConfig, normalizeSandboxNetworkMode } from '@fluxos/contracts/sandboxTypes'
 import { presentDesktopError } from './conversationRendering'
 import { createSettingsUpdate } from './desktopSettingsUpdate'
@@ -38,8 +38,8 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
   overlay.hidden = true
   overlay.setAttribute('role', 'dialog')
   overlay.setAttribute('aria-modal', 'true')
-  overlay.setAttribute('aria-label', `FluxAgent ${t('settings.title')}`)
-  overlay.innerHTML = `<div class="preferences-titlebar" aria-hidden="true"></div><aside class="preferences-sidebar"><button class="preferences-back" type="button">${glyph('back')}<span>${t('settings.backToWorkbench')}</span><kbd>Esc</kbd></button><h1>${t('settings.title')}</h1><label class="preferences-search">${glyph('search')}<input type="search" placeholder="${t('settings.search')}" aria-label="${t('settings.search')}"><kbd>⌘ F</kbd></label><nav aria-label="${t('settings.categories')}"></nav><div class="preferences-brand">FluxAgent <span>v${desktopPackage.version}</span></div></aside><main class="preferences-main"><header class="preferences-header"><div class="preferences-header-rail"><div class="preferences-heading-copy"><h2 id="preferences-heading"></h2><p id="preferences-description"></p></div><div class="preferences-header-actions"><span class="preferences-status" role="status" aria-live="polite"></span><button class="preferences-close" type="button" aria-label="${t('settings.close')}">${glyph('close')}</button></div></div></header><div class="preferences-scroll" tabindex="-1"><p class="preferences-feedback" role="alert" hidden></p><div class="preferences-content"></div></div></main>`
+  overlay.setAttribute('aria-label', `KaiLoong Harness ${t('settings.title')}`)
+  overlay.innerHTML = `<div class="preferences-titlebar" aria-hidden="true"></div><aside class="preferences-sidebar"><button class="preferences-back" type="button">${glyph('back')}<span>${t('settings.backToWorkbench')}</span><kbd>Esc</kbd></button><h1>${t('settings.title')}</h1><label class="preferences-search">${glyph('search')}<input type="search" placeholder="${t('settings.search')}" aria-label="${t('settings.search')}"><kbd>⌘ F</kbd></label><nav aria-label="${t('settings.categories')}"></nav><div class="preferences-brand">KaiLoong Harness <span>v${desktopPackage.version}</span></div></aside><main class="preferences-main"><header class="preferences-header"><div class="preferences-header-rail"><div class="preferences-heading-copy"><h2 id="preferences-heading"></h2><p id="preferences-description"></p></div><div class="preferences-header-actions"><span class="preferences-status" role="status" aria-live="polite"></span><button class="preferences-close" type="button" aria-label="${t('settings.close')}">${glyph('close')}</button></div></div></header><div class="preferences-scroll" tabindex="-1"><p class="preferences-feedback" role="alert" hidden></p><div class="preferences-content"></div></div></main>`
   app.append(overlay)
   const content = overlay.querySelector<HTMLElement>('.preferences-content')!
   const scroll = overlay.querySelector<HTMLElement>('.preferences-scroll')!
@@ -75,6 +75,7 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
   let remoteDraft: { clientUrl: string; publicEndpoint: string } | null = null
   let memoryDraft = ''
   let memorySearch = ''
+  let memoryFilter: 'all' | 'pinned' | 'project' | 'global' | 'rules' = 'all'
   let memorySearchGeneration = 0
   let memorySearchTimer: ReturnType<typeof setTimeout> | undefined
   const apiConnections = createCustomApiConnections({
@@ -254,7 +255,9 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
         ? `<span class="setting-badge is-success">${t('settings.sandboxStatusSeatbelt')}</span>`
         : sbStatus?.available && sbStatus.backend === 'linux-bwrap'
           ? `<span class="setting-badge is-success">${t('settings.sandboxStatusBwrap')}</span>`
-          : `<span class="setting-badge">${t('settings.sandboxStatusUnavailable')}</span>`
+          : sbStatus?.available && sbStatus.backend === 'windows-restricted'
+            ? `<span class="setting-badge is-success">Windows Restricted</span>`
+            : `<span class="setting-badge">${t('settings.sandboxStatusUnavailable')}</span>`
     const domainsValue = sandboxDomainsDraft ?? sandbox.network.allowedDomains.join(', ')
     const domainsEditor = sandbox.network.mode === 'allowlist'
       ? `<div class="setting-editor" data-setting-row="sandboxAllowedDomains"><label for="setting-sandboxAllowedDomains">${t('settings.sandboxAllowedDomains')}</label><p>${t('settings.sandboxAllowedDomainsDescription')}</p><form data-form="sandbox-domains"><textarea class="ui-textarea" id="setting-sandboxAllowedDomains" rows="3" maxlength="8000" placeholder="registry.npmjs.org, *.npmjs.org, github.com">${escape(domainsValue)}</textarea><div class="setting-editor-footer"><small>${escape(String(sandbox.network.allowedDomains.length))}</small><button class="ui-button preferences-primary" type="submit">${t('settings.saveDomains')}</button></div></form></div>`
@@ -270,67 +273,161 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
         + domainsEditor)
       + group(t('settings.project'), row('gitEnabled', t('settings.gitIntegration'), t('settings.gitIntegrationDescription'), toggle('gitEnabled', settings!.gitEnabled)))
   }
+  function telemetryStrip(cells: ReadonlyArray<[string, string, string?]>) {
+    return `<dl class="geek-telemetry-strip">${cells.map(([label, value, state]) => `<div><dt>${escape(label)}</dt><dd${state ? ` data-state="${state}"` : ''}>${state ? '<i></i>' : ''}<span>${escape(value)}</span></dd></div>`).join('')}</dl>`
+  }
+  function statusPill(label: string, tone: 'online' | 'busy' | 'error' | 'idle') {
+    return `<span class="geek-status-pill is-${tone}"><i></i><span>${escape(label)}</span></span>`
+  }
   function memoryPage() {
-    const items = memories!.items.filter(item => item.status === 'active' && (!memorySearch.trim()
-      || `${item.text} ${item.tags.join(' ')}`.toLocaleLowerCase(getLocale()).includes(memorySearch.toLocaleLowerCase(getLocale()))))
+    const activeAll = memories!.items.filter(item => item.status === 'active')
+    const query = memorySearch.trim().toLocaleLowerCase(getLocale())
+    const matchesFilter = (item: WorkbenchMemorySnapshot['items'][number]) => {
+      if (memoryFilter === 'pinned') return Boolean(item.pinned)
+      if (memoryFilter === 'rules') return Boolean(item.readOnly)
+      if (memoryFilter === 'global') return item.scope === 'global' && !item.readOnly
+      if (memoryFilter === 'project') return (item.scope === 'workspace_private' || item.scope === 'workspace_shared') && !item.readOnly
+      return true
+    }
+    const items = activeAll.filter(item => matchesFilter(item) && (!query
+      || `${item.text} ${item.tags.join(' ')}`.toLocaleLowerCase(getLocale()).includes(query)))
     const sourceDetails = (refs: WorkbenchMemorySnapshot['items'][number]['evidence']) => refs.length ? `<details class="setting-memory-sources"><summary>${t('settings.viewEvidence', { count: refs.length })}</summary>${refs.map(ref => `<div class="setting-memory-source"><p>${escape(ref.quote || ref.path || t('settings.conversationRecord'))}</p>${ref.conversationId ? `<button class="ui-button" type="button" data-memory-conversation="${escape(ref.conversationId)}">${t('settings.openConversation')}</button>` : ''}</div>`).join('')}</details>` : ''
     const scopes: Record<string, string> = { global: t('settings.memoryScope.global'), workspace_private: t('settings.memoryScope.private'), workspace_shared: t('settings.memoryScope.shared'), conversation: t('settings.memoryScope.conversation') }
     // Rule-file memories are parsed from AGENTS.md / CLAUDE.md and friends: they have no
     // store to write to, so offering pin/remove there only produced "Memory not found".
     const memoryItem = (item: WorkbenchMemorySnapshot['items'][number]) => {
       const file = item.readOnly ? item.evidence.find(ref => ref.kind === 'file')?.path || item.source : ''
-      const scope = escape(scopes[item.scope]) + (item.scope === 'workspace_shared' ? ` · ${t('settings.visibleToProjectMembers')}` : '') + (file ? ` · ${t('settings.memoryFromFile', { source: escape(file) })}` : '')
-      return `<article data-memory-item><p>${escape(item.text)}</p>${sourceDetails(item.evidence)}<footer><small>${scope}</small>${item.readOnly ? '' : `<div><button class="ui-button" type="button" data-memory-pin="${escape(item.id)}" aria-pressed="${item.pinned}">${item.pinned ? t('settings.unpin') : t('settings.pin')}</button><button class="ui-button" type="button" data-memory-remove="${escape(item.id)}">${t('settings.remove')}</button></div>`}</footer></article>`
+      const badges = [
+        item.pinned ? `<span class="geek-micro-pill is-accent">${t('settings.memory.pinnedBadge')}</span>` : '',
+        `<span class="geek-micro-pill">${escape(scopes[item.scope] || item.scope)}</span>`,
+        item.scope === 'workspace_shared' ? `<span class="geek-micro-pill">${t('settings.visibleToProjectMembers')}</span>` : '',
+        file ? `<code class="geek-micro-pill is-code">${escape(file.split(/[\\/]/).pop() || file)}</code>` : '',
+        item.kind ? `<code class="geek-micro-pill">${escape(item.kind.toUpperCase())}</code>` : '',
+      ].filter(Boolean).join('')
+      const actions = item.readOnly
+        ? `<span class="geek-readonly-hint">${t('settings.memoryFromFile', { source: escape(file.split(/[\\/]/).pop() || file) })}</span>`
+        : `<div class="geek-memory-actions"><button class="ui-button" type="button" data-memory-pin="${escape(item.id)}" aria-pressed="${item.pinned}">${item.pinned ? t('settings.unpin') : t('settings.pin')}</button><button class="ui-button" type="button" data-memory-remove="${escape(item.id)}">${t('settings.remove')}</button></div>`
+      return `<article class="geek-memory-card${item.pinned ? ' is-pinned' : ''}${item.readOnly ? ' is-readonly' : ''}" data-memory-item><header class="geek-memory-head"><div class="geek-memory-badges">${badges}</div>${actions}</header><p>${escape(item.text)}</p>${sourceDetails(item.evidence)}</article>`
     }
     const maintenance = memories!.maintenance
     const policy = maintenance?.policy
+    const telemetry = telemetryStrip([
+      [t('settings.memory.activeCount'), formatNumber(activeAll.length)],
+      [t('settings.memory.injectionBudget'), `~${formatNumber(memories!.injectionTokens)} tok`],
+      [t('settings.memory.dailyQuota'), `${maintenance?.callsToday ?? 0} / ${policy?.maxCallsPerDay ?? 0}`],
+    ])
+    const scopeBar = memories!.workspacePath
+      ? `<div class="geek-scope-bar">${glyph('folder')}<span>${t('settings.memory.workspaceScope')}</span><code>${escape(memories!.workspacePath)}</code></div>`
+      : ''
+    const filterButtons = ([
+      ['all', t('settings.memory.filterAll'), activeAll.length],
+      ['pinned', t('settings.memory.filterPinned'), activeAll.filter(i => i.pinned).length],
+      ['project', t('settings.memory.filterProject'), activeAll.filter(i => (i.scope === 'workspace_private' || i.scope === 'workspace_shared') && !i.readOnly).length],
+      ['global', t('settings.memory.filterGlobal'), activeAll.filter(i => i.scope === 'global' && !i.readOnly).length],
+      ['rules', t('settings.memory.filterRules'), activeAll.filter(i => i.readOnly).length],
+    ] as const).map(([id, label, count]) => `<button type="button" class="geek-filter-pill" data-memory-filter="${id}" aria-pressed="${memoryFilter === id}"><span>${escape(label)}</span><code>${count}</code></button>`).join('')
+    const history = memories!.history ?? []
+    const historyView = memorySearch.trim() ? `<section class="setting-memory-history"><h3>${t('settings.historyMatches')}</h3>${history.length ? history.map(hit => `<article class="setting-memory-summary"><strong>${escape(hit.title)}</strong><small>${formatDateTime(hit.updatedAt)}${hit.workspaceId && policy?.crossProjectHistory ? ` · ${t('settings.includesCrossProjectSearch')}` : ''}</small><p>${escape(hit.text)}</p><button class="ui-button" type="button" data-memory-conversation="${escape(hit.conversationId)}">${t('settings.openConversation')}</button></article>`).join('') : `<p class="preferences-description">${t('settings.noHistoryMatch')}</p>`}</section>` : ''
+    const savedSection = `<div class="setting-section-heading" data-setting-row="memories"><h3>${t('settings.savedMemories')} <span>${formatNumber(items.length)}</span></h3><button class="ui-button" type="button" data-action="retry">${glyph('refresh')}${t('settings.refresh')}</button></div><div class="geek-memory-toolbar"><label class="geek-search-box">${glyph('search')}<input class="setting-list-search" data-memory-search type="search" placeholder="${t('settings.searchMemory')}" aria-label="${t('settings.searchMemory')}" value="${escape(memorySearch)}"></label><div class="geek-filter-bar" role="group">${filterButtons}</div></div>${historyView}${memories!.warnings.map(warning => `<p class="preferences-notice">${escape(warning)}</p>`).join('')}<div class="setting-memory-list">${items.map(memoryItem).join('') || `<p class="preferences-empty">${activeAll.length ? t('settings.noMatchingMemories') : t('settings.noMemories')}</p>`}</div><p class="preferences-empty" data-memory-empty hidden>${t('settings.noMatchingMemories')}</p>${removedMemory ? `<div class="setting-undo">${t('settings.memoryRemoved')}<button class="ui-button" type="button" data-action="restore-memory">${t('settings.undo')}</button></div>` : ''}`
+    const addSection = group(t('settings.addMemory'), `<form class="setting-editor" data-form="memory"><label for="setting-memory-text">${t('settings.memoryContent')}</label><textarea class="ui-textarea" id="setting-memory-text" rows="3" maxlength="8000" required placeholder="${t('settings.memoryContentPlaceholder')}">${escape(memoryDraft)}</textarea><div class="setting-editor-footer"><select class="ui-select" aria-label="${t('settings.memoryScope')}" name="scope"><option value="workspace_private">${t('settings.memoryScope.private')}</option><option value="global">${t('settings.memoryScope.global')}</option></select><button class="ui-button preferences-primary" type="submit">${t('settings.add')}</button></div></form>`)
+    const summaries = maintenance?.summaries ?? []
+    const summaryView = group(t('settings.memorySummaries'), (summaries.length ? summaries.slice(-8).reverse().map(summary => `<article class="setting-memory-summary"><div class="setting-memory-summary-head"><strong>${escape(summary.title)}</strong><code>${escape(formatDateTime(summary.updatedAt))}</code></div><p>${escape(summary.text)}</p>${sourceDetails(summary.evidence)}</article>`).join('') : `<p class="preferences-empty">${t('settings.memorySummaryEmpty')}</p>`)
+      + (maintenance?.lastError ? `<p class="preferences-notice">${t('settings.lastOrganizationIncomplete', { error: escape(maintenance.lastError) })}</p>` : ''))
     const controls = policy ? group(t('settings.continuityMemory'),
       row('referenceHistory', t('settings.referenceHistory'), t('settings.referenceHistoryDescription'), toggle('referenceHistory', policy.referenceHistory))
       + row('crossProjectHistory', t('settings.crossProjectHistory'), t('settings.crossProjectHistoryDescription'), toggle('crossProjectHistory', policy.crossProjectHistory))
       + row('backgroundConsolidation', t('settings.backgroundMemory'), t('settings.backgroundMemoryDescription'), toggle('backgroundConsolidation', policy.backgroundConsolidation))
       + row('memoryDailyLimit', t('settings.dailyMemoryLimit'), t('settings.callsToday', { count: maintenance?.callsToday ?? 0 }), select('memoryDailyLimit', String(policy.maxCallsPerDay), [['0', t('settings.pauseOrganization')], ['5', t('settings.times', { count: 5 })], ['20', t('settings.times', { count: 20 })], ['50', t('settings.times', { count: 50 })], ['100', t('settings.times', { count: 100 })]]))
-      + row('continuumEnabled', t('settings.continuumMemory'), t('settings.continuumMemoryDescription'), toggle('continuumEnabled', policy.continuumEnabled))
-      + row('continuumNarrative', t('settings.continuumNarrative'), t('settings.continuumNarrativeDescription'), toggle('continuumNarrative', policy.continuumNarrative))
-      + row('continuumDailyLimit', t('settings.continuumDailyLimit'), t('settings.continuumCallsToday', { count: memories!.continuum?.callsToday ?? 0 }), select('continuumDailyLimit', String(policy.maxContinuumCallsPerDay), [['0', t('settings.pauseOrganization')], ['5', t('settings.times', { count: 5 })], ['10', t('settings.times', { count: 10 })], ['50', t('settings.times', { count: 50 })]]))
     ) : `<p class="preferences-notice">${t('settings.selectProjectForMemory')}</p>`
-    const summaries = maintenance?.summaries ?? []
-    const summaryView = group(t('settings.memorySummaries'), (summaries.length ? summaries.slice(-8).reverse().map(summary => `<article class="setting-memory-summary"><strong>${escape(summary.title)}</strong><p>${escape(summary.text)}</p><small>${t('settings.updatedAt', { date: formatDateTime(summary.updatedAt) })}</small>${sourceDetails(summary.evidence)}</article>`).join('') : `<p class="preferences-empty">${t('settings.memorySummaryEmpty')}</p>`)
-      + (maintenance?.lastError ? `<p class="preferences-notice">${t('settings.lastOrganizationIncomplete', { error: escape(maintenance.lastError) })}</p>` : ''))
-    const history = memories!.history ?? []
-    const historyView = memorySearch.trim() ? `<section class="setting-memory-history"><h3>${t('settings.historyMatches')}</h3>${history.length ? history.map(hit => `<article class="setting-memory-summary"><strong>${escape(hit.title)}</strong><small>${formatDateTime(hit.updatedAt)}${hit.workspaceId && policy?.crossProjectHistory ? ` · ${t('settings.includesCrossProjectSearch')}` : ''}</small><p>${escape(hit.text)}</p><button class="ui-button" type="button" data-memory-conversation="${escape(hit.conversationId)}">${t('settings.openConversation')}</button></article>`).join('') : `<p class="preferences-description">${t('settings.noHistoryMatch')}</p>`}</section>` : ''
-    return controls + summaryView + `<div class="setting-section-heading" data-setting-row="memories"><h3>${t('settings.savedMemories')} <span>${formatNumber(items.length)}</span></h3><button class="ui-button" type="button" data-action="retry">${glyph('refresh')}${t('settings.refresh')}</button></div><p class="preferences-description">${t('settings.memoryDescription')}</p><input class="ui-input setting-list-search" data-memory-search type="search" placeholder="${t('settings.searchMemory')}" aria-label="${t('settings.searchMemory')}" value="${escape(memorySearch)}">${historyView}${memories!.warnings.map(warning => `<p class="preferences-notice">${escape(warning)}</p>`).join('')}<div class="setting-memory-list">${items.map(memoryItem).join('') || `<p class="preferences-empty">${t('settings.noMemories')}</p>`}</div><p class="preferences-empty" data-memory-empty hidden>${t('settings.noMatchingMemories')}</p>${removedMemory ? `<div class="setting-undo">${t('settings.memoryRemoved')}<button class="ui-button" type="button" data-action="restore-memory">${t('settings.undo')}</button></div>` : ''}${group(t('settings.addMemory'), `<form class="setting-editor" data-form="memory"><label for="setting-memory-text">${t('settings.memoryContent')}</label><textarea class="ui-textarea" id="setting-memory-text" rows="3" maxlength="8000" required placeholder="${t('settings.memoryContentPlaceholder')}">${escape(memoryDraft)}</textarea><div class="setting-editor-footer"><select class="ui-select" aria-label="${t('settings.memoryScope')}" name="scope"><option value="workspace_private">${t('settings.memoryScope.private')}</option><option value="global">${t('settings.memoryScope.global')}</option></select><button class="ui-button preferences-primary" type="submit">${t('settings.add')}</button></div></form>`)}>`
+    return telemetry + scopeBar + savedSection + addSection + summaryView + controls
   }
   function extensionsPage() {
     const mcpStatus: Record<string, string> = { connected: t('settings.connected'), connecting: t('settings.connecting'), disabled: t('settings.notEnabled'), disconnected: t('settings.notConnected'), error: t('settings.connectionFailed'), closed: t('settings.closed') }
-    return `<div class="setting-section-heading" data-setting-row="skills"><h3>${t('settings.installedSkillsAndExtensions')}</h3><button class="ui-button" type="button" data-action="import-plugin">${glyph('plugin')}${t('settings.importLocalPlugin')}</button></div>${packs!.warnings.map(warning => `<p class="preferences-notice">${escape(warning)}</p>`).join('')}<div class="setting-catalog">${packs!.installed.map(pack => `<div><span class="setting-catalog-icon">${glyph('plugin')}</span><div><strong>${escape(pack.name)}</strong><p>${escape(pack.description)}</p><small>${escape(pack.publisher)} · ${escape(pack.version)}${pack.error ? ` · ${escape(pack.error)}` : ''}</small></div>${pack.supportsToggle ? `<button class="setting-toggle" role="switch" aria-checked="${pack.enabled}" aria-label="${t('settings.enableItem', { name: escape(pack.name) })}" data-pack-toggle="${escape(pack.id)}"><span></span></button>` : `<span class="setting-badge">${t('settings.localSkill')}</span>`}</div>`).join('') || `<p class="preferences-empty">${t('settings.noExtensions')}</p>`}</div><div class="setting-section-heading" data-setting-row="mcp"><h3>${t('settings.mcpConnections')}</h3><button class="ui-button" type="button" data-action="retry">${glyph('refresh')}${t('settings.refresh')}</button></div>${projectMcpTrust()}<div class="setting-catalog">${settings!.mcpServers.map(server => `<div><span class="setting-catalog-icon">${glyph('plugin')}</span><div><strong>${escape(server.displayName || server.name)}</strong><p>${escape(server.description || t('settings.toolsCount', { count: server.tools.length }))}</p><small>${escape(mcpStatus[server.status] || t('common.unknown'))}${server.error ? ` · ${escape(server.error)}` : ''}</small></div>${server.enabled ? `<button class="ui-button" type="button" data-mcp-connect="${escape(server.name)}">${t('settings.reconnect')}</button>` : ''}</div>`).join('') || `<p class="preferences-empty">${t('settings.noMcpConnections')}</p>`}</div>`
+    const mcpTone = (state: string): 'online' | 'busy' | 'error' | 'idle' => state === 'connected' ? 'online' : state === 'connecting' ? 'busy' : state === 'error' ? 'error' : 'idle'
+    const connectedCount = settings!.mcpServers.filter(server => server.status === 'connected').length
+    const mountedTools = settings!.mcpServers.reduce((sum, server) => sum + server.tools.length, 0)
+    const packNames = new Set(packs!.installed.map(pack => pack.name))
+    const extraSkills = settings!.skills.filter(skill => !packNames.has(skill.name))
+    const strip = telemetryStrip([
+      [t('settings.ext.mcpOnline'), `${connectedCount} / ${settings!.mcpServers.length}`, connectedCount > 0 ? 'online' : undefined],
+      [t('settings.ext.toolsMounted'), formatNumber(mountedTools)],
+      [t('settings.ext.packsLoaded'), formatNumber(packs!.installed.length + extraSkills.length)],
+    ])
+    const mcpList = settings!.mcpServers.map(server => {
+      const transport = server.url ? 'HTTP/SSE' : server.command ? 'STDIO' : 'BUILTIN'
+      const commandLine = server.url || [server.command, ...(server.args || [])].filter(Boolean).join(' ')
+      const envLine = server.envKeys.length ? `<div class="geek-env-row"><span>${t('settings.ext.envVars')}</span>${server.envKeys.map(key => `<code>${escape(key)}</code>`).join('')}</div>` : ''
+      const toolsDrawer = server.tools.length
+        ? `<details class="geek-mcp-tools"><summary>${t('settings.ext.viewTools', { count: server.tools.length })}</summary><div class="geek-tool-cloud">${server.tools.map(tool => `<code class="geek-tool-chip" title="${escape(tool.description || tool.name)}">${escape(tool.name)}</code>`).join('')}</div></details>`
+        : ''
+      return `<article class="geek-mcp-card"><div class="geek-mcp-main"><span class="setting-catalog-icon">${glyph(server.url ? 'globe' : 'terminal')}</span><div class="geek-mcp-copy"><div class="geek-mcp-title-row"><strong>${escape(server.displayName || server.name)}</strong><code>${escape(server.name)}</code>${statusPill(mcpStatus[server.status] || t('common.unknown'), mcpTone(server.status))}<span class="geek-micro-pill">${transport}</span><span class="geek-micro-pill">${t('settings.toolsCount', { count: server.tools.length })}</span></div>${server.description ? `<p>${escape(server.description)}</p>` : ''}${commandLine ? `<code class="geek-code-strip">${escape(commandLine)}</code>` : ''}${envLine}${server.error ? `<p class="geek-inline-error">${escape(server.error)}</p>` : ''}${toolsDrawer}</div>${server.enabled ? `<button class="ui-button" type="button" data-mcp-connect="${escape(server.name)}">${t('settings.reconnect')}</button>` : ''}</div></article>`
+    }).join('') || `<p class="preferences-empty">${t('settings.noMcpConnections')}</p>`
+    const packsList = packs!.installed.map(pack => `<article class="geek-pack-card"><span class="setting-catalog-icon">${glyph('plugin')}</span><div class="geek-mcp-copy"><div class="geek-mcp-title-row"><strong>${escape(pack.name)}</strong><code class="geek-micro-pill">v${escape(pack.version)}</code><span class="geek-micro-pill">${escape(pack.publisher)}</span></div><p>${escape(pack.description)}</p>${pack.error ? `<p class="geek-inline-error">${escape(pack.error)}</p>` : ''}</div>${pack.supportsToggle ? `<button class="setting-toggle" role="switch" aria-checked="${pack.enabled}" aria-label="${t('settings.enableItem', { name: escape(pack.name) })}" data-pack-toggle="${escape(pack.id)}"><span></span></button>` : `<span class="geek-micro-pill">${t('settings.localSkill')}</span>`}</article>`).join('')
+    const skillsList = extraSkills.map(skill => `<article class="geek-pack-card"><span class="setting-catalog-icon">${glyph('code')}</span><div class="geek-mcp-copy"><div class="geek-mcp-title-row"><strong>${escape(skill.name)}</strong><span class="geek-micro-pill">${t('settings.localSkill')}</span></div>${skill.description ? `<p>${escape(skill.description)}</p>` : ''}</div></article>`).join('')
+    return `${strip}<div class="setting-section-heading" data-setting-row="mcp"><h3>${t('settings.mcpConnections')} <span>${settings!.mcpServers.length}</span></h3><button class="ui-button" type="button" data-action="retry">${glyph('refresh')}${t('settings.refresh')}</button></div>${projectMcpTrust()}<div class="setting-catalog">${mcpList}</div><div class="setting-section-heading" data-setting-row="skills"><h3>${t('settings.installedSkillsAndExtensions')} <span>${packs!.installed.length + extraSkills.length}</span></h3><button class="ui-button" type="button" data-action="import-plugin">${glyph('plugin')}${t('settings.importLocalPlugin')}</button></div>${packs!.warnings.map(warning => `<p class="preferences-notice">${escape(warning)}</p>`).join('')}<div class="setting-catalog">${packsList + skillsList || `<p class="preferences-empty">${t('settings.noExtensions')}</p>`}</div>`
   }
-  /** Repository-defined MCP servers are listed with what they would run before the user trusts them. */
+  /** Repository-defined execution config (MCP servers, hooks, execPolicy) is listed before the user trusts it. */
   function projectMcpTrust() {
     const project = settings!.projectMcp
     const errors = project.errors.map(error => `<p class="preferences-notice">${escape(t('settings.mcpSettingsError', { error }))}</p>`).join('')
-    if (!project.untrusted.length || !project.digest) return errors
-    const servers = project.untrusted.map(server => `<p><strong>${escape(server.name)}</strong> · <code>${escape(server.url || [server.command, ...(server.args || [])].filter(Boolean).join(' '))}</code></p>`).join('')
-    return `${errors}<div class="preferences-notice" data-setting-row="mcp-trust"><p><strong>${t('settings.projectMcpUntrusted')}</strong></p><p>${t('settings.projectMcpUntrustedBody')}</p>${servers}<button class="ui-button" type="button" data-mcp-trust="${escape(project.digest)}">${t('settings.trustProjectMcp')}</button></div>`
+    if (!project.digest) return errors
+    const servers = project.untrusted.map(server => `<div class="geek-trust-server"><strong>${escape(server.name)}</strong><code class="geek-code-strip">${escape(server.url || [server.command, ...(server.args || [])].filter(Boolean).join(' '))}</code></div>`).join('')
+    const bundleItems = [
+      project.hasHooks ? `<div class="geek-trust-server"><strong>hooks</strong><code class="geek-code-strip">${escape(`${project.hookRuleCount ?? 1} rule(s)`)}</code></div>` : '',
+      project.hasExecPolicy ? `<div class="geek-trust-server"><strong>execpolicy</strong><code class="geek-code-strip">${escape(`${project.execPolicyRuleCount ?? 1} rule(s)`)}</code></div>` : '',
+    ].join('')
+    if (!servers && !bundleItems) return errors
+    return `${errors}<div class="preferences-notice geek-trust-card" data-setting-row="mcp-trust"><div class="geek-trust-copy"><strong>${t('settings.projectMcpUntrusted')}</strong><p>${t('settings.projectMcpUntrustedBody')}</p>${servers}${bundleItems}</div><button class="ui-button preferences-primary" type="button" data-mcp-trust="${escape(project.digest)}">${t('settings.trustProjectMcp')}</button></div>`
   }
   function computerPage() {
     const definitions = [
-      ['screen-recording', 'screenRecording', t('settings.screenRecording'), t('settings.screenRecordingDescription')],
-      ['accessibility', 'accessibility', t('settings.accessibility'), t('settings.accessibilityDescription')],
-      ['post-event', 'postEvent', t('settings.inputControl'), t('settings.inputControlDescription')],
+      ['screen-recording', 'screenRecording', t('settings.screenRecording'), t('settings.screenRecordingDescription'), 'ScreenCaptureKit'],
+      ['accessibility', 'accessibility', t('settings.accessibility'), t('settings.accessibilityDescription'), 'AXUIElement'],
+      ['post-event', 'postEvent', t('settings.inputControl'), t('settings.inputControlDescription'), 'CGEventPost'],
     ] as const
     const labels: Record<string, string> = { granted: t('settings.permission.granted'), unknown: t('settings.permission.check'), prompt: t('settings.permission.pending'), 'not-determined': t('settings.permission.pending'), denied: t('settings.permission.denied'), restricted: t('settings.permission.restricted'), unavailable: t('common.unavailable') }
-    return `<div class="setting-section-heading"><h3>${t('settings.systemPermissions')}</h3><button class="ui-button" type="button" data-action="retry">${glyph('refresh')}${t('settings.checkAgain')}</button></div>${!computer!.available ? `<p class="preferences-notice">${t('settings.computerControlUnsupported')}</p>` : ''}<section class="setting-group" data-setting-row="computerPermissions"><div class="setting-group-rows">${definitions.map(([kind, key, title, description]) => {
+    const allGranted = definitions.every(([, key]) => computer!.permissions[key].state === 'granted')
+    const sessionState = !computer!.available
+      ? [t('common.unavailable'), 'error'] as const
+      : computer!.sessionActive
+        ? [computer!.paused ? t('settings.comp.statePaused') : t('settings.comp.stateActive'), computer!.paused ? 'busy' : 'online'] as const
+        : allGranted
+          ? [t('settings.comp.stateReady'), 'online'] as const
+          : [t('settings.comp.stateAuthNeeded'), 'busy'] as const
+    const primaryDisplay = computer!.displays?.[0]
+    const displaySpec = primaryDisplay
+      ? `${computer!.displays.length} · ${primaryDisplay.bounds.width}×${primaryDisplay.bounds.height}${primaryDisplay.scaleFactor ? ` @${primaryDisplay.scaleFactor}x` : ''}`
+      : t('settings.comp.displayCount', { count: Math.max(1, computer!.displays?.length || 1) })
+    const strip = telemetryStrip([
+      [t('settings.comp.subsystem'), `${computer!.platform} · Helper`],
+      [t('settings.comp.runtimeState'), sessionState[0], sessionState[1]],
+      [t('settings.comp.displays'), displaySpec],
+      [t('settings.comp.occlusion'), t('settings.comp.occlusionActive'), 'online'],
+    ])
+    return `${strip}<div class="setting-section-heading"><h3>${t('settings.systemPermissions')}</h3><button class="ui-button" type="button" data-action="retry">${glyph('refresh')}${t('settings.checkAgain')}</button></div>${!computer!.available ? `<p class="preferences-notice">${t('settings.computerControlUnsupported')}</p>` : ''}<section class="setting-group" data-setting-row="computerPermissions"><div class="setting-group-rows">${definitions.map(([kind, key, title, description, framework]) => {
       const permission = computer!.permissions[key]
-      return row(key, title, description, `<span class="setting-badge ${permission.state === 'granted' ? 'is-success' : ''}">${labels[permission.state] || t('common.unknown')}</span>${permission.state !== 'granted' && permission.state !== 'unavailable' ? `<button class="ui-button" type="button" data-permission="${kind}">${permission.canRequest ? t('settings.permission.authorize') : t('settings.permission.openSettings')}</button>` : ''}${permission.restartRequired ? `<small>${t('settings.restartRequired')}</small>` : ''}`)
+      const tone = permission.state === 'granted' ? 'online' : permission.state === 'denied' || permission.state === 'restricted' ? 'error' : 'busy'
+      return `<div class="setting-row setting-row--inline" data-setting-row="${key}"><div class="setting-copy"><label id="setting-label-${key}">${escape(title)} <code class="geek-framework-tag">${framework}</code></label><p id="setting-description-${key}">${escape(description)}</p></div><div class="setting-control">${statusPill(labels[permission.state] || t('common.unknown'), tone)}${permission.state !== 'granted' && permission.state !== 'unavailable' ? `<button class="ui-button" type="button" data-permission="${kind}">${permission.canRequest ? t('settings.permission.authorize') : t('settings.permission.openSettings')}</button>` : ''}${permission.restartRequired ? `<span class="geek-micro-pill is-warning">${t('settings.restartRequired')}</span>` : ''}</div></div>`
     }).join('')}</div></section><p class="preferences-description">${t('settings.permissionRefreshHint')}</p>`
   }
   function remotePage() {
     const state = remote!
-    const qr = pairing && pairing.expiresAt > Date.now() ? `<div class="setting-pairing"><img src="${escape(pairing.qrDataUrl)}" alt="${t('settings.phonePairingQr')}"><div><strong>${t('settings.scanOnPhone')}</strong><p>${t('settings.pairingCode')} <b>${escape(pairing.code)}</b></p><small>${t('settings.expiresAt', { time: formatDate(pairing.expiresAt, { hour: '2-digit', minute: '2-digit' }) })}</small></div></div>` : ''
-    return group(t('settings.mobileConnection'), row('remoteEnabled', t('settings.section.remote'), t('settings.mobileConnectionDescription'), `<button class="setting-toggle" role="switch" aria-label="${t('settings.section.remote')}" aria-checked="${state.enabled}" data-toggle="remoteEnabled" ${!state.available ? 'disabled' : ''}><span></span></button>`))
+    const formattedCode = pairing ? pairing.code.replace(/^(\d{3})(\d{3})$/, '$1 $2') : ''
+    const qr = pairing && pairing.expiresAt > Date.now() ? `<div class="setting-pairing"><div class="setting-pairing-qr"><img src="${escape(pairing.qrDataUrl)}" alt="${t('settings.phonePairingQr')}"></div><div class="setting-pairing-copy"><strong>${t('settings.scanOnPhone')}</strong><div class="setting-pairing-token"><span>${t('settings.pairingCode')}</span><code>${escape(formattedCode)}</code></div><small>${t('settings.expiresAt', { time: formatDate(pairing.expiresAt, { hour: '2-digit', minute: '2-digit', second: '2-digit' }) })}</small></div></div>` : ''
+    const strip = telemetryStrip([
+      [t('settings.rem.daemon'), state.enabled ? t('settings.rem.listening') : t('settings.rem.standby'), state.enabled ? 'online' : 'idle'],
+      [t('settings.rem.protocol'), t('settings.rem.e2eeSpec')],
+      [t('settings.rem.port'), state.enabled && state.port ? `:${state.port}` : '—'],
+      [t('settings.rem.trustedDevices'), formatNumber(state.pairedDevices.length)],
+    ])
+    const architectureCards = `<div class="geek-arch-grid"><article class="geek-arch-card"><header>${glyph('shield')}<strong>${t('settings.rem.archE2eeTitle')}</strong></header><p>${t('settings.rem.archE2eeBody')}</p></article><article class="geek-arch-card"><header>${glyph('code')}<strong>${t('settings.rem.archFingerprintTitle')}</strong></header><p>${t('settings.rem.archFingerprintBody')}</p></article><article class="geek-arch-card"><header>${glyph('phone')}<strong>${t('settings.rem.archSingleControlTitle')}</strong></header><p>${t('settings.rem.archSingleControlBody')}</p></article></div><p class="preferences-description">${t('settings.remoteAccessConfirm')}</p>`
+    const localEndpoint = state.localEndpointUrl || state.endpointUrls[0] || ''
+    return strip
+      + group(t('settings.mobileConnection'), row('remoteEnabled', t('settings.section.remote'), t('settings.mobileConnectionDescription'), `<button class="setting-toggle" role="switch" aria-label="${t('settings.section.remote')}" aria-checked="${state.enabled}" data-toggle="remoteEnabled" ${!state.available ? 'disabled' : ''}><span></span></button>`)
+        + (state.controlSession ? row('remoteControl', t('settings.connectingTo'), escape(state.controlSession.displayName), `<button class="ui-button ui-button--danger" type="button" data-action="stop-remote">${t('settings.stopControl')}</button>`) : ''))
       + (state.error ? `<p class="preferences-notice">${escape(t('settings.remoteUnavailable'))}</p>` : '')
       + (state.recoveryRequired ? `<p class="preferences-notice">${t('settings.restoreRemoteIdentity')}</p>` : '')
-      + (state.enabled ? `<div class="setting-section-heading"><h3>${t('settings.pairedDevices')}</h3><button class="ui-button" type="button" data-action="pair-device">${t('settings.generatePairingCode')}</button></div>${qr}${state.pendingPairings.map(request => `<div class="setting-device"><div><strong>${escape(request.displayName)}</strong><p>${t('settings.pairingRequest', { fingerprint: escape(request.fingerprint) })}</p><small>${t('settings.requestedCapabilities', { capabilities: escape(request.capabilities.join(getLocale() === 'zh-CN' ? '、' : ', ')) })}</small></div><button class="ui-button" type="button" data-pair-reject="${escape(request.requestId)}">${t('settings.reject')}</button><button class="ui-button" type="button" data-pair-approve="${escape(request.requestId)}">${t('settings.allowPairing')}</button></div>`).join('')}<div class="setting-catalog">${state.pairedDevices.map(device => `<div><span class="setting-catalog-icon">${glyph('phone')}</span><div><strong>${escape(device.displayName)}</strong><p>${t('settings.validUntil', { date: formatDate(device.expiresAt) })}</p></div><button class="ui-button" type="button" data-device-revoke="${escape(device.deviceId)}">${t('settings.revokePairing')}</button></div>`).join('') || `<p class="preferences-empty">${t('settings.noPairedDevices')}</p>`}</div>${state.controlSession ? row('remoteControl', t('settings.connectingTo'), escape(state.controlSession.displayName), `<button class="ui-button" type="button" data-action="stop-remote">${t('settings.stopControl')}</button>`) : ''}${group(t('settings.connectionAddress'), `<form class="setting-editor" data-form="remote"><label for="remote-client-url">${t('settings.mobilePageAddress')}</label><p>${t('settings.mobilePageAddressDescription')}</p><input class="ui-input" id="remote-client-url" data-remote-field="clientUrl" type="url" value="${escape(remoteDraft?.clientUrl ?? state.clientUrl)}" placeholder="https://…"><label for="remote-public-url">${t('settings.remoteServiceAddress')}</label><p>${t('settings.remoteServiceAddressDescription')}</p><input class="ui-input" id="remote-public-url" data-remote-field="publicEndpoint" type="url" value="${escape(remoteDraft?.publicEndpoint ?? state.publicEndpoint)}" placeholder="https://…"><div class="setting-editor-footer"><small>${escape(state.localEndpointUrl || state.endpointUrls[0] || t('settings.waitingForService'))}</small><button class="ui-button" type="submit">${t('settings.saveAddresses')}</button></div></form>`)}>` : `<p class="preferences-description">${t('settings.remoteAccessConfirm')}</p>`)
+      + (state.enabled ? `<div class="setting-section-heading"><h3>${t('settings.pairedDevices')} <span>${state.pairedDevices.length}</span></h3><button class="ui-button preferences-primary" type="button" data-action="pair-device">${t('settings.generatePairingCode')}</button></div>${qr}${state.pendingPairings.map(request => `<div class="setting-device is-pending"><div class="setting-device-copy"><div class="geek-mcp-title-row"><strong>${escape(request.displayName)}</strong><code class="geek-micro-pill is-warning">${escape(request.fingerprint)}</code></div><small>${t('settings.requestedCapabilities', { capabilities: escape(request.capabilities.join(getLocale() === 'zh-CN' ? '、' : ', ')) })}</small></div><div class="setting-device-actions"><button class="ui-button" type="button" data-pair-reject="${escape(request.requestId)}">${t('settings.reject')}</button><button class="ui-button preferences-primary" type="button" data-pair-approve="${escape(request.requestId)}">${t('settings.allowPairing')}</button></div></div>`).join('')}<div class="setting-catalog">${state.pairedDevices.map(device => `<article class="geek-pack-card"><span class="setting-catalog-icon">${glyph('phone')}</span><div class="geek-mcp-copy"><div class="geek-mcp-title-row"><strong>${escape(device.displayName)}</strong><span class="geek-micro-pill">E2EE</span></div><p>${t('settings.validUntil', { date: formatDate(device.expiresAt) })}</p></div><button class="ui-button" type="button" data-device-revoke="${escape(device.deviceId)}">${t('settings.revokePairing')}</button></article>`).join('') || `<p class="preferences-empty">${t('settings.noPairedDevices')}</p>`}</div>${group(t('settings.connectionAddress'), `<form class="setting-editor" data-form="remote"><label for="remote-client-url">${t('settings.mobilePageAddress')}</label><p>${t('settings.mobilePageAddressDescription')}</p><input class="ui-input geek-mono-input" id="remote-client-url" data-remote-field="clientUrl" type="url" value="${escape(remoteDraft?.clientUrl ?? state.clientUrl)}" placeholder="https://…" spellcheck="false"><label for="remote-public-url">${t('settings.remoteServiceAddress')}</label><p>${t('settings.remoteServiceAddressDescription')}</p><input class="ui-input geek-mono-input" id="remote-public-url" data-remote-field="publicEndpoint" type="url" value="${escape(remoteDraft?.publicEndpoint ?? state.publicEndpoint)}" placeholder="https://…" spellcheck="false"><div class="setting-editor-footer"><div class="geek-endpoint-status"><code>${escape(localEndpoint || t('settings.waitingForService'))}</code>${localEndpoint ? `<button class="ui-button" type="button" data-copy-endpoint="${escape(localEndpoint)}">${glyph('copy')}${t('settings.rem.copyEndpoint')}</button>` : ''}</div><button class="ui-button preferences-primary" type="submit">${t('settings.saveAddresses')}</button></div></form>`)}` : architectureCards)
   }
   function shortcutsPage() {
     const modifier = navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'
@@ -338,7 +435,7 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
       + `<p class="preferences-description">${t('settings.shortcutsInputHint')}</p>`
   }
   function aboutPage() {
-    return `<div class="preferences-about" data-setting-row="version"><img src="${appIcon}" alt="" width="64" height="64"><h3>FluxAgent</h3><p>${t('settings.version', { version: desktopPackage.version })}</p></div>${group(t('settings.help'), row('website', t('settings.website'), t('settings.websiteDescription'), `<button class="ui-button" type="button" data-action="website">${t('settings.openWebsite')}</button>`))}<p class="preferences-description">${t('settings.aboutDescription')}</p>`
+    return `<div class="preferences-about" data-setting-row="version"><img src="${appIcon}" alt="" width="64" height="64"><h3>KaiLoong Harness</h3><p>${t('settings.version', { version: desktopPackage.version })}</p></div>${group(t('settings.help'), row('website', t('settings.website'), t('settings.websiteDescription'), `<button class="ui-button" type="button" data-action="website">${t('settings.openWebsite')}</button>`))}<p class="preferences-description">${t('settings.aboutDescription')}</p>`
   }
   async function perform(operation: () => Promise<void>, message = t('settings.saved'), rerender = true) {
     if (busy || !isOpen()) return
@@ -437,7 +534,6 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
     if (!id) return
     const value = control.value
     if (id === 'memoryDailyLimit') { void perform(async () => { const fresh = await bridge.getSettings(false); if (!fresh.memoryPolicy) throw new Error(t('settings.memoryUnavailable')); await save({ memoryPolicy: { ...fresh.memoryPolicy, maxCallsPerDay: Number(value) } }); memories = await bridge.listMemories({ query: memorySearch }) }); return }
-    if (id === 'continuumDailyLimit') { void perform(async () => { const fresh = await bridge.getSettings(false); if (!fresh.memoryPolicy) throw new Error(t('settings.memoryUnavailable')); await save({ memoryPolicy: { ...fresh.memoryPolicy, maxContinuumCallsPerDay: Number(value) } }); memories = await bridge.listMemories({ query: memorySearch }) }); return }
     if (id === 'font' || id === 'textSize' || id === 'contentWidth') { try { saveUiPreferences({ [id]: value } as Partial<DesktopUiPreferences>); showStatus(t('settings.saved')) } catch (error) { showStatus(presentDesktopError(error), 'error') } return }
     if (id === 'interfaceLanguage') {
       try {
@@ -492,8 +588,8 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
       content.querySelector<HTMLElement>(data.theme ? `[data-theme="${data.theme}"]` : `[data-accent="${data.accent}"]`)?.focus()
       showStatus(t('settings.saved')); return
     }
-    if (data.toggle && ['referenceHistory', 'crossProjectHistory', 'backgroundConsolidation', 'continuumEnabled', 'continuumNarrative'].includes(data.toggle)) {
-      const key = data.toggle as 'referenceHistory' | 'crossProjectHistory' | 'backgroundConsolidation' | 'continuumEnabled' | 'continuumNarrative'
+    if (data.toggle && ['referenceHistory', 'crossProjectHistory', 'backgroundConsolidation'].includes(data.toggle)) {
+      const key = data.toggle as 'referenceHistory' | 'crossProjectHistory' | 'backgroundConsolidation'
       void perform(async () => { const fresh = await bridge.getSettings(false); if (!fresh.memoryPolicy) throw new Error(t('settings.memoryUnavailable')); await save({ memoryPolicy: { ...fresh.memoryPolicy, [key]: !fresh.memoryPolicy[key] } }); memories = await bridge.listMemories({ query: memorySearch }) }); return
     }
     if (data.toggle === 'completionSound') { try { saveUiPreferences({ completionSound: !readUiPreferences().completionSound }); button.setAttribute('aria-checked', String(readUiPreferences().completionSound)); showStatus(t('settings.saved')) } catch (error) { showStatus(presentDesktopError(error), 'error') } return }
@@ -503,6 +599,16 @@ export function createSettingsCenter(app: HTMLDivElement, bridge: FluxAgentDeskt
     if (data.toggle === 'sandboxAutoAllow') { const current = normalizeSandboxConfig(settings!.sandbox ?? DEFAULT_SANDBOX_CONFIG); void perform(() => save({ sandbox: { ...current, autoAllowSandboxedCommands: !current.autoAllowSandboxedCommands } })); return }
     if (data.toggle === 'sandboxAllowUnsandboxed') { const current = normalizeSandboxConfig(settings!.sandbox ?? DEFAULT_SANDBOX_CONFIG); void perform(() => save({ sandbox: { ...current, allowUnsandboxedCommands: !current.allowUnsandboxedCommands } })); return }
     if (data.toggle === 'remoteEnabled') { void perform(async () => { remote = await bridge.setRemoteEnabled(!remote!.enabled); pairing = null }); return }
+    if (data.memoryFilter) {
+      memoryFilter = data.memoryFilter as typeof memoryFilter
+      content.innerHTML = memoryPage()
+      content.querySelector<HTMLElement>(`[data-memory-filter="${memoryFilter}"]`)?.focus({ preventScroll: true })
+      return
+    }
+    if (data.copyEndpoint) {
+      void navigator.clipboard?.writeText(data.copyEndpoint).then(() => showStatus(t('settings.rem.copied'))).catch(() => {})
+      return
+    }
     if (data.memoryConversation) { const id = data.memoryConversation; close(); void options.openConversation?.(id); return }
     if (data.memoryPin) { const item = memories!.items.find(item => item.id === data.memoryPin); if (!item || item.readOnly) return; void perform(async () => { memories = await bridge.updateMemory(item.id, { pinned: !item.pinned }) }); return }
     if (data.memoryRemove) { const id = data.memoryRemove; if (memories!.items.find(item => item.id === id)?.readOnly) return; void perform(async () => { memories = await bridge.forgetMemory(id); removedMemory = id }, t('settings.memoryRemovedUndo')); return }

@@ -1,4 +1,4 @@
-import type { TaskFlowProjectionState } from '@fluxos/presentation'
+import type { TaskFlowProjectionState } from '@fluxagent/presentation'
 export interface ConversationNavigatorTaskItem {
   kind: 'input' | 'answer'
   runId: string

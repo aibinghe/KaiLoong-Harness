@@ -1,4 +1,5 @@
-import { type ChangeSummary, type ToolResult } from '@fluxos/presentation'
+import { type ChangeSummary } from '@fluxos/contracts/agentTypes'
+import { type ToolResult } from '@fluxos/contracts/agentTypes'
 import { toolActivityDefinition } from './toolActivityPresentation'
 import { getLocale, t, type MessageKey } from '@fluxagent/i18n'
 import { createElement, type ReactNode } from 'react'

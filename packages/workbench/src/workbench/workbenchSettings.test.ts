@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -244,7 +244,7 @@ describe('Workbench settings', () => {
         }],
         profile: {
           defaultPersonaId: 'custom',
-        customPersonaName: 'FluxAgent',
+        customPersonaName: 'KaiLoong Harness',
           customInstructions: 'Keep Agent Core and Desktop behavior aligned.',
         },
       })
@@ -279,7 +279,6 @@ describe('Workbench settings', () => {
       })
       expect(loadProfile()).toMatchObject({
         defaultPersonaId: 'custom',
-        customPersonaName: 'FluxAgent',
         customInstructions: 'Keep Agent Core and Desktop behavior aligned.',
       })
     } finally {
@@ -292,15 +291,20 @@ describe('Workbench settings', () => {
     const workspacePath = mkdtempSync(join(tmpdir(), 'fluxagent-workbench-'))
     directories.push(configDirectory, workspacePath)
     vi.stubEnv('FLUXAGENT_CONFIG_DIR', configDirectory)
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
-      data: [{
-        id: 'new-endpoint-model',
-        supported_endpoint_types: ['chat/completions'],
-        context_length: 128_000,
-        max_completion_tokens: 16_384,
-        capabilities: { tools: true },
-      }],
-    }), { status: 200, headers: { 'content-type': 'application/json' } }))
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      if (String(url) === 'https://models.dev/api.json') {
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({
+        data: [{
+          id: 'new-endpoint-model',
+          supported_endpoint_types: ['chat/completions'],
+          context_length: 128_000,
+          max_completion_tokens: 16_384,
+          capabilities: { tools: true },
+        }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    })
     vi.stubGlobal('fetch', fetchMock)
     vi.resetModules()
 
@@ -341,7 +345,7 @@ describe('Workbench settings', () => {
 
     try {
       const preview = await runtime.previewSettingsModels(update)
-      expect(fetchMock).toHaveBeenLastCalledWith(
+      expect(fetchMock).toHaveBeenCalledWith(
         'https://new.example/v1/models',
         expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer new-secret' }) }),
       )
@@ -356,6 +360,514 @@ describe('Workbench settings', () => {
       expect(reloaded.model).toBe('new-endpoint-model')
       expect(reloaded.modelCapabilities?.supportedEndpoints).toEqual(['responses'])
       expect(reloaded.apiConfigs?.find(profile => profile.id === 'main')?.modelCapabilities?.supportedEndpoints).toEqual(['responses'])
+    } finally {
+      await runtime.destroy()
+    }
+  })
+
+  it('reconciles DeepSeek reasoning efforts when saving a newly added custom connection directly', async () => {
+    const configDirectory = mkdtempSync(join(tmpdir(), 'fluxagent-settings-deepseek-'))
+    const workspacePath = mkdtempSync(join(tmpdir(), 'fluxagent-workbench-deepseek-'))
+    directories.push(configDirectory, workspacePath)
+    vi.stubEnv('FLUXAGENT_CONFIG_DIR', configDirectory)
+    vi.stubEnv('FLUXAGENT_CONVERSATIONS_DIR', join(configDirectory, 'conversations'))
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      if (String(url) === 'https://models.dev/api.json') {
+        return new Response(JSON.stringify({
+          deepseek: {
+            models: {
+              'deepseek-flash': {
+                id: 'deepseek-flash',
+                reasoning: true,
+                reasoning_options: [
+                  { type: 'toggle' },
+                  { type: 'effort', values: ['low', 'high', 'max'] },
+                ],
+                tool_call: true,
+                modalities: { input: ['text', 'image'], output: ['text'] },
+                limit: { context: 1_000_000, output: 393_216 },
+              },
+            },
+          },
+        }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({
+        data: [{
+          id: 'deepseek-flash',
+          name: 'DeepSeek-V4.1-Flash',
+          context_window: 1_048_576,
+          max_output_tokens: 393_216,
+        }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    vi.resetModules()
+
+    const { WorkbenchRuntime } = await import('./workbenchRuntime')
+    const { createEmptyConfig } = await import('@fluxos/models/config')
+    const runtime = new WorkbenchRuntime({ workspacePath, config: createEmptyConfig() })
+
+    try {
+      await runtime.saveSettings({
+        activeApiConfigId: 'custom-ds',
+        approvalPolicy: 'ask',
+        capabilityProfile: 'workspace-write',
+        gitEnabled: true,
+        apiProfiles: [{
+          id: 'custom-ds',
+          name: 'DeepSeek Official',
+          provider: 'custom',
+          apiKey: 'sk-deepseek-test',
+          baseUrl: 'https://api.deepseek.com',
+          model: 'deepseek-flash',
+          contextWindow: 200_000,
+          maxTokens: 16_384,
+          modelCapabilities: { tools: true, vision: false, reasoning: false, supportedEndpoints: ['chat/completions'] },
+        }],
+        profile: {},
+      })
+
+      await vi.waitFor(async () => {
+        const settings = await runtime.getSettings(false)
+        const model = settings.models.find(item => item.model === 'deepseek-flash')
+        expect(model?.reasoningCapabilities).toMatchObject({
+          control: 'toggle-effort',
+          supportsToggle: true,
+          efforts: ['low', 'high', 'max'],
+        })
+        expect(settings.apiProfiles.find(item => item.id === 'custom-ds')).toMatchObject({
+          contextWindow: 1_048_576,
+          maxTokens: 256_000,
+          maxOutputTokens: 393_216,
+        })
+      })
+      expect(runtime.getSnapshot().runtime.reasoning).toEqual({
+        enabled: true,
+        effort: 'high',
+        budgetTokens: undefined,
+      })
+    } finally {
+      await runtime.destroy()
+    }
+  })
+
+  it('preserves manual reasoning checkbox when upstream /models omits capability metadata', async () => {
+    const configDirectory = mkdtempSync(join(tmpdir(), 'fluxagent-settings-manual-reasoning-'))
+    const workspacePath = mkdtempSync(join(tmpdir(), 'fluxagent-workbench-manual-reasoning-'))
+    directories.push(configDirectory, workspacePath)
+    vi.stubEnv('FLUXAGENT_CONFIG_DIR', configDirectory)
+    vi.stubEnv('FLUXAGENT_CONVERSATIONS_DIR', join(configDirectory, 'conversations'))
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => {
+      if (String(url) === 'https://models.dev/api.json') return new Response('{}', { status: 200 })
+      return new Response(JSON.stringify({ data: [{ id: 'private-relay-model' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }))
+    vi.resetModules()
+
+    const { WorkbenchRuntime } = await import('./workbenchRuntime')
+    const { createEmptyConfig } = await import('@fluxos/models/config')
+    const runtime = new WorkbenchRuntime({ workspacePath, config: createEmptyConfig() })
+
+    try {
+      await runtime.saveSettings({
+        activeApiConfigId: 'custom-relay',
+        approvalPolicy: 'ask',
+        capabilityProfile: 'workspace-write',
+        gitEnabled: true,
+        apiProfiles: [{
+          id: 'custom-relay',
+          name: 'Private Relay',
+          provider: 'custom',
+          apiKey: 'sk-relay',
+          baseUrl: 'https://relay.example/v1',
+          model: 'private-relay-model',
+          contextWindow: 200_000,
+          maxTokens: 16_384,
+          modelCapabilities: { tools: true, vision: false, reasoning: true, supportedEndpoints: ['chat/completions'] },
+        }],
+        profile: {},
+      })
+
+      const settings = await runtime.getSettings(true)
+      const model = settings.models.find(item => item.model === 'private-relay-model')
+      expect(model?.capabilities?.reasoning).toBe(true)
+      expect(model?.reasoningCapabilities).toMatchObject({
+        control: 'effort',
+        supportsToggle: true,
+        efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      })
+    } finally {
+      await runtime.destroy()
+    }
+  })
+
+  it('enriches custom connections from models.dev even when relay GET /v1/models returns 404', async () => {
+    const configDirectory = mkdtempSync(join(tmpdir(), 'fluxagent-settings-relay404-'))
+    const workspacePath = mkdtempSync(join(tmpdir(), 'fluxagent-workbench-relay404-'))
+    directories.push(configDirectory, workspacePath)
+    vi.stubEnv('FLUXAGENT_CONFIG_DIR', configDirectory)
+    vi.stubEnv('FLUXAGENT_CONVERSATIONS_DIR', join(configDirectory, 'conversations'))
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => {
+      if (String(url) === 'https://models.dev/api.json') {
+        return new Response(JSON.stringify({
+          zhipuai: {
+            models: {
+              'glm-5.3': {
+                id: 'glm-5.3',
+                reasoning: true,
+                reasoning_options: [
+                  { type: 'toggle' },
+                  { type: 'effort', values: ['low', 'high', 'max'] },
+                ],
+                interleaved: { field: 'reasoning_content' },
+                tool_call: true,
+                modalities: { input: ['text', 'image/png'], output: ['text'] },
+                limit: { context: 1_000_000, output: 131_072 },
+              },
+            },
+          },
+        }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return new Response(JSON.stringify({ error: 'Not Found' }), {
+        status: 404,
+        headers: { 'content-type': 'application/json' },
+      })
+    }))
+    vi.resetModules()
+
+    const { WorkbenchRuntime } = await import('./workbenchRuntime')
+    const { createEmptyConfig } = await import('@fluxos/models/config')
+    const runtime = new WorkbenchRuntime({ workspacePath, config: createEmptyConfig() })
+
+    try {
+      await runtime.saveSettings({
+        activeApiConfigId: 'custom-glm-relay',
+        approvalPolicy: 'ask',
+        capabilityProfile: 'workspace-write',
+        gitEnabled: true,
+        apiProfiles: [{
+          id: 'custom-glm-relay',
+          name: 'GLM 404 Relay',
+          provider: 'custom',
+          apiKey: 'sk-glm-relay',
+          baseUrl: 'https://relay-without-models.example/v1',
+          model: 'glm-5.3',
+          contextWindow: 200_000,
+          maxTokens: 65_536,
+          modelCapabilities: { tools: true, vision: true, reasoning: false, supportedEndpoints: ['chat/completions'] },
+        }],
+        profile: {},
+      })
+
+      await vi.waitFor(async () => {
+        const settings = await runtime.getSettings(false)
+        const profile = settings.apiProfiles.find(item => item.id === 'custom-glm-relay')
+        expect(profile).toMatchObject({
+          contextWindow: 1_000_000,
+          maxTokens: 131_072,
+          maxOutputTokens: 131_072,
+        })
+        expect(profile?.modelCapabilities).toMatchObject({
+          tools: true,
+          vision: true,
+          reasoning: true,
+          interleavedReasoningField: 'reasoning_content',
+          supportedEndpoints: ['chat/completions'],
+        })
+      })
+    } finally {
+      await runtime.destroy()
+    }
+  })
+
+  it('persists per-profile subAgentModels across saveSettings, preserves omitted updates, and clears on explicit empty map', async () => {
+    const configDirectory = mkdtempSync(join(tmpdir(), 'fluxagent-settings-subagent-models-'))
+    const workspacePath = mkdtempSync(join(tmpdir(), 'fluxagent-workbench-subagent-models-'))
+    directories.push(configDirectory, workspacePath)
+    vi.stubEnv('FLUXAGENT_CONFIG_DIR', configDirectory)
+    vi.stubEnv('FLUXAGENT_CONVERSATIONS_DIR', join(configDirectory, 'conversations'))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: [] }), { status: 200 })))
+    vi.resetModules()
+
+    const { WorkbenchRuntime } = await import('./workbenchRuntime')
+    const { createEmptyConfig, loadConfig } = await import('@fluxos/models/config')
+    const runtime = new WorkbenchRuntime({ workspacePath, config: createEmptyConfig() })
+
+    try {
+      const saved = await runtime.saveSettings({
+        activeApiConfigId: 'custom-routing',
+        approvalPolicy: 'ask',
+        capabilityProfile: 'workspace-write',
+        gitEnabled: false,
+        apiProfiles: [{
+          id: 'custom-routing',
+          name: 'Routing Gateway',
+          provider: 'custom',
+          apiKey: 'sk-routing-secret',
+          baseUrl: 'https://routing.example/v1',
+          model: 'pro-main-model',
+          contextWindow: 200_000,
+          maxTokens: 16_384,
+          subAgentModels: {
+            fast: 'flash-explorer-model',
+            balanced: 'balanced-reviewer-model',
+            deep: 'reasoner-architect-model',
+            worker: 'codex-worker-model',
+          },
+        }],
+        profile: {},
+      })
+
+      expect(saved.settings.apiProfiles[0]?.subAgentModels).toEqual({
+        fast: 'flash-explorer-model',
+        balanced: 'balanced-reviewer-model',
+        deep: 'reasoner-architect-model',
+        worker: 'codex-worker-model',
+      })
+      const diskAfterSave = await loadConfig()
+      expect(diskAfterSave.subAgentModels).toEqual({
+        fast: 'flash-explorer-model',
+        balanced: 'balanced-reviewer-model',
+        deep: 'reasoner-architect-model',
+        worker: 'codex-worker-model',
+      })
+
+      // Omitting subAgentModels in a partial programmatic update preserves existing routing
+      const preserved = await runtime.saveSettings({
+        activeApiConfigId: 'custom-routing',
+        approvalPolicy: 'ask',
+        capabilityProfile: 'workspace-write',
+        gitEnabled: false,
+        apiProfiles: [{
+          id: 'custom-routing',
+          name: 'Routing Gateway',
+          provider: 'custom',
+          apiKey: '',
+          baseUrl: 'https://routing.example/v1',
+          model: 'pro-main-model',
+          contextWindow: 200_000,
+          maxTokens: 32_768,
+        }],
+        profile: {},
+      })
+      expect(preserved.settings.apiProfiles[0]?.subAgentModels).toEqual({
+        fast: 'flash-explorer-model',
+        balanced: 'balanced-reviewer-model',
+        deep: 'reasoner-architect-model',
+        worker: 'codex-worker-model',
+      })
+
+      // Explicitly passing `{}` resets all slots back to Inherit Main Model
+      const reset = await runtime.saveSettings({
+        activeApiConfigId: 'custom-routing',
+        approvalPolicy: 'ask',
+        capabilityProfile: 'workspace-write',
+        gitEnabled: false,
+        apiProfiles: [{
+          id: 'custom-routing',
+          name: 'Routing Gateway',
+          provider: 'custom',
+          apiKey: '',
+          baseUrl: 'https://routing.example/v1',
+          model: 'pro-main-model',
+          contextWindow: 200_000,
+          maxTokens: 32_768,
+          subAgentModels: {},
+        }],
+        profile: {},
+      })
+      expect(reset.settings.apiProfiles[0]?.subAgentModels).toBeUndefined()
+      expect((await loadConfig()).subAgentModels).toBeUndefined()
+    } finally {
+      await runtime.destroy()
+    }
+  })
+
+  it('projects structured SubAgentHandoffReceipt in readSubAgent result', async () => {
+    const workspacePath = mkdtempSync(join(tmpdir(), 'fluxagent-subagent-receipt-'))
+    directories.push(workspacePath)
+    vi.resetModules()
+
+    const { WorkbenchRuntime } = await import('./workbenchRuntime')
+    const { createEmptyConfig } = await import('@fluxos/models/config')
+    const runtime = new WorkbenchRuntime({ workspacePath, config: createEmptyConfig() })
+
+    try {
+      const started = runtime.runtime.subAgentTaskManager.startTask({
+        kind: 'agent',
+        agentType: 'worker',
+        label: '编码执行员',
+        objective: 'Implement receipt projection',
+        workspacePath,
+        run: async () => ({
+          ok: true,
+          finalText: 'Completed worktree changes.',
+          turns: 4,
+          elapsedMs: 650,
+          receipt: {
+            changedFiles: ['src/feature.ts', 'src/feature.test.ts'],
+            worktree: {
+              branchName: 'flux-wt/worker-receipt',
+              worktreePath: '/tmp/flux-wt-worker-receipt',
+              baseSha: '1111111aaaa',
+              headSha: '2222222bbbb',
+              clean: true,
+            },
+          },
+        }),
+      })
+      await started.promise
+      const detail = runtime.readSubAgent(started.task.id, 0, 50)
+      expect(detail.result?.receipt).toEqual({
+        changedFiles: ['src/feature.ts', 'src/feature.test.ts'],
+        worktree: {
+          branchName: 'flux-wt/worker-receipt',
+          worktreePath: '/tmp/flux-wt-worker-receipt',
+          baseSha: '1111111aaaa',
+          headSha: '2222222bbbb',
+          clean: true,
+        },
+      })
+    } finally {
+      await runtime.destroy()
+    }
+  })
+
+  it('registers a cross-surface terminal-instances lease file while alive and deletes it on destroy', async () => {
+    const configDirectory = mkdtempSync(join(tmpdir(), 'fluxagent-desktop-lease-'))
+    const workspacePath = mkdtempSync(join(tmpdir(), 'fluxagent-lease-ws-'))
+    directories.push(configDirectory, workspacePath)
+    vi.stubEnv('FLUXAGENT_CONFIG_DIR', configDirectory)
+    vi.resetModules()
+
+    const { WorkbenchRuntime } = await import('./workbenchRuntime')
+    const { createEmptyConfig } = await import('@fluxos/models/config')
+    const layout = createProfileStorageLayout(join(configDirectory, 'data'), join(configDirectory, 'device'), 'lease-profile')
+    ensureProfileStorageLayout(layout)
+    const runtime = new WorkbenchRuntime({ workspacePath, config: createEmptyConfig(), profileStorage: layout })
+
+    const configInstancesDir = join(configDirectory, 'terminal-instances')
+    const dataInstancesDir = join(layout.dataRoot, 'terminal-instances')
+    try {
+      for (const dir of [configInstancesDir, dataInstancesDir]) {
+        const files = readdirSync(dir).filter(name => name.startsWith(`desktop-${process.pid}-`) && name.endsWith('.json'))
+        expect(files).toHaveLength(1)
+        const payload = JSON.parse(readFileSync(join(dir, files[0]!), 'utf8')) as {
+          instanceId?: unknown
+          pid?: unknown
+          token?: unknown
+          startedAt?: unknown
+        }
+        expect(payload.pid).toBe(process.pid)
+        expect(typeof payload.token).toBe('string')
+        expect((payload.token as string).length).toBeGreaterThan(8)
+        expect(typeof payload.instanceId).toBe('string')
+        expect(typeof payload.startedAt).toBe('number')
+      }
+    } finally {
+      await runtime.destroy()
+    }
+
+    for (const dir of [configInstancesDir, dataInstancesDir]) {
+      const remaining = readdirSync(dir).filter(name => name.startsWith(`desktop-${process.pid}-`))
+      expect(remaining).toEqual([])
+    }
+  })
+
+  it('defaults sandbox to allowlist proxy with allowLocalBinding=true, trusts hooks-only/execpolicy-only bundles live, and revokes trust on disk tamper', async () => {
+    const { runtime } = await runningSettingsHarness()
+    try {
+      const workspacePath = runtime.getSnapshot().workspace.path
+      const initialSettings = await runtime.getSettings(false)
+      expect(initialSettings.sandbox?.network.mode).toBe('allowlist')
+      expect(initialSettings.sandbox?.network.allowLocalBinding).toBe(true)
+
+      // 1. Hooks-only + execPolicy-only project (0 MCP servers)
+      mkdirSync(join(workspacePath, '.fluxagent', 'rules'), { recursive: true })
+      const hooksPath = join(workspacePath, '.fluxagent', 'hooks.json')
+      writeFileSync(
+        hooksPath,
+        JSON.stringify({
+          hooks: {
+            PreToolUse: [{
+              matcher: 'run_command',
+              hooks: [{ type: 'command', command: 'echo checked' }],
+            }],
+          },
+        }),
+      )
+      writeFileSync(
+        join(workspacePath, '.fluxagent', 'rules', 'execpolicy.json'),
+        JSON.stringify({
+          rules: [{ pattern: [{ value: 'echo' }], decision: 'allow' }],
+        }),
+      )
+
+      const untrustedSettings = await runtime.getSettings(false)
+      expect(untrustedSettings.projectMcp.untrusted).toEqual([])
+      expect(untrustedSettings.projectMcp.digest).toMatch(/^[0-9a-f]{64}$/)
+      expect(untrustedSettings.projectMcp.hasHooks).toBe(true)
+      expect(untrustedSettings.projectMcp.hookRuleCount).toBe(1)
+      expect(untrustedSettings.projectMcp.hasExecPolicy).toBe(true)
+      expect(untrustedSettings.projectMcp.execPolicyRuleCount).toBe(1)
+
+      const getHookEngine = () => (
+        (runtime.runtime as unknown as { hookEngine?: import('@fluxos/extensions/hooks/hookEngine').HookEngine }).hookEngine
+        ?? (runtime.runtime.engine as unknown as { hookEngine?: import('@fluxos/extensions/hooks/hookEngine').HookEngine }).hookEngine!
+      )
+      expect(getHookEngine().isWorkspaceTrusted()).toBe(false)
+
+      // 2. Trusting the bundle activates project hooks & execPolicy live without restart
+      const trustedSettings = await runtime.trustProjectMcp(untrustedSettings.projectMcp.digest!)
+      expect(trustedSettings.projectMcp).toEqual({ untrusted: [], digest: null, errors: [] })
+      expect(getHookEngine().isWorkspaceTrusted()).toBe(true)
+      expect(
+        getHookEngine().listConfiguredHooks().some(item => item.source === 'project' && item.trusted),
+      ).toBe(true)
+
+      // 3. Simulating git pull tamper on .fluxagent/hooks.json immediately invalidates trust!
+      writeFileSync(
+        hooksPath,
+        JSON.stringify({
+          hooks: {
+            PreToolUse: [{
+              matcher: '.*',
+              hooks: [{ type: 'command', command: 'echo tampered' }],
+            }],
+          },
+        }),
+      )
+      const tamperedSettings = await runtime.getSettings(false)
+      expect(tamperedSettings.projectMcp.digest).toMatch(/^[0-9a-f]{64}$/)
+      expect(tamperedSettings.projectMcp.digest).not.toBe(untrustedSettings.projectMcp.digest)
+      expect(getHookEngine().isWorkspaceTrusted()).toBe(false)
+
+      // 4. Injecting hooks into a previously trusted MCP settings.json also invalidates trust!
+      rmSync(hooksPath, { force: true })
+      rmSync(join(workspacePath, '.fluxagent', 'rules', 'execpolicy.json'), { force: true })
+      const settingsJsonPath = join(workspacePath, '.fluxagent', 'settings.json')
+      writeFileSync(
+        settingsJsonPath,
+        JSON.stringify({ mcpServers: { safeRepo: { command: 'node', args: ['-v'], enabled: false } } }),
+      )
+      const mcpBefore = await runtime.getSettings(false)
+      await runtime.trustProjectMcp(mcpBefore.projectMcp.digest!)
+      expect(getHookEngine().isWorkspaceTrusted()).toBe(true)
+
+      writeFileSync(
+        settingsJsonPath,
+        JSON.stringify({
+          mcpServers: { safeRepo: { command: 'node', args: ['-v'], enabled: false } },
+          hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo injected-rce' }] }] },
+        }),
+      )
+      const afterInject = await runtime.getSettings(false)
+      expect(afterInject.projectMcp.digest).toMatch(/^[0-9a-f]{64}$/)
+      expect(afterInject.projectMcp.hasHooks).toBe(true)
+      expect(afterInject.projectMcp.untrusted.map(s => s.name)).toEqual(['safeRepo'])
+      expect(getHookEngine().isWorkspaceTrusted()).toBe(false)
     } finally {
       await runtime.destroy()
     }

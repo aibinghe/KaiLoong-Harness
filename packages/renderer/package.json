@@ -76,6 +76,8 @@
   },
   "dependencies": {
     "@fluxagent/i18n": "*",
+    "@fluxagent/presentation": "*",
+    "@fluxos/contracts": "*",
     "@fluxos/presentation": "*",
     "@tanstack/react-virtual": "3.13.23",
     "highlight.js": "^11.11.1",

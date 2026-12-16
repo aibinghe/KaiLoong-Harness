@@ -7,6 +7,7 @@ export interface HistoryRewriteProjection {
   promptCount: number
   abandonedToolCount: number
   abandonedChangedPaths: string[]
+  canRewindFiles: boolean
 }
 
 function cloneEditedTurnMetadata(turn: AgentTurn): AgentTurn['metadata'] {
@@ -36,7 +37,15 @@ export function projectHistoryRewrite(
   const abandonedTurns = turns.slice(turnIndex + 1)
   const abandonedChangedPaths = [...new Set(abandonedTurns.flatMap(turn => (
     turn.toolResults || []
-  )).flatMap(result => result.changeSummary?.path ? [result.changeSummary.path] : []))]
+  )).flatMap(result => {
+    if (result.changeSummary?.path) return [result.changeSummary.path]
+    if (result.data?.kind === 'patch') {
+      return result.data.committed
+        .map(effect => effect.displayPath || effect.path)
+        .filter((path): path is string => Boolean(path))
+    }
+    return []
+  }))]
   const prompts = retainedTurns
     .filter(turn => turn.role === 'user' && turn.metadata?.internal !== true)
     .map(turn => turn.content.trim())
@@ -55,5 +64,6 @@ export function projectHistoryRewrite(
     promptCount: prompts.length,
     abandonedToolCount: abandonedTurns.reduce((count, turn) => count + (turn.toolCalls?.length || 0), 0),
     abandonedChangedPaths,
+    canRewindFiles: abandonedChangedPaths.length > 0,
   }
 }

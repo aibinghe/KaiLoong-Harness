@@ -163,7 +163,7 @@ export class FluxAgentRemoteAdapter<TEvent = unknown> implements RemoteAgentAdap
     this.readArtifact = options.readArtifact ?? readLocalArtifact
     this.descriptor = {
       id: options.id ?? 'fluxagent-native',
-      name: options.name ?? 'FluxAgent',
+      name: options.name ?? 'KaiLoong Harness',
       kind: 'native' as const,
       version: '1.0.0',
       capabilities: [
@@ -341,7 +341,7 @@ export class FluxAgentRemoteAdapter<TEvent = unknown> implements RemoteAgentAdap
       return
     }
     if (event.type === 'runtime-error') {
-      this.emit({ type: 'notification', sessionId: stringValue(event.conversationId), level: 'error', message: stringValue(event.message) ?? 'FluxAgent runtime error' })
+      this.emit({ type: 'notification', sessionId: stringValue(event.conversationId), level: 'error', message: stringValue(event.message) ?? 'KaiLoong Harness runtime error' })
       return
     }
 

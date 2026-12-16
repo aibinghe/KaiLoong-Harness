@@ -10,7 +10,10 @@ export function createSettingsUpdate(snapshot: WorkbenchSettingsSnapshot): Workb
     sandbox: snapshot.sandbox ? normalizeSandboxConfig(snapshot.sandbox) : undefined,
     gitEnabled: snapshot.gitEnabled,
     apiProfiles: snapshot.apiProfiles.map(({ hasApiKey: _hasApiKey, apiKeyPreview: _preview, ...profile }) => ({
-      ...profile, apiKey: '', reasoning: profile.reasoning ? { ...profile.reasoning } : undefined,
+      ...profile,
+      apiKey: '',
+      reasoning: profile.reasoning ? { ...profile.reasoning } : undefined,
+      ...(profile.subAgentModels ? { subAgentModels: { ...profile.subAgentModels } } : {}),
     })),
     profile: {},
   }

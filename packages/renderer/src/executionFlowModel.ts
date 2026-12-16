@@ -1,4 +1,4 @@
-import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxos/presentation'
+import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
 
 export type ExecutionFamily = 'explore' | 'execute'
 export type ExecutionItem =

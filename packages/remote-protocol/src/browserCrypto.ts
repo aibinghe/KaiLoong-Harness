@@ -121,7 +121,7 @@ export async function createBrowserDeviceIdentity(displayName: string, now = Dat
     publicIdentity: {
       protocolVersion: REMOTE_PROTOCOL_VERSION,
       deviceId: await identityId(signingPublicKey, exchangePublicKey),
-      displayName: displayName.trim().slice(0, 80) || 'FluxAgent mobile',
+      displayName: displayName.trim().slice(0, 80) || 'KaiLoong Harness mobile',
       signingPublicKey,
       exchangePublicKey,
       createdAt: now,
@@ -143,7 +143,7 @@ export async function verifyPairingInviteBrowser(invite: SignedPairingInvite, no
 }
 
 export async function decodePairingInviteBrowser(value: string, now = Date.now()): Promise<SignedPairingInvite> {
-  if (!value.startsWith(PAIRING_PREFIX)) throw new Error('Invalid FluxAgent pairing code')
+  if (!value.startsWith(PAIRING_PREFIX)) throw new Error('Invalid KaiLoong Harness pairing code')
   const invite = JSON.parse(textValue(base64UrlToBytes(value.slice(PAIRING_PREFIX.length)))) as SignedPairingInvite
   if (!await verifyPairingInviteBrowser(invite, now)) throw new Error('Pairing invite is invalid or expired')
   return invite

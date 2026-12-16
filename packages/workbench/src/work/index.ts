@@ -1,6 +1,2 @@
-export * from '@fluxos/presentation/workProjection'
+export { WorkProjectionEngine } from '@fluxagent/presentation'
 export * from './workSession'
-export * from '@fluxos/presentation/taskFlowProjection'
-export * from '@fluxos/presentation/taskFlowLinearization'
-export * from '@fluxos/presentation/workExecutionPresentation'
-export * from '@fluxos/presentation/conversationViewProjection'

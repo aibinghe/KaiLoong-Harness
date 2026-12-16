@@ -22,7 +22,13 @@ export function normalizedModelProvider(provider: string, modelId = ''): string 
 function recognizedModelProvider(input: string): string | undefined {
   const value = input.toLowerCase()
   if (value.includes('deepseek')) return 'deepseek'
-  if (value.includes('openai') || value.includes('gpt')) return 'openai'
+  if (
+    value.includes('openai')
+    || value.includes('gpt')
+    || value.includes('codex')
+    || /(?:^|[/\-_\s])o[134](?:$|[/\-_.\s])/.test(value)
+  ) return 'openai'
+  if (value.includes('gemini') || value.includes('google')) return 'google'
   if (value.includes('kimi') || value.includes('moonshot')) return 'kimi'
   if (value.includes('claude')) return 'claude'
   if (value.includes('anthropic')) return 'anthropic'

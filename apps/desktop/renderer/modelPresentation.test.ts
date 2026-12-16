@@ -5,6 +5,12 @@ describe('model presentation', () => {
   it('recognizes managed model providers even when the runtime provider is custom', () => {
     expect(normalizedModelProvider('custom', 'deepseek-v4-flash')).toBe('deepseek')
     expect(normalizedModelProvider('custom', 'gpt-5.6-sol')).toBe('openai')
+    expect(normalizedModelProvider('custom', 'o1-pro')).toBe('openai')
+    expect(normalizedModelProvider('custom', 'o3-mini')).toBe('openai')
+    expect(normalizedModelProvider('custom', 'openai/o4-mini')).toBe('openai')
+    expect(normalizedModelProvider('custom', 'codex-mini-latest')).toBe('openai')
+    expect(normalizedModelProvider('openrouter', 'google/gemini-2.5-pro')).toBe('google')
+    expect(normalizedModelProvider('custom', 'gemini-2.5-flash')).toBe('google')
   })
 
   it('renders real provider marks', () => {

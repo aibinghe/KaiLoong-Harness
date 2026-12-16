@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { realpathSync, statSync } from 'node:fs'
 import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path'
-import { AtomicJsonStore } from '@fluxos/platform/atomicJsonStore'
+import { StatVersionedStore } from '../shared/statVersionedStore'
 
 export type ArtifactKind = 'document' | 'pdf' | 'presentation' | 'spreadsheet' | 'image' | 'archive' | 'code' | 'data' | 'other'
 export type ArtifactSource = 'agent' | 'browser' | 'browser-download' | 'import' | 'plugin'
@@ -80,30 +80,23 @@ function mimeForExtension(extension: string): string {
 }
 
 export class ArtifactService {
-  private readonly store: AtomicJsonStore<ArtifactStoreFile>
-  private data: ArtifactStoreFile
-  private warnings: string[]
-  private storeVersion = ''
+  private readonly store: StatVersionedStore<ArtifactStoreFile>
 
   constructor(
-    private readonly storePath: string,
+    storePath: string,
     private readonly workspaceOverlay?: { workspacePath: string; rootPath: string },
   ) {
-    this.store = new AtomicJsonStore(storePath, () => ({ schemaVersion: 1, artifacts: [] }), validStore)
-    const loaded = this.store.load()
-    this.data = loaded.value
-    this.warnings = loaded.warnings
-    this.storeVersion = this.fileVersion()
+    this.store = new StatVersionedStore(storePath, () => ({ schemaVersion: 1, artifacts: [] }), validStore)
   }
 
   list(workspacePath?: string): ArtifactSnapshot {
-    this.refresh()
+    this.store.refresh()
     const normalizedWorkspace = workspacePath ? resolve(workspacePath) : undefined
-    const artifacts = this.data.artifacts
+    const artifacts = this.store.data.artifacts
       .filter(artifact => !normalizedWorkspace || artifact.workspacePath === normalizedWorkspace)
       .map(artifact => ({ ...artifact, metadata: artifact.metadata ? { ...artifact.metadata } : undefined, available: this.isAvailable(artifact) }))
       .sort((left, right) => right.updatedAt - left.updatedAt)
-    return { schemaVersion: 1, warnings: [...this.warnings], artifacts }
+    return { schemaVersion: 1, warnings: [...this.store.warnings], artifacts }
   }
 
   register(input: {
@@ -116,7 +109,7 @@ export class ArtifactService {
     taskId?: string
     metadata?: Record<string, string | number | boolean>
   }): ArtifactRecord {
-    this.refresh()
+    this.store.refresh()
     const path = resolve(input.path)
     const workspacePath = resolve(input.workspacePath)
     if (!isWithinDirectory(path, workspacePath) && input.source !== 'browser-download' && !this.isWorkspaceOverlayArtifact(path, workspacePath)) {
@@ -126,7 +119,7 @@ export class ArtifactService {
     if (!info.isFile()) throw new Error(`Artifact is not a file: ${path}`)
     const extension = extname(path).toLowerCase()
     const now = Date.now()
-    const existing = this.data.artifacts.find(artifact => artifact.path === path && artifact.workspacePath === workspacePath)
+    const existing = this.store.data.artifacts.find(artifact => artifact.path === path && artifact.workspacePath === workspacePath)
     const record: ArtifactRecord = {
       id: existing?.id || `artifact-${createHash('sha256').update(`${workspacePath}\0${path}`).digest('hex').slice(0, 18)}`,
       name: input.name?.trim().slice(0, 160) || basename(path),
@@ -144,23 +137,23 @@ export class ArtifactService {
       metadata: input.metadata ? { ...input.metadata } : existing?.metadata,
     }
     const artifacts = existing
-      ? this.data.artifacts.map(artifact => artifact === existing ? record : artifact)
-      : [...this.data.artifacts, record]
-    this.persist({ schemaVersion: 1, artifacts })
+      ? this.store.data.artifacts.map(artifact => artifact === existing ? record : artifact)
+      : [...this.store.data.artifacts, record]
+    this.store.persist({ schemaVersion: 1, artifacts })
     return { ...record, metadata: record.metadata ? { ...record.metadata } : undefined }
   }
 
   remove(id: string): ArtifactSnapshot {
-    this.refresh()
-    const artifacts = this.data.artifacts.filter(artifact => artifact.id !== id)
-    if (artifacts.length === this.data.artifacts.length) throw new Error(`Artifact not found: ${id}`)
-    this.persist({ schemaVersion: 1, artifacts })
+    this.store.refresh()
+    const artifacts = this.store.data.artifacts.filter(artifact => artifact.id !== id)
+    if (artifacts.length === this.store.data.artifacts.length) throw new Error(`Artifact not found: ${id}`)
+    this.store.persist({ schemaVersion: 1, artifacts })
     return this.list()
   }
 
   get(id: string): ArtifactRecord | null {
-    this.refresh()
-    const artifact = this.data.artifacts.find(item => item.id === id)
+    this.store.refresh()
+    const artifact = this.store.data.artifacts.find(item => item.id === id)
     return artifact ? { ...artifact, metadata: artifact.metadata ? { ...artifact.metadata } : undefined, available: this.isAvailable(artifact) } : null
   }
 
@@ -178,27 +171,5 @@ export class ArtifactService {
     // Only this runtime's profile/workspace overlay is managed storage. Resolve
     // links so an attachment cannot grant access to a sibling profile or folder.
     return isWithinDirectory(path, overlay.rootPath)
-  }
-
-  private fileVersion(): string {
-    try {
-      const info = statSync(this.storePath)
-      return `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`
-    } catch { return '' }
-  }
-
-  private refresh(): void {
-    if (this.fileVersion() === this.storeVersion) return
-    const loaded = this.store.load()
-    this.data = loaded.value
-    this.warnings = loaded.warnings
-    this.storeVersion = this.fileVersion()
-  }
-
-  private persist(next: ArtifactStoreFile): void {
-    this.store.save(next)
-    this.data = next
-    this.warnings = []
-    this.storeVersion = this.fileVersion()
   }
 }

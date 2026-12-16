@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type {
-  ComputerObservation,
-} from '@fluxos/contracts'
+import type { ComputerObservation } from '@fluxagent/presentation'
 import { ComputerObservationStore } from './computerObservationStore'
 
 function observation(frameId: string, capturedAt = Date.now()): ComputerObservation {

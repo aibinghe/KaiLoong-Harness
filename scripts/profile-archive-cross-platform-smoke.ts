@@ -26,7 +26,7 @@ import {
   workspaceOverlayRoot,
   type ArchiveComponentId,
   type LocalProfileRecord,
-} from '@fluxos/profiles'
+} from '@fluxagent/workbench'
 
 function invariant(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Profile archive cross-platform smoke failed: ${message}`)

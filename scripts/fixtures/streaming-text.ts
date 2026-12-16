@@ -1,7 +1,8 @@
 import { createFallbackLinearMessage, createTaskExecutionFlowRenderer } from '@fluxagent/renderer/taskExecutionFlow'
 import { disposeRichContent, renderMarkdown } from '@fluxagent/renderer/richContent'
 import { setLocalePreference } from '@fluxagent/i18n'
-import type { TaskFlowNode, TaskFlowProjectionState, WorkRun } from '@fluxos/presentation'
+import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
+import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message) }
 const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))

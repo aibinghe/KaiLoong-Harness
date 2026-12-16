@@ -59,14 +59,18 @@ export async function discoverPackagedExecutable(options = {}) {
   }
   const platform = options.platform ?? process.platform
   const releaseRoot = resolve(options.releaseRoot)
-  const expectedName = platform === 'win32' ? 'FluxAgent.exe' : 'FluxAgent'
+  const expectedNames = platform === 'win32'
+    ? ['KaiLoong Harness.exe', 'KaiLoong Harness Community.exe']
+    : platform === 'darwin'
+      ? ['KaiLoong Harness', 'KaiLoong Harness Community']
+      : ['kailoong-harness', 'kailoong-harness-community']
   let files
   try {
     files = await walk(releaseRoot)
   } catch {
     invariant(false, 'packaged executable discovery failed')
   }
-  const matches = files.filter(path => path.endsWith(expectedName)
+  const matches = files.filter(path => expectedNames.some(name => path.endsWith(`/${name}`) || path.endsWith(`\\${name}`) || path === name)
     && (platform !== 'darwin' || path.includes('.app/Contents/MacOS/')))
   invariant(matches.length > 0, 'packaged executable was not found; build the unpacked Desktop app first or pass --executable=')
   const architecture = options.arch ?? process.arch

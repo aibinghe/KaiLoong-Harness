@@ -30,7 +30,7 @@ for (const id of statuses) {
     [`turn:${answerId}:response:answer`]: { key: `turn:${answerId}:response:answer`, kind: 'answer', runId, turnId: answerId, content: answer, ordinal: 2, anchorSeq: 3, lastSeq: 3, status: id === 'running' ? 'running' : 'completed', settled: id !== 'running', startedAt, updatedAt: startedAt + 1000 },
   }
   snapshots.set(id, {
-    schemaVersion: 1, product: 'FluxAgent Workbench', platform: 'darwin',
+    schemaVersion: 1, product: 'KaiLoong Harness Workbench', platform: 'darwin',
     workspace: { path: '/scroll-qa', name: 'Scroll QA', specified: true },
     runtime: { status: runtimeStatus, configured: true, provider: 'openai', model: 'offline-fixture', mode: 'vibe', approvalPolicy: 'full', capabilityProfile: 'danger-full-access', runState: { phase: id === 'running' ? 'thinking' : 'idle', startedAt, updatedAt: startedAt }, pendingRequests: [] },
     conversation: { id, turns }, conversations: catalog, conversationCatalog: catalog, conversationRuntimes: [],

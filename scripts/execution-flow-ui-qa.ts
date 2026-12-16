@@ -6,7 +6,9 @@ import { setLocalePreference } from '@fluxagent/i18n'
 // Preview fidelity: reviews judge Chinese copy; pin the locale instead of
 // inheriting whatever navigator.language the review browser reports.
 setLocalePreference('zh-CN')
-import type { TaskFlowNode, TaskFlowProjectionState, WorkRun, ToolCall, ToolResult } from '@fluxos/presentation'
+import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
+import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
+import type { ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
 
 document.documentElement.dataset.theme = new URLSearchParams(location.search).get('theme') || 'dark'
 document.documentElement.dataset.cornerStyle = 'rounded'

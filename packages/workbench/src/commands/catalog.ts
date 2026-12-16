@@ -1,5 +1,5 @@
-export type SharedCommandName = 'plan' | 'vibe' | 'git' | 'compact' | 'context' | 'mcp' | 'skills' | 'flow'
-export type SharedDesktopCommandId = 'mode.vibe' | 'mode.plan' | 'context.open' | 'context.compact' | 'git.open' | 'mcp.open' | 'skills.open' | 'activity.open'
+export type SharedCommandName = 'vibe' | 'git' | 'compact' | 'context' | 'mcp' | 'skills' | 'flow'
+export type SharedDesktopCommandId = 'mode.vibe' | 'context.open' | 'context.compact' | 'git.open' | 'mcp.open' | 'skills.open' | 'activity.open'
 
 export interface SharedCommandCatalogItem {
   name: SharedCommandName
@@ -15,7 +15,6 @@ export interface SharedCommandCatalogItem {
 
 export const SHARED_COMMAND_CATALOG: readonly SharedCommandCatalogItem[] = [
   { name: 'vibe', aliases: ['code'], showsProgress: true, desktopId: 'mode.vibe', desktopTitle: '切换到执行模式', desktopDetail: '直接执行并持续推进', desktopGroup: 'Run', keywords: ['execute', '执行'] },
-  { name: 'plan', showsProgress: true, desktopId: 'mode.plan', desktopTitle: '切换到规划模式', desktopDetail: '先分析任务并制定计划', desktopGroup: 'Run', keywords: ['planning', '规划', '计划'] },
   { name: 'context', desktopId: 'context.open', desktopTitle: '查看上下文', desktopDetail: '检查用量、上下文片段和压缩状态', desktopGroup: 'Workspace', keywords: ['context', '上下文'] },
   { name: 'compact', showsProgress: true, desktopId: 'context.compact', desktopTitle: '压缩上下文', desktopDetail: '手动生成连续的工作摘要', desktopGroup: 'Workspace', keywords: ['compact', '压缩'] },
   { name: 'git', argumentHint: '[on|off|refresh]', showsProgress: args => Boolean(args.trim()), desktopId: 'git.open', desktopTitle: '查看 Git 状态', desktopDetail: '检查分支、变更、冲突和同步状态', desktopGroup: 'Workspace', keywords: ['branch', 'changes', '分支', '变更'] },

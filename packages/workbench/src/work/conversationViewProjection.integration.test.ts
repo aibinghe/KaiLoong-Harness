@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { WorkSession } from './workSession'
-import { applyConversationViewEvent, createTaskFlowProjection, projectWorkProjection, type ConversationViewState } from '@fluxos/presentation'
+import { applyConversationViewEvent, createTaskFlowProjection, projectWorkProjection, type ConversationViewState } from '@fluxagent/presentation'
 
 const initial = (): ConversationViewState => ({
   flow: createTaskFlowProjection('conversation'),

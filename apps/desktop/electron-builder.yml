@@ -1,6 +1,7 @@
 asar: true
 asarUnpack:
   - node_modules/@fluxos/tools/**/*
+  - node_modules/@fluxos/extensions/dist/plugins/pluginHostChild.mjs
   - node_modules/typescript/**/*
   - node_modules/minimatch/**/*
   - node_modules/brace-expansion/**/*
@@ -34,6 +35,7 @@ files:
   - remote/**/*.ts
   - systems/**/*.ts
   - package.json
+  - "!main/**/*"
   - "!node_modules/pngjs/**/*"
   - "!node_modules/**/coverage/**/*"
 extraResources:
@@ -85,7 +87,7 @@ nsis:
 linux:
   category: Utility
   icon: build/fluxagent-app-icon.png
-  maintainer: FluxAgent <254053879+MengShengbo@users.noreply.github.com>
+  maintainer: KaiLoong Harness <254053879+MengShengbo@users.noreply.github.com>
   target:
     - AppImage
     - deb

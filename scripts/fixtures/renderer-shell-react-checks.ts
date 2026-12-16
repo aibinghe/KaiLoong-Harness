@@ -1,7 +1,7 @@
 import { createWorkspaceTaskList, type WorkspaceTaskListModel } from '../../apps/desktop/renderer/workspaceTaskList'
 import { createConversationNavigatorMarkers } from '../../apps/desktop/renderer/conversationNavigatorView'
 import { conversationNavigatorDirectory } from '../../apps/desktop/renderer/conversationNavigator'
-import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxos/presentation'
+import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
 
 const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message) }

@@ -262,7 +262,7 @@ function renderMessages(messages: RemoteMessage[]): void {
     const heading = document.createElement('div')
     heading.className = 'message-heading'
     const author = document.createElement('strong')
-    author.textContent = message.role === 'user' ? t('remote.you') : message.role === 'tool' ? t('remote.toolResult') : 'FluxAgent'
+    author.textContent = message.role === 'user' ? t('remote.you') : message.role === 'tool' ? t('remote.toolResult') : 'KaiLoong'
     const time = document.createElement('span')
     time.textContent = formatTime(message.createdAt)
     heading.append(author, time)

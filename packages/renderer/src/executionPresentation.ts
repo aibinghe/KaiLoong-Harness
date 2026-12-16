@@ -1,10 +1,10 @@
-import { toolResultExecutionStatus } from '@fluxos/presentation'
+import { toolResultExecutionStatus } from '@fluxos/contracts/toolResultData'
+import { describeComputerToolActivity } from '@fluxagent/presentation'
 import {
-  describeComputerToolActivity,
   type AgentTurn,
   type ToolCall,
   type ToolResult,
-} from '@fluxos/presentation'
+} from '@fluxos/contracts/agentTypes'
 import { formatNumber, t, type MessageKey } from '@fluxagent/i18n'
 
 export type ExecutionStepCategory = 'browse' | 'computer' | 'read' | 'change' | 'verify' | 'external'

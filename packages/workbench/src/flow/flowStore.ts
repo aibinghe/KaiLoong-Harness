@@ -1,5 +1,5 @@
 import { createThreadFlowState, reduceFlowEvent, type ThreadFlowState } from './flowReducer'
-import type { AnyFlowEvent } from '@fluxos/contracts/flowEvents'
+import type { AnyFlowEvent } from './flowEvents'
 
 export interface FlowStoreSnapshot {
   revision: number

@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { readWorkspaces, repositoryRoot } from './workspace-packages.mjs'
-export const corePackageIds = Object.freeze(['contracts', 'platform', 'models', 'tools', 'extensions', 'agent-runtime', 'conversations', 'profiles', 'presentation', 'geek'])
-export const productPackageIds = Object.freeze(['workbench', 'renderer', 'remote-protocol', 'i18n'])
+export const corePackageIds = Object.freeze(['contracts', 'platform', 'models', 'tools', 'extensions', 'agent-runtime', 'conversations', 'profiles', 'presentation'])
+export const productPackageIds = Object.freeze(['workbench', 'renderer', 'remote-protocol', 'i18n', 'presentation'])
 export function verifyReleaseBoundary(root = repositoryRoot) {
   const failures = []
   const coreRoot = resolve(root, '../FluxOs')
@@ -17,7 +17,7 @@ export function verifyReleaseBoundary(root = repositoryRoot) {
     }
   }
   for (const id of corePackageIds) {
-    if (existsSync(join(root, 'packages', id))) failures.push(`Duplicated core source in desktop product: ${id}`)
+    if (!productPackageIds.includes(id) && existsSync(join(root, 'packages', id))) failures.push(`Duplicated core source in desktop product: ${id}`)
     if (manifest.dependencies?.[`@fluxos/${id}`] !== `file:../FluxOs/packages/${id}`) failures.push(`Missing canonical core dependency: ${id}`)
     const path = join(coreRoot, 'packages', id, 'package.json')
     if (!existsSync(path)) { failures.push(`Missing standalone core package: ${id}`); continue }

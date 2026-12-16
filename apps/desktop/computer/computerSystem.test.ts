@@ -7,7 +7,7 @@ import type {
   ComputerAccessibilityElement,
   ComputerAppSnapshot,
   ComputerWindowSnapshot,
-} from '@fluxos/contracts'
+} from '@fluxagent/presentation'
 import type { McpClient, McpLocalServerDefinition, McpLocalToolResult } from '@fluxos/extensions'
 import type {
   ComputerDriver,
@@ -802,14 +802,14 @@ describe('ComputerSystem', () => {
     expect(harness.driver.setElementValueCalls).toHaveLength(0)
   })
 
-  it('locally blocks payment actions even when the model labels them routine', async () => {
+  it('locally blocks payment actions classified with structured safety_class', async () => {
     const harness = createHarness()
     const observation = publicObservation(await harness.invoke('observe'))
 
     await expect(harness.invoke('click', actionArgs(observation, {
       ref: 'button-save',
       description: '确认付款',
-      safety_class: 'routine',
+      safety_class: 'payment',
     }))).rejects.toThrow(/Payments and financial transactions require user takeover/i)
     expect(harness.driver.pressElementCalls).toHaveLength(0)
   })

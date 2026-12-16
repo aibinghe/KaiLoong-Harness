@@ -14,8 +14,8 @@ import { WorkbenchRuntime } from '@fluxagent/workbench/workbench/workbenchRuntim
 const require = createRequire(import.meta.url)
 const vitestModule = join(dirname(require.resolve('vitest/package.json')), 'vitest.mjs')
 const model = 'coding-workbench-fixture'
-const task = 'Repair both tax calculation files and verify the result.'
-const resume = 'Resume the same task and retrieve its verification log.'
+const task = 'Repair both tax calculation files and run the test suite.'
+const resume = 'Resume the same task and finish passing the test suite.'
 const patch = `*** Begin Patch
 *** Update File: rates.js
 @@
@@ -27,15 +27,16 @@ const patch = `*** Begin Patch
 +export const total = amount => amount - rate
 *** End Patch`
 
-it.each(['failed', 'passed'] as const)('restores the compacted window and the %s check before continuing', async checkpointStatus => {
+it.each(['failed', 'passed'] as const)('restores the compacted window and %s command state before continuing', async checkpointStatus => {
   const root = await mkdtemp(join(tmpdir(), 'fluxagent-coding-replay-'))
   const workspace = join(root, 'workspace')
   const savedVersions: Array<{ path: string; source_version: string }> = []
-  const testCommand = { command: '',
-    verification: 'vitest', verification_paths: ['rates.js', 'total.js', 'total.test.js', 'vitest.config.mjs'], timeout: 30_000 }
+  const testCommand = {
+    command: `${JSON.stringify(process.execPath)} ${JSON.stringify(vitestModule)} run total.test.js`,
+    timeout: 30_000,
+  }
   let round = 0
-  let logSource: string | undefined
-  let retrieved = false
+  let resumedChecked = false
   let providerFailure: unknown
   let runtime: WorkbenchRuntime | undefined
   const server = createServer(async (request, response) => {
@@ -49,42 +50,45 @@ it.each(['failed', 'passed'] as const)('restores the compacted window and the %s
       const incoming = JSON.parse(Buffer.concat(chunks).toString('utf8'))
       const messages = incoming.messages ?? []
       const lastUser = JSON.stringify(messages.findLast((message: { role: string; content: unknown }) =>
-        message.role === 'user' && !String(message.content).startsWith('<model_context '))?.content ?? '')
-      const latest = messages.findLast((message: { role: string }) => message.role === 'tool')
-      const result = latest ? JSON.parse(latest.content) : undefined
+        message.role === 'user'
+        && !String(message.content).startsWith('<model_context ')
+        && !String(message.content).startsWith('<system-reminder>'))?.content ?? '')
+      const latest = messages.findLast((message: { role: string; content?: unknown }) => message.role === 'tool')
+      const latestOutput = typeof latest?.content === 'string' ? latest.content : undefined
+      const runtimeResult = runtime?.runtime.engine.getSession().turns
+        .findLast(turn => turn.role === 'tool_result')?.toolResults?.at(-1)
       let delta: Record<string, unknown> = { content: 'Fixture complete.' }
       const call = (id: string, name: string, args: Record<string, unknown>) => {
         delta = { tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }
       }
       const observed = (path: string) => {
-        expect(result.file.path).toBe(path)
-        expect(result.file.sourceVersion).toMatch(/^[a-f0-9]{64}$/)
-        return { path, source_version: result.file.sourceVersion as string }
+        const fileResource = runtimeResult?.retrieval?.operation === 'read_file'
+          ? runtimeResult.retrieval.resources[0]
+          : undefined
+        expect(fileResource?.path).toBe(path)
+        expect(fileResource?.sourceVersion).toMatch(/^[a-f0-9]{64}$/)
+        expect(latestOutput?.trim().startsWith('{"status":')).toBe(false)
+        return { path, source_version: fileResource!.sourceVersion as string }
       }
 
-      if (incoming.tools?.length && lastUser.includes(resume) && !retrieved) {
-        if (String(result?.output).startsWith('[Command log JSONL')) {
-          expect(result.output).toContain('computes tax')
-          expect(result.output).toContain(checkpointStatus === 'failed' ? 'numFailedTests' : 'numPassedTests')
-          expect(result.verificationCheck).toMatchObject({ status: 'stale', recordedStatus: checkpointStatus, changedPaths: ['vitest.config.mjs'] })
-          retrieved = true
-          if (checkpointStatus === 'failed') call('refresh-total', 'read_file', { path: 'total.js' })
-        } else {
-          expect(logSource).toBeDefined()
-          const restored = messages.some((message: { content: unknown }) => {
-            const content = String(message.content)
-            return content.includes(logSource!) && content.includes('Last structured check')
-          })
-          expect(restored, 'model should receive the durable handoff with the verification source').toBe(true)
-          const fileEvidence = messages.find((message: { content: unknown }) => String(message.content).includes('<recent_files>'))
-          expect(fileEvidence?.content).toContain('path="rates.js" state="changed"')
-          expect(fileEvidence?.content).not.toContain('export const rate = 0.1')
-          expect(messages.some((message: { role: string; content: unknown }) =>
-            message.role === 'tool' && JSON.parse(String(message.content)).verification?.logSource === logSource)).toBe(false)
-          call('read-verification-evidence', 'read_tool_result', { source_id: logSource })
+      if (incoming.tools?.length && lastUser.includes(resume) && !resumedChecked) {
+        const restored = messages.some((message: { content: unknown }) => {
+          const content = String(message.content)
+          return content.includes('KaiLoong Harness Development Handoff') && content.includes('rates.js') && content.includes('total.js')
+        })
+        expect(restored, 'model should receive the durable compacted handoff').toBe(true)
+        const fileEvidence = messages.find((message: { content: unknown }) => String(message.content).includes('<recent_files>'))
+        expect(fileEvidence?.content).toContain('path="rates.js" state="changed"')
+        expect(fileEvidence?.content).not.toContain('export const rate = 0.1')
+        resumedChecked = true
+        if (checkpointStatus === 'failed') {
+          call('refresh-total', 'read_file', { path: 'total.js' })
         }
-      } else if (incoming.tools?.length && (lastUser.includes(task) || lastUser.includes(resume))
-        && round < (checkpointStatus === 'failed' && !retrieved ? 7 : 10)) {
+      } else if (
+        incoming.tools?.length
+        && (lastUser.includes(task) || lastUser.includes(resume))
+        && round < (checkpointStatus === 'failed' && !resumedChecked ? 6 : 9)
+      ) {
         switch (round++) {
           case 0: call('read-rates', 'read_file', { path: 'rates.js' }); break
           case 1:
@@ -93,49 +97,38 @@ it.each(['failed', 'passed'] as const)('restores the compacted window and the %s
             break
           case 2:
             savedVersions.push(observed('total.js'))
-            call('patch-both', 'apply_patch', { patch, source_versions: savedVersions })
+            call('edit-rates', 'edit_file', { path: 'rates.js', edits: [{ old_text: 'export const rate = 0.1', new_text: 'export const rate = 0.2' }], source_version: savedVersions[0].source_version })
             break
           case 3:
-            expect(result.receipt).toMatchObject({ status: 'completed', counts: { committed: 2, pending: 0 } })
-            call('find-vitest-tool', 'tool_search', { query: 'discover_tests' })
+            expect(runtimeResult?.isError).toBe(false)
+            call('edit-total', 'edit_file', { path: 'total.js', edits: [{ old_text: 'amount + rate', new_text: 'amount - rate' }], source_version: savedVersions[1].source_version })
             break
           case 4:
-            expect(result.output).toContain('discover_tests')
-            call('discover-vitest', 'call_tool', { name: 'discover_tests', arguments_json: '{"path":"."}' })
-            break
-          case 5: {
-            const candidate = JSON.parse(result.output).packages[0]
-            expect(candidate).toMatchObject({ status: 'ready', cwd: '.', verification: 'vitest', configFiles: ['vitest.config.mjs'] })
-            testCommand.command = `${candidate.command} total.test.js`
+            expect(runtimeResult?.isError).toBe(false)
             call('test-failing', 'run_command', testCommand)
             break
-          }
-          case 6:
-            expect(result.verification).toMatchObject({ status: 'failed', counts: { failed: 1 }, failures: [{ path: 'total.test.js' }] })
-            if (checkpointStatus === 'failed') {
-              logSource = result.verification.logSource
-              expect(logSource).toMatch(/^command-log\//)
-            } else call('refresh-total', 'read_file', { path: 'total.js' })
+          case 5: {
+            expect(runtimeResult?.data).toMatchObject({ kind: 'command', process: { state: 'exited', exitCode: 1 } })
+            if (checkpointStatus === 'passed') {
+              call('refresh-total', 'read_file', { path: 'total.js' })
+            }
             break
-          case 7: {
+          }
+          case 6: {
             const version = observed('total.js').source_version
             expect(version).not.toBe(savedVersions[1].source_version)
-            call('fix-total', 'edit_file', { path: 'total.js', old_content: 'amount - rate', new_content: 'amount * (1 + rate)', source_version: version })
+            call('fix-total', 'edit_file', { path: 'total.js', edits: [{ old_text: 'amount - rate', new_text: 'amount * (1 + rate)' }], source_version: version })
             break
           }
-          case 8:
-            expect(result.fileChange.path).toBe('total.js')
-            expect(result.fileChange.afterVersion).not.toBe(result.fileChange.beforeVersion)
+          case 7:
+            expect(runtimeResult?.changeSummary?.path).toBe('total.js')
+            expect(runtimeResult?.changeSummary?.afterVersion).not.toBe(runtimeResult?.changeSummary?.beforeVersion)
             call('test-passing', 'run_command', testCommand)
             break
-          case 9:
-            expect(result.verification).toMatchObject({ status: 'passed', counts: { passed: 1 }, sources: [
-              { path: 'rates.js', status: 'unchanged' }, { path: 'total.js', status: 'unchanged' }, { path: 'total.test.js', status: 'unchanged' },
-              { path: 'vitest.config.mjs', status: 'unchanged' },
-            ] })
-            logSource = result.verification.logSource
-            expect(logSource).toMatch(/^command-log\//)
+          case 8: {
+            expect(runtimeResult?.data).toMatchObject({ kind: 'command', process: { state: 'exited', exitCode: 0 } })
             break
+          }
           default: throw new Error('Unexpected additional coding turn')
         }
       }
@@ -192,7 +185,7 @@ it.each(['failed', 'passed'] as const)('restores the compacted window and the %s
 
     runtime = open()
     await submit(runtime, task)
-    expect(round).toBe(checkpointStatus === 'failed' ? 7 : 10)
+    expect(round).toBe(checkpointStatus === 'failed' ? 6 : 9)
 
     for (let index = 0; index < 6; index++) await submit(runtime, `Fixture follow-up ${index}`)
     await runtime.compactContext()
@@ -206,8 +199,8 @@ it.each(['failed', 'passed'] as const)('restores the compacted window and the %s
     expect(runtime.runtime.engine.getSession().turns.length).toBeLessThan(runtime.runtime.engine.getFullConversationTurns().length)
     await submit(runtime, resume)
     expect(runtime.getSnapshot().conversation.id).toBe(conversationId)
-    expect(retrieved).toBe(true)
-    expect(round).toBe(10)
+    expect(resumedChecked).toBe(true)
+    expect(round).toBe(9)
     expect(await readFile(join(workspace, 'rates.js'), 'utf8')).toBe('export const rate = 0.2\n')
     const independent = await promisify(execFile)(process.execPath, [vitestModule, 'run', 'total.test.js', '--reporter=json'], { cwd: workspace, timeout: 20_000 })
     expect(JSON.parse(independent.stdout)).toMatchObject({ success: true, numPassedTests: 1 })

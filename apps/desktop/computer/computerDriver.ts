@@ -3,7 +3,7 @@ import type {
   ComputerAppSnapshot,
   ComputerBounds,
   ComputerWindowSnapshot,
-} from '@fluxos/contracts'
+} from '@fluxagent/presentation'
 
 export interface ComputerNativeSnapshot {
   accessibilityTrusted: boolean

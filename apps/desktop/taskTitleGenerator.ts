@@ -36,7 +36,7 @@ export async function generateTaskTitle(
   const prompts = input.prompts.map(prompt => prompt.trim()).filter(Boolean).slice(-6)
   if (prompts.length === 0) return input.currentTitle
   const system = [
-    '你是 FluxAgent 的任务命名组件。',
+    '你是 KaiLoong Harness 的任务命名组件。',
     '根据用户最近的表达概括长期任务目标，而不是复述本轮的实现细节。',
     '如果任务目标与当前标题一致，原样返回当前标题；只有目标实质变化时才更新。',
     '首次命名必须把用户第一句话概括成清楚的任务名称。',

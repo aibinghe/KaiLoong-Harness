@@ -2,7 +2,8 @@ import '../../apps/desktop/renderer/styles.css'
 import { workbenchShellMarkup } from '../../apps/desktop/renderer/workbenchShell'
 import { createTaskExecutionFlowRenderer, createFallbackLinearMessage } from '@fluxagent/renderer/taskExecutionFlow'
 import { setLocalePreference } from '@fluxagent/i18n'
-import type { TaskFlowNode, TaskFlowProjectionState, WorkRun } from '@fluxos/presentation'
+import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
+import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
 
 setLocalePreference('zh-CN')
 document.documentElement.dataset.theme = 'light'

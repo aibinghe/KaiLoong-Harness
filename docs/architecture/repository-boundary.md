@@ -8,7 +8,7 @@ workspace/
   FluxAgent/  # public, Apache-2.0, @fluxagent/* product packages and apps
 ```
 
-FluxAgent depends on the nine core packages using declared exports and locked `file:../FluxOs/packages/*` dependencies. Core source is maintained only in FluxOs. Product CI checks out the core at an immutable commit and uses the same sibling layout. `npm ci` in FluxAgent installs the independent core dependencies as part of postinstall.
+FluxAgent depends on the ten `@fluxos/*` core packages using declared exports and locked `file:../FluxOs/packages/*` dependencies. Core source is maintained only in FluxOs. Product CI checks out the core at an immutable commit and uses the same sibling layout. `npm ci` in FluxAgent installs the independent core dependencies as part of postinstall.
 
 Native browser, computer and terminal drivers belong to the product and are injected into core interfaces. Workbench assembly, DOM renderer, remote protocol and localization resources are product workspaces. The localization package has no domain dependencies and follows the browser package restrictions; it does not provide host access. The root and product packages use the Apache-2.0 license. All product manifests retain `private: true` to prevent accidental npm publication; this does not restrict the source license. The historical MIT notice is retained in `LICENSE.legacy-MIT`; previously released and third-party source keep their original licensing and attribution notices.
 

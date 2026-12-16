@@ -1,4 +1,4 @@
-import { FlowEventFactory, type FlowEventType, type FlowPayloadFor } from '@fluxos/contracts/flowEvents'
+import { FlowEventFactory, type FlowEventType, type FlowPayloadFor } from './flowEvents'
 import { describe, expect, it, vi } from 'vitest'
 import {
   createThreadFlowState,

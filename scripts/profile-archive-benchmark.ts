@@ -9,7 +9,7 @@ import {
   readProfileArchive,
   writeProfileArchive,
   type ArchiveEntryInput,
-} from '@fluxos/profiles/profileArchive/index'
+} from '@fluxagent/workbench/profileArchive'
 import { captureGithubActionsProvenance } from './github-actions-provenance.mjs'
 import { resolveProfileArchiveBenchmarkConfig } from './profile-archive-benchmark-config'
 import { sanitizeSourceEvidenceReport, writeSourceEvidenceReportAtomically } from './source-evidence-report.mjs'

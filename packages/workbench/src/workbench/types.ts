@@ -1,5 +1,6 @@
 import type { MemoryPolicy, MemoryMaintenanceStatus, MemoryHistoryHit } from '@fluxos/contracts/memoryTypes'
 import type { ChildAgentSnapshot } from '@fluxos/contracts/childAgentTypes'
+import type { SubAgentHandoffReceipt } from '@fluxos/contracts/subAgentTypes'
 import type { ModelUsageSummary } from '@fluxos/contracts/modelUsage'
 import type {
   ModelPreset,
@@ -105,6 +106,7 @@ export interface WorkbenchSubAgentDetail {
     truncated: boolean
     error?: string
     evidence: WorkbenchSubAgentEvidence[]
+    receipt?: SubAgentHandoffReceipt
   }
 }
 
@@ -174,7 +176,6 @@ export interface WorkbenchMemorySnapshot {
   items: Memory[]
   maintenance?: MemoryMaintenanceStatus
   history?: MemoryHistoryHit[]
-  continuum?: { dailyCount: number; entityCount: number; dirtyEntities: string[]; latestDailyDate?: string; callsToday: number; lastCompletedAt?: number; lastError?: string }
 }
 
 export interface WorkbenchMemoryCreateInput {
@@ -310,7 +311,7 @@ export interface WorkbenchConversationRuntimeSummary {
 
 export interface WorkbenchSnapshot {
   schemaVersion: 1
-  product: 'FluxAgent Workbench'
+  product: 'KaiLoong Harness Workbench'
   platform: NodeJS.Platform
   workspace: {
     path: string
@@ -360,6 +361,10 @@ export interface WorkbenchSubmitResult {
   inputId: string
 }
 
+export interface WorkbenchResendOptions {
+  rewindFiles?: boolean
+}
+
 export interface WorkbenchConversationResult {
   id: string
   snapshot: WorkbenchSnapshot
@@ -368,6 +373,7 @@ export interface WorkbenchConversationResult {
 export interface WorkbenchApiConfigSummary extends Omit<FluxAgentApiConfigProfile, 'apiKey'> {
   hasApiKey: boolean
   apiKeyPreview?: string
+  subAgentModels?: Record<string, string>
 }
 
 export interface WorkbenchModelOption extends ModelPreset {
@@ -399,12 +405,17 @@ export interface WorkbenchSettingsSnapshot {
   plugins: PluginSnapshot
 }
 
-/** MCP servers defined by the repository start only after the user trusts this exact content. */
+/** Repository execution bundle (MCP servers, project hooks, project execPolicy) starts only after the user trusts this exact digest. */
 export interface WorkbenchProjectMcpTrust {
   untrusted: UntrustedMcpServer[]
-  /** Digest of the reviewed content; trusting requires the same digest. */
+  /** Canonical SHA-256 execution bundle digest of the reviewed content; trusting requires the same digest. */
   digest: string | null
   errors: string[]
+  hasHooks?: boolean
+  hookRuleCount?: number
+  hasExecPolicy?: boolean
+  execPolicyRuleCount?: number
+  sources?: string[]
 }
 
 export interface WorkbenchApiConfigInput {
@@ -420,6 +431,7 @@ export interface WorkbenchApiConfigInput {
   modelCapabilities?: FluxAgentConfig['modelCapabilities']
   modelMetadataSources?: FluxAgentConfig['modelMetadataSources']
   reasoning?: NativeReasoningConfig
+  subAgentModels?: Record<string, string>
 }
 
 export interface WorkbenchSettingsUpdate {
@@ -432,6 +444,14 @@ export interface WorkbenchSettingsUpdate {
   mcpServers?: WorkbenchMcpServerInput[]
   apiProfiles: WorkbenchApiConfigInput[]
   profile: Partial<FluxAgentProfile>
+}
+
+export interface WorkbenchModelReasoningUpdate {
+  modelReasoning: {
+    apiConfigId: string
+    model: string
+    config: NativeReasoningConfig
+  }
 }
 
 export interface WorkbenchSettingsSaveResult {

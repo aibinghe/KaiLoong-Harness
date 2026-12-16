@@ -7,13 +7,12 @@ import { allWorkspaces, orderedPackages, repositoryRoot } from './workspace-pack
 
 // Includes type-only edges: package ownership is explicit and dependencies point down.
 export const packageDependencies = {
-  contracts: [], platform: [], i18n: [], renderer: ['presentation', 'i18n'],
+  contracts: [], platform: [], i18n: [], renderer: ['contracts', 'presentation', 'i18n'],
   models: ['contracts', 'platform'],
   tools: ['contracts', 'platform'],
   extensions: ['contracts', 'platform'],
   presentation: ['contracts'],
   'agent-runtime': ['contracts', 'platform', 'models', 'tools', 'extensions', 'presentation'],
-  geek: ['contracts', 'platform', 'extensions', 'agent-runtime'],
   conversations: ['contracts', 'platform', 'models', 'agent-runtime', 'presentation'],
   profiles: ['platform', 'conversations'],
 
@@ -83,7 +82,7 @@ export function verifyArchitecture(root = repositoryRoot) {
         if (browserPackages.has(packageId) && (isNode || name === 'electron')) failures.push(`${label}: browser package imports ${specifier}`)
         if (label.replaceAll('\\', '/').startsWith('apps/desktop/renderer/') && !typeOnly && (isNode || /^@(?:fluxagent|fluxos)\//.test(name) && !browserPackages.has(name.split('/')[1]))) failures.push(`${label}: renderer runtime imports host module ${specifier}`)
         if (isNode) continue
-        if (name !== manifest.name && !manifest.dependencies?.[name] && !manifest.devDependencies?.[name]) failures.push(`${label}: undeclared dependency ${name}`)
+        if (name !== manifest.name && !manifest.dependencies?.[name] && !manifest.devDependencies?.[name] && !manifest.optionalDependencies?.[name]) failures.push(`${label}: undeclared dependency ${name}`)
         if (!/^@(?:fluxagent|fluxos)\//.test(name)) continue
         const target = byName.get(name)
         if (!target) { failures.push(`${label}: unknown workspace ${name}`); continue }

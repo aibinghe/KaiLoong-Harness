@@ -160,7 +160,7 @@ try {
   const linkedPath = join(linkedDirectory, '粘贴文件.txt')
   for (const path of [documentPath, linkedPath]) {
     const rejected = await evaluate(`window.fluxAgentDesktop.submitPrompt('blocked attachment', [{ path: ${JSON.stringify(path)}, filename: 'file.txt' }]).then(() => 'accepted', error => error.message)`)
-    assert.match(rejected, /outside the FluxAgent attachment store/)
+    assert.match(rejected, /outside the KaiLoong Harness attachment store/)
   }
   assert.equal(modelRequests.length, 0)
   checks.push('submission rejects external and linked paths')

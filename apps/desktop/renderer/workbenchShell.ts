@@ -49,9 +49,12 @@ export function workbenchShellMarkup(primaryTools: readonly DrawerTool[], utilit
         <div class="main-scroll" id="main-scroll">
           <section class="recovery-banner" id="recovery-banner"></section>
           <section class="welcome-block" id="welcome-block">
-            <h1 class="welcome-product-name" aria-label="FluxAgent">
-              <span class="welcome-name-letters" aria-hidden="true">${Array.from('FluxAgent', (letter, index) => `<span class="welcome-name-letter" style="--letter-index: ${index}">${letter}</span>`).join('')}</span>
-              <span class="welcome-name-flow" aria-hidden="true">FluxAgent</span>
+            <div class="welcome-brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 512 512" focusable="false"><path fill="currentColor" d="M56.0 73.0L179.2 73.0L179.2 185.0L56.0 323.4Z M314.4 73.0L446.4 73.0L105.6 439.0L56.0 439.0L56.0 357.8Z M252.8 311.8L344.4 407.4L344.4 439.0L216.0 439.0L177.6 399.0Z M362.4 407.4L456.0 407.4L456.0 439.0L362.4 439.0Z"/></svg>
+            </div>
+            <h1 class="welcome-product-name" aria-label="KaiLoong Harness">
+              <span class="welcome-name-letters" aria-hidden="true">${Array.from('KaiLoong Harness', (letter, index) => `<span class="welcome-name-letter" style="--letter-index: ${index}">${letter === ' ' ? '&nbsp;' : letter}</span>`).join('')}</span>
+              <span class="welcome-name-flow" aria-hidden="true">KaiLoong Harness</span>
             </h1>
             <p class="welcome-description">${t('desktop.welcome')}</p>
             <div class="workbench-startup-status" id="workbench-startup-status" hidden>

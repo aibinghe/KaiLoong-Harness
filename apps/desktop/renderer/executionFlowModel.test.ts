@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxos/presentation'
+import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
 import { executionFamily, executionFlowItems } from '../../../packages/renderer/src/executionFlowModel'
 
 function node(id: string, kind: TaskFlowNode['kind'], content: string, overrides: Partial<TaskFlowNode> = {}): TaskFlowNode {

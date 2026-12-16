@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ComputerSystemSnapshot } from '@fluxos/contracts'
+import type { ComputerSystemSnapshot } from '@fluxagent/presentation'
 
 const electronMock = vi.hoisted(() => {
   const windows: Array<{

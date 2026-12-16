@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-const workbenchSource = readFileSync(new URL('./workbench.ts', import.meta.url), 'utf8')
+const workbenchWorkflowSource = readFileSync(new URL('./workbenchWorkflowSurface.ts', import.meta.url), 'utf8')
 const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8')
-const workflowSource = workbenchSource.slice(
-  workbenchSource.indexOf('function showWorkflowSurface'),
-  workbenchSource.indexOf('function setConversationMode'),
+const workflowSource = workbenchWorkflowSource.slice(
+  workbenchWorkflowSource.indexOf('function showWorkflowSurface'),
+  workbenchWorkflowSource.indexOf('  return {'),
 )
 
 describe('workflow surface product presentation', () => {

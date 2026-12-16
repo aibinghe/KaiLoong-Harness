@@ -52,7 +52,7 @@ export function computerTools(): McpLocalToolDefinition[] {
     },
     {
       name: 'open_app',
-      description: 'Open an installed application and bring it to the foreground. Terminal, password managers, System Settings, and FluxAgent itself are blocked.',
+      description: 'Open an installed application and bring it to the foreground. Terminal, password managers, System Settings, and KaiLoong Harness itself are blocked.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -83,7 +83,7 @@ export function computerTools(): McpLocalToolDefinition[] {
     },
     {
       name: 'observe',
-      description: 'Observe an application before acting. When a target app is supplied, FluxAgent first attempts background Accessibility inspection and only brings it forward when visual interaction is required. Returns a short-lived observation_id.',
+      description: 'Observe an application before acting. When a target app is supplied, KaiLoong Harness first attempts background Accessibility inspection and only brings it forward when visual interaction is required. Returns a short-lived observation_id.',
       inputSchema: {
         type: 'object',
         properties: {

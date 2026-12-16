@@ -1,7 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runInNewContext } from 'node:vm'
 import {
   configureActiveProfilePaths,
   ConversationInteractionStoreV2,
@@ -13,7 +12,8 @@ import {
   type ProfileContext,
 } from '@fluxagent/workbench'
 import { describe, expect, it, vi } from 'vitest'
-import { translateForLocale, type Locale } from '../../packages/i18n/src/index'
+import { translateForLocale, type Locale, type MessageKey } from '../../packages/i18n/src/index'
+import { createProfileSwitchEntrypoints } from './main/profileIpcHandlers.mjs'
 import { switchDesktopProfile } from './profileSwitchCoordinator'
 
 interface Context {
@@ -35,26 +35,15 @@ function applyProfilePaths(context: ProfileContext): void {
 
 function desktopSwitchHarness(locale: Locale = 'en') {
   let active = context('profile-a')
-  const source = readFileSync(new URL('./main.mjs', import.meta.url), 'utf8')
-  // Execute the production entrypoints while replacing Electron-owned resources.
-  const mainTranslator = source.match(/^const mainT = .*$/m)?.[0]
-  const transitionMessages = source.match(/^const knownTransitionBlockers = new Map\(\[[\s\S]*?^\]\)/m)?.[0]
-  expect(mainTranslator).toBeDefined()
-  expect(transitionMessages).toBeDefined()
-  const functions = ['localizeTransitionBlocker', 'profileLifecycleTransitionBlocker', 'activateLocalProfile'].map(name => {
-    const start = source.search(new RegExp(`^(?:async )?function ${name}\\(`, 'm'))
-    expect(start).toBeGreaterThanOrEqual(0)
-    return source.slice(start, source.indexOf('\n}', start) + 2)
-  })
   const bindings = {
     desktopInterfaceLocale: locale,
     translateForLocale,
     profileSwitchInProgress: false,
-    profileArchiveService: null,
+    profileArchiveService: null as { transitionBlocker(): string | null } | null,
     runtimeHost: { transitionBlocker: () => null as string | null },
-    terminalSystem: null,
-    computerLeaseOwnerId: null,
-    remoteHostManager: null,
+    terminalSystem: null as { list(): Array<{ status: string }>; destroy(): Promise<void> } | null,
+    computerLeaseOwnerId: null as string | null,
+    remoteHostManager: null as { status(): { controlSession: unknown } } | null,
     getActiveProfileContext: vi.fn(async () => active),
     profileRegistry: { context, activate: context },
     requireText: (value: string) => value,
@@ -67,13 +56,34 @@ function desktopSwitchHarness(locale: Locale = 'en') {
     getRemoteHostManager: vi.fn(async () => undefined),
     broadcastRuntimeEvent: vi.fn(),
   }
-  const entrypoints = runInNewContext(
-    `${mainTranslator}\n${transitionMessages}\n${functions.join('\n')}\n({ activateLocalProfile, profileLifecycleTransitionBlocker })`,
-    bindings,
-  ) as {
+  const entrypoints = createProfileSwitchEntrypoints({
+    mainT: (key: MessageKey, values?: Record<string, string | number>) => translateForLocale(locale, key, values),
+    requireText: bindings.requireText,
+    getProfileArchiveServiceInstance: () => bindings.profileArchiveService,
+    getRuntimeHostInstance: () => bindings.runtimeHost,
+    getTerminalSystem: () => bindings.terminalSystem,
+    destroyTerminalSystem: async () => {
+      await bindings.terminalSystem?.destroy()
+      bindings.terminalSystem = null
+    },
+    getComputerLeaseOwnerId: () => bindings.computerLeaseOwnerId,
+    getRemoteHostManagerInstance: () => bindings.remoteHostManager,
+    getActiveProfileContext: () => bindings.getActiveProfileContext(),
+    getProfileRegistry: () => bindings.profileRegistry,
+    resetRuntimeHost: () => bindings.resetRuntimeHost(),
+    closeRemoteHostManager: () => bindings.closeRemoteHostManager(),
+    applyActiveProfileContext: (next: Context) => bindings.applyActiveProfileContext(next),
+    getRuntimeHost: () => bindings.getRuntimeHost(),
+    getRemoteHostManager: () => bindings.getRemoteHostManager(),
+    broadcastRuntimeEvent: (event: unknown) => bindings.broadcastRuntimeEvent(event),
+  }) as {
+    isProfileSwitchInProgress(): boolean
     activateLocalProfile(id: string): Promise<{ snapshot: { profileId: string } }>
     profileLifecycleTransitionBlocker(): string | null
   }
+  Object.defineProperty(bindings, 'profileSwitchInProgress', {
+    get: () => entrypoints.isProfileSwitchInProgress(),
+  })
   return { ...entrypoints, bindings }
 }
 

@@ -45,10 +45,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .shell-locale-control { display: flex; align-items: center; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
-.brand-mark { position: relative; width: 46px; height: 46px; margin-bottom: 28px; border-radius: 14px; background: var(--ink); }
-.brand-mark span { position: absolute; top: 13px; width: 8px; height: 20px; border: 2px solid #f5f5ef; }
-.brand-mark span:first-child { left: 12px; border-right: 0; }
-.brand-mark span:last-child { right: 12px; border-left: 0; }
+.brand-mark { position: relative; display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: 28px; border-radius: 14px; color: #f5f5ef; background: var(--ink); }
+.brand-mark svg { display: block; width: 26px; height: 26px; }
 .pair-card h1 { margin: 0; font-size: clamp(30px, 8vw, 42px); line-height: 1.08; letter-spacing: -.045em; }
 .lead { margin: 16px 0 20px; color: #62655d; font-size: 15px; line-height: 1.7; }
 .trust-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 30px; }
@@ -202,7 +200,6 @@ button { -webkit-tap-highlight-color: transparent; }
   .composer { border-color: rgba(242,243,238,.14); background: rgba(28,31,26,.95); }
   .composer textarea { color: #f2f3ee; }
   .primary-button, .send-button, .brand-mark { color: #171916; background: #e8eadf; }
-  .brand-mark span { border-color: #171916; }
 }
 
 @media (prefers-reduced-motion: reduce) {

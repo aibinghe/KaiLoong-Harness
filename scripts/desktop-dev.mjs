@@ -229,7 +229,7 @@ function rebuildRemoteProtocolAndRestart() {
 }
 
 const closeWatchers = [mainEntry, preloadEntry, desktopPathsEntry, editionEntry, runtimeHostEntry].map(file => watch(file, restartElectron))
-for (const directory of ['browser', 'computer', 'systems', 'terminal', 'remote']) {
+for (const directory of ['main', 'browser', 'computer', 'systems', 'terminal', 'remote']) {
   closeWatchers.push(watch(join(desktopRoot, directory), { recursive: true }, restartElectron))
 }
 for (const { directory } of allWorkspaces().filter(entry => entry.kind === 'packages')) {

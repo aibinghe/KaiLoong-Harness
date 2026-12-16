@@ -4,7 +4,8 @@ const icons: Record<string, BrandIconName> = {
   user: 'user', settings: 'settings', appearance: 'appearance', personalization: 'personalization', model: 'model', shield: 'shield',
   memory: 'memory', plugin: 'plugin', computer: 'computer', phone: 'phone', storage: 'storage', keyboard: 'keyboard',
   info: 'info', signout: 'signout', chevron: 'chevron', back: 'back', close: 'close', search: 'search',
-  check: 'check', copy: 'copy', refresh: 'refresh',
+  check: 'check', copy: 'copy', refresh: 'refresh', terminal: 'terminal', globe: 'globe', tool: 'tool',
+  code: 'code', plug: 'plug', preview: 'preview', layout: 'layout', folder: 'folder',
 }
 export function settingsIcon(name: string): string {
   return brandIcon(icons[name] || 'info', { class: 'ui-icon', 'aria-hidden': 'true', focusable: 'false', 'stroke-width': 1.7 })

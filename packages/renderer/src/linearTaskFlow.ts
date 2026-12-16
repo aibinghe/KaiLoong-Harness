@@ -4,11 +4,13 @@ import {
   linearFlowGapBefore,
   linearTaskFlowItems,
   phaseTitle,
-  type ChangeSummary,
+} from '@fluxagent/presentation'
+import { type ChangeSummary } from '@fluxos/contracts/agentTypes'
+import {
   type AgentAttachment,
   type ToolCall,
   type ToolResult,
-} from '@fluxos/presentation'
+} from '@fluxos/contracts/agentTypes'
 import {
   browserToolActionTitle,
   browserToolResultDetail,
@@ -18,7 +20,7 @@ import {
   renderDiffPreview,
   toolDisplayName,
 } from './richContent'
-import type { TaskFlowNode } from '@fluxos/presentation'
+import type { TaskFlowNode } from '@fluxagent/presentation'
 import { createBrandIcon } from './brandIcons'
 import { formatNumber, t, type MessageKey } from '@fluxagent/i18n'
 import { toolActivityIcon, toolActivitySummary } from './toolActivityPresentation'
@@ -33,7 +35,7 @@ export {
   linearTaskFlowItems,
   phaseTitle,
 }
-export type { LinearFlowGap, LinearTaskFlowItem, LinearToolGroupKind } from '@fluxos/presentation'
+export type { LinearFlowGap, LinearTaskFlowItem, LinearToolGroupKind } from '@fluxagent/presentation'
 
 export interface LinearTaskFlowTool extends RetrievalViewOptions {
   call: ToolCall

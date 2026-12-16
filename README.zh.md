@@ -1,8 +1,8 @@
-# FluxAgent
+# KaiLoong Harness
 
 [English](README.md)
 
-FluxAgent 是采用 [Apache-2.0](LICENSE) 协议的开源桌面生产力产品，基于独立维护、采用 MIT 协议的 [FluxOs](https://github.com/StarWardAI/FluxOs) 内核，提供项目、会话、工具执行、审批、浏览器/电脑/终端适配和插件能力。
+KaiLoong Harness 是采用 [Apache-2.0](LICENSE) 协议的开源桌面生产力产品，基于独立维护、采用 MIT 协议的 [FluxOs](https://github.com/StarWardAI/FluxOs) 内核，提供项目、会话、工具执行、审批、浏览器/电脑/终端适配和插件能力。
 
 ## 开发启动
 
@@ -30,11 +30,11 @@ npm run dev:desktop
 | 开发启动 | `npm run dev:desktop` | `npm run dev:desktop:official` |
 | 构建 | `npm run build:desktop` | `npm run build:desktop:official` |
 | 本机应用包 | `npm run package:dir --workspace @fluxagent/desktop` | `npm run package:dir:official --workspace @fluxagent/desktop` |
-| 应用名与 ID | FluxAgent Community · `dev.fluxagent.desktop.community` | FluxAgent · `dev.fluxagent.desktop` |
+| 应用名与 ID | KaiLoong Harness Community · `dev.fluxagent.desktop.community` | KaiLoong Harness · `dev.fluxagent.desktop` |
 | 配置根 | `~/.fluxagent-community` | `~/.fluxagent` |
-| Electron 数据根（macOS） | `~/Library/Application Support/FluxAgent Community` | `~/Library/Application Support/FluxAgent` |
+| Electron 数据根（macOS） | `~/Library/Application Support/KaiLoong Harness Community` | `~/Library/Application Support/KaiLoong Harness` |
 
-Windows 和 Linux 使用系统应用数据目录下对应的应用名。两版使用各自的配置、会话和 Electron 数据。官方版沿用现有 FluxAgent 目录。使用开发或测试路径覆盖时，为两版分别指定目录。
+Windows 和 Linux 使用系统应用数据目录下对应的应用名。两版使用各自的配置、会话和 Electron 数据。使用开发或测试路径覆盖时，为两版分别指定目录。
 
 社区版制品输出到 `release/community/`，官方版输出到 `release/`。原生安装包使用桌面 workspace 的 `package:mac`、`package:win`、`package:linux`，官方版命令加 `:official`。用 `npm run verify:desktop:package` 校验社区版，官方版追加 `-- --edition=official`。同一 checkout 中，两版打包依次执行，以便共享中间构建目录。
 
@@ -74,15 +74,15 @@ npm run verify:workspace
 
 社区版启动后直接进入工作台。点侧栏「设置」，在「模型 → 自定义 API 连接」添加服务地址、API Key 和 Model ID，再从输入框的模型选择器切换连接。两版的自定义连接支持 OpenAI Chat Completions、OpenAI Responses 和 Anthropic Messages 格式，推理直接发送给配置的服务商。
 
-官方版登录后进入工作台，可选择 FluxAgent 托管模型或自定义 API。邮箱、GitHub OAuth 和设备会话由独立的私有 FluxAgent Cloud 服务提供。官方版默认连接 `https://app.starwardcn.com/fluxagent-account`，本地开发可将 `FLUXAGENT_ACCOUNT_URL` 指向提供账号接口的回环地址。托管模型使用账号服务提供的目录和授权。详见[产品账号](docs/architecture/product-accounts.md)和[桌面模型提供方式](docs/architecture/desktop-managed-models.md)。
+官方版登录后进入工作台，可选择 KaiLoong Harness 托管模型或自定义 API。邮箱、GitHub OAuth 和设备会话由独立的私有 FluxAgent Cloud 服务提供。官方版默认连接 `https://app.starwardcn.com/fluxagent-account`，本地开发可将 `FLUXAGENT_ACCOUNT_URL` 指向提供账号接口的回环地址。托管模型使用账号服务提供的目录和授权。详见[产品账号](docs/architecture/product-accounts.md)和[桌面模型提供方式](docs/architecture/desktop-managed-models.md)。
 
-开源许可覆盖仓库源码，不包含托管服务、模型调用额度、API 凭据和平台签名凭据。自定义模型连接不依赖 FluxAgent 托管模型权限或额度；使用托管模型时需要配置可用的账号与模型后台。
+开源许可覆盖仓库源码，不包含托管服务、模型调用额度、API 凭据和平台签名凭据。自定义模型连接不依赖 KaiLoong Harness 托管模型权限或额度；使用托管模型时需要配置可用的账号与模型后台。
 
 ## 当前开发格式与许可
 
-界面、菜单、应用制品及原生辅助程序使用 FluxAgent 名称。产品尚未正式上线，接口、配置、数据结构和本地开发样本直接更新，不维护旧名别名、回退读取、双写、兼容门面或运行时迁移器。模型提供商协议适配、当前崩溃恢复、事务完整性和安全校验仍按真实职责维护。详见[当前开发格式](docs/architecture/fluxagent-current-format.md)。
+界面、菜单、应用制品及原生辅助程序使用 KaiLoong Harness 名称。产品尚未正式上线，接口、配置、数据结构和本地开发样本直接更新，不维护旧名别名、回退读取、双写、兼容门面或运行时迁移器。模型提供商协议适配、当前崩溃恢复、事务完整性和安全校验仍按真实职责维护。详见[当前开发格式](docs/architecture/fluxagent-current-format.md)。
 
-FluxAgent 使用 [Apache License 2.0](LICENSE)；FluxOs 保留独立 MIT 开源许可。历史 MIT 源码的许可声明保留在 [LICENSE.legacy-MIT](LICENSE.legacy-MIT)，第三方组件继续遵守各自的许可与署名要求，详见 [NOTICE](NOTICE)。
+KaiLoong Harness 使用 [Apache License 2.0](LICENSE)；FluxOs 保留独立 MIT 开源许可。历史 MIT 源码的许可声明保留在 [LICENSE.legacy-MIT](LICENSE.legacy-MIT)，第三方组件继续遵守各自的许可与署名要求，详见 [NOTICE](NOTICE)。
 
 欢迎提交问题与 Pull Request，参与开发前请阅读[贡献指南](CONTRIBUTING.zh.md)。安全漏洞请按[安全政策](SECURITY.md)私下报告。
 

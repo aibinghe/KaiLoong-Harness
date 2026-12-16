@@ -7,7 +7,7 @@ import type {
   FlowInputIntent,
   FlowRunOutcome,
   FlowToolOutcome,
-} from '@fluxos/contracts/flowEvents'
+} from './flowEvents'
 
 export const MAX_FLOW_STREAM_TEXT_CHARS = 16 * 1024
 export const MAX_FLOW_NOTIFICATION_ITEMS = 64

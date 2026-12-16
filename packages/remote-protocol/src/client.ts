@@ -53,7 +53,7 @@ export class RemoteClient {
   static async pairWithCrypto(code: string, transport: RemoteClientTransport, options: PairRemoteClientOptions): Promise<RemoteClient> {
     const now = typeof options.now === 'function' ? options.now() : options.now ?? Date.now()
     const invite = await options.crypto.decodePairingInvite(code, now)
-    const identity = options.identity ?? await options.crypto.createDeviceIdentity(options.displayName ?? 'FluxAgent mobile', now)
+    const identity = options.identity ?? await options.crypto.createDeviceIdentity(options.displayName ?? 'KaiLoong Harness mobile', now)
     const requested = options.capabilities ?? invite.payload.offeredCapabilities
     const response = await options.crypto.createPairingResponse(identity, invite, requested, now)
     const grant = await transport.pair(response)

@@ -1,6 +1,10 @@
 import { brandIcon, type BrandIconName } from './brandIcons'
-import type { RetrievalResult, TaskFlowNode, ToolCall, ToolResult, ToolResultData, WorkRun } from '@fluxos/presentation'
-import { toolResultExecutionStatus } from '@fluxos/presentation'
+import type { RetrievalResult } from '@fluxos/contracts/retrievalTypes'
+import type { TaskFlowNode } from '@fluxagent/presentation'
+import type { ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
+import type { ToolResultData } from '@fluxos/contracts/toolResultData'
+import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
+import { toolResultExecutionStatus } from '@fluxos/contracts/toolResultData'
 import { t, type MessageKey } from '@fluxagent/i18n'
 
 export type ToolActivityIconKind = 'file' | 'folder' | 'search' | 'file-search' | 'edit' | 'git' | 'terminal' | 'tasks' | 'question' | 'bell' | 'memory' | 'plugin' | 'agent' | 'web' | 'computer' | 'tool'
@@ -19,9 +23,6 @@ export const TOOL_ACTIVITIES: Record<string, { titleKey: MessageKey; icon: ToolA
   search_files: { titleKey: 'activity.tool.search_files', icon: 'file-search' },
   search_content: { titleKey: 'activity.tool.search_content', icon: 'search' },
   code_navigation: { titleKey: 'activity.tool.code_navigation', icon: 'file-search' },
-  repo_map: { titleKey: 'activity.tool.repo_map', icon: 'file-search' },
-  flux_script: { titleKey: 'activity.tool.flux_script', icon: 'terminal' },
-  discover_tests: { titleKey: 'activity.tool.discover_tests', icon: 'file-search' },
   write_file: { titleKey: 'activity.tool.write_file', icon: 'edit' },
   replace_file: { titleKey: 'activity.tool.replace_file', icon: 'edit' },
   edit_file: { titleKey: 'activity.tool.edit_file', icon: 'edit' },
@@ -30,11 +31,12 @@ export const TOOL_ACTIVITIES: Record<string, { titleKey: MessageKey; icon: ToolA
   delete_file: { titleKey: 'activity.tool.delete_file', icon: 'edit' },
   web_search: { titleKey: 'activity.tool.web_search', icon: 'web' },
   web_fetch: { titleKey: 'activity.tool.web_fetch', icon: 'web' },
+  web: { titleKey: 'activity.tool.web', icon: 'web' },
   tool_search: { titleKey: 'activity.tool.tool_search', icon: 'plugin' },
   call_tool: { titleKey: 'activity.tool.call_tool', icon: 'plugin' },
-  recall: { titleKey: 'activity.tool.recall', icon: 'memory' },
   search_history: { titleKey: 'activity.tool.search_history', icon: 'search' },
   read_history: { titleKey: 'activity.tool.read_history', icon: 'memory' },
+  memory: { titleKey: 'activity.tool.memory', icon: 'memory' },
   list_memories: { titleKey: 'activity.tool.list_memories', icon: 'memory' },
   remember: { titleKey: 'activity.tool.remember', icon: 'memory' },
   forget: { titleKey: 'activity.tool.forget', icon: 'memory' },
@@ -51,6 +53,7 @@ export const TOOL_ACTIVITIES: Record<string, { titleKey: MessageKey; icon: ToolA
   git_stash: { titleKey: 'activity.tool.git_stash', icon: 'git' },
   git_push: { titleKey: 'activity.tool.git_push', icon: 'git' },
   run_command: { titleKey: 'activity.tool.run_command', icon: 'terminal' },
+  terminal: { titleKey: 'activity.tool.terminal', icon: 'terminal' },
   read_terminal: { titleKey: 'activity.tool.read_terminal', icon: 'terminal' },
   write_terminal: { titleKey: 'activity.tool.write_terminal', icon: 'terminal' },
   kill_terminal: { titleKey: 'activity.tool.kill_terminal', icon: 'terminal' },
@@ -65,6 +68,7 @@ export const TOOL_ACTIVITIES: Record<string, { titleKey: MessageKey; icon: ToolA
   use_skill: { titleKey: 'activity.tool.use_skill', icon: 'plugin' },
   present_workflow: { titleKey: 'activity.tool.present_workflow', icon: 'question' },
   read_web_source: { titleKey: 'activity.tool.read_web_source', icon: 'web' },
+  agent: { titleKey: 'activity.tool.agent', icon: 'agent' },
   send_agent_message: { titleKey: 'activity.tool.send_agent_message', icon: 'agent' },
   followup_agent: { titleKey: 'activity.tool.followup_agent', icon: 'agent' },
   close_agent: { titleKey: 'activity.tool.close_agent', icon: 'agent' },
@@ -74,6 +78,11 @@ export const TOOL_ACTIVITIES: Record<string, { titleKey: MessageKey; icon: ToolA
   list_agents: { titleKey: 'activity.tool.list_agents', icon: 'agent' },
   read_agent: { titleKey: 'activity.tool.read_agent', icon: 'agent' },
   cancel_agent: { titleKey: 'activity.tool.cancel_agent', icon: 'agent' },
+  swarm_plan: { titleKey: 'activity.tool.swarm_plan', icon: 'tasks' },
+  swarm_status: { titleKey: 'activity.tool.swarm_status', icon: 'tasks' },
+  swarm_claim: { titleKey: 'activity.tool.swarm_claim', icon: 'agent' },
+  swarm_complete: { titleKey: 'activity.tool.swarm_complete', icon: 'tasks' },
+  swarm_message: { titleKey: 'activity.tool.swarm_message', icon: 'agent' },
 }
 
 export function toolActivityDefinition(name: string): { title: string; icon: ToolActivityIconKind } {

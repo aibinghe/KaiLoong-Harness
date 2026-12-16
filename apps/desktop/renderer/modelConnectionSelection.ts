@@ -12,7 +12,7 @@ export interface ConnectionModelChoice {
   option?: WorkbenchModelOption
 }
 
-export function selectedApiProfile(draft: WorkbenchSettingsUpdate): WorkbenchApiConfigInput | undefined {
+export function selectedApiProfile(draft: Pick<WorkbenchSettingsUpdate, 'activeApiConfigId' | 'apiProfiles'>): WorkbenchApiConfigInput | undefined {
   return draft.apiProfiles.find(profile => profile.id === draft.activeApiConfigId)
 }
 

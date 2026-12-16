@@ -445,19 +445,19 @@ describe('Desktop packaging contract', () => {
   it('builds editions with separate identifiers, artifacts and Linux package names', () => {
     expect(desktopPackageArguments(['--dir'], { platform: 'win32', environment: {} })).toEqual(expect.arrayContaining([
       '--config.appId=dev.fluxagent.desktop.community',
-      '--config.productName=FluxAgent Community',
+      '--config.productName=KaiLoong Harness Community',
       '--config.directories.output=../../release/community',
-      '--config.artifactName=FluxAgent-Community-${version}-${os}-${arch}.${ext}',
-      '--config.deb.packageName=fluxagent-community',
+      '--config.artifactName=KaiLoong-Harness-Community-${version}-${os}-${arch}.${ext}',
+      '--config.deb.packageName=kailoong-harness-community',
     ]))
     expect(desktopPackageArguments(['--dir'], {
       platform: 'win32', environment: { FLUXAGENT_DESKTOP_BUILD_EDITION: 'official' },
     })).toEqual(expect.arrayContaining([
       '--config.appId=dev.fluxagent.desktop',
-      '--config.productName=FluxAgent',
+      '--config.productName=KaiLoong Harness',
       '--config.directories.output=../../release',
-      '--config.artifactName=FluxAgent-${version}-${os}-${arch}.${ext}',
-      '--config.deb.packageName=fluxagent',
+      '--config.artifactName=KaiLoong-Harness-${version}-${os}-${arch}.${ext}',
+      '--config.deb.packageName=kailoong-harness',
     ]))
     expect(() => desktopPackageArguments([], {
       platform: 'linux', environment: { FLUXAGENT_DESKTOP_BUILD_EDITION: 'typo' },

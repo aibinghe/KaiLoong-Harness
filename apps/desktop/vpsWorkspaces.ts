@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { PermissionPipeline } from '@fluxos/tools/permissions'
 import type { McpClient, McpLocalToolDefinition } from '@fluxos/extensions'
@@ -47,14 +48,48 @@ function normalizedInput(input: VpsWorkspaceInput): VpsWorkspaceInput {
 
 const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
 
+function resolveSshMuxSocketPath(workspace: VpsWorkspaceInput): string | null {
+  if (process.platform === 'win32') return null
+  try {
+    const muxRoot = existsSync('/tmp') ? '/tmp/fluxagent-ssh' : join(tmpdir(), 'fluxagent-ssh')
+    mkdirSync(muxRoot, { recursive: true, mode: 0o700 })
+    const digest = createHash('sha256')
+      .update(`${workspace.user}@${workspace.host}:${workspace.port}`)
+      .digest('hex')
+      .slice(0, 16)
+    const candidate = join(muxRoot, `${digest}.s`)
+    // POSIX sun_path is 104 bytes on macOS; fall back cleanly if tmpdir is unusually deep.
+    return Buffer.byteLength(candidate, 'utf8') <= 92 ? candidate : null
+  } catch {
+    return null
+  }
+}
+
+function closeSshMuxMaster(workspace: VpsWorkspaceInput): void {
+  const muxSocket = resolveSshMuxSocketPath(workspace)
+  if (!muxSocket || !existsSync(muxSocket)) return
+  try {
+    const child = spawn('/usr/bin/ssh', ['-O', 'exit', '-o', `ControlPath=${muxSocket}`, '--', workspace.host], {
+      stdio: 'ignore',
+    })
+    child.unref()
+  } catch {
+    // Best-effort cleanup on workspace removal
+  }
+}
+
 function sshCommand(workspace: VpsWorkspaceInput, tty: boolean, remoteCommand: string) {
   const file = process.platform === 'win32'
     ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'OpenSSH', 'ssh.exe')
     : '/usr/bin/ssh'
+  const muxSocket = tty ? null : resolveSshMuxSocketPath(workspace)
+  const muxArgs = muxSocket
+    ? ['-o', 'ControlMaster=auto', '-o', `ControlPath=${muxSocket}`, '-o', 'ControlPersist=60s']
+    : ['-S', 'none']
   return {
     file,
     args: [
-      tty ? '-tt' : '-T', '-S', 'none', '-e', 'none',
+      tty ? '-tt' : '-T', ...muxArgs, '-e', 'none',
       '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'UpdateHostKeys=no',
       '-o', 'ConnectTimeout=8', '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=2',
       '-o', 'ClearAllForwardings=yes', '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no',
@@ -65,11 +100,15 @@ function sshCommand(workspace: VpsWorkspaceInput, tty: boolean, remoteCommand: s
 }
 
 type FileContent = Omit<WorkspaceTextDocument, 'id'>
+type VpsEditResult = { path: string; revision: string; replacements: number }
+type VpsSearchResult = { matches: Array<{ file: string; line: number; text: string }>; truncated: boolean; filesScanned: number }
 type VpsCommandResult = { exitCode: number; output: string; truncated: boolean }
 type WorkspaceRequest =
   | { action: 'probe' }
   | { action: 'list' | 'read'; path: string }
   | { action: 'write'; path: string; content: string; revision?: string }
+  | { action: 'edit'; path: string; old_content: string; new_content: string; replace_all?: boolean; revision?: string }
+  | { action: 'search'; pattern: string; path?: string; case_sensitive?: boolean; fixed_strings?: boolean; head_limit?: number }
   | { action: 'run'; command: string }
 
 async function requestWorkspace<T>(workspace: VpsWorkspaceInput, input: WorkspaceRequest, signal?: AbortSignal): Promise<T> {
@@ -196,7 +235,8 @@ export class VpsWorkspaces {
   }
 
   remove(id: string): void {
-    this.require(id)
+    const existing = this.require(id)
+    closeSshMuxMaster(existing)
     this.persist(this.list().filter(host => host.id !== id))
     this.records.delete(id)
     for (const [key, document] of this.documents) if (document.workspaceId === id) this.documents.delete(key)
@@ -245,6 +285,52 @@ export class VpsWorkspaces {
     return requestWorkspace(this.require(id), { action: 'write', path: checkedPath(path), content, revision }, signal)
   }
 
+  editFile(
+    id: string,
+    path: string,
+    oldContent: unknown,
+    newContent: unknown,
+    replaceAll?: boolean,
+    revision?: string,
+    signal?: AbortSignal,
+  ): Promise<VpsEditResult> {
+    if (typeof oldContent !== 'string' || !oldContent || oldContent.includes('\0') || Buffer.byteLength(oldContent) > MAX_TEXT_BYTES) {
+      throw new Error('Expected non-empty UTF-8 old_content up to 4 MB')
+    }
+    if (typeof newContent !== 'string' || newContent.includes('\0') || Buffer.byteLength(newContent) > MAX_TEXT_BYTES) {
+      throw new Error('Expected UTF-8 new_content up to 4 MB')
+    }
+    if (revision !== undefined && !/^[a-f\d]{64}$/.test(revision)) throw new Error('Invalid file revision')
+    return requestWorkspace(
+      this.require(id),
+      { action: 'edit', path: checkedPath(path), old_content: oldContent, new_content: newContent, replace_all: replaceAll === true, revision },
+      signal,
+    )
+  }
+
+  searchContent(
+    id: string,
+    pattern: unknown,
+    options?: { path?: string; caseSensitive?: boolean; fixedStrings?: boolean; headLimit?: number },
+    signal?: AbortSignal,
+  ): Promise<VpsSearchResult> {
+    if (typeof pattern !== 'string' || !pattern || pattern.length > 2048 || pattern.includes('\0')) {
+      throw new Error('Enter a valid search pattern')
+    }
+    return requestWorkspace(
+      this.require(id),
+      {
+        action: 'search',
+        pattern,
+        ...(options?.path ? { path: checkedPath(options.path) } : {}),
+        case_sensitive: options?.caseSensitive === true,
+        fixed_strings: options?.fixedStrings === true,
+        head_limit: options?.headLimit,
+      },
+      signal,
+    )
+  }
+
   run(id: string, command: unknown, signal?: AbortSignal): Promise<VpsCommandResult> {
     if (typeof command !== 'string' || !command.trim() || command.includes('\0') || command.length > 32_768) {
       throw new Error('Enter a valid shell command')
@@ -279,6 +365,32 @@ export class VpsWorkspaces {
             value = { path, revision }
             break
           }
+          case 'edit_file': {
+            value = await this.editFile(
+              id,
+              checkedPath(args.path),
+              args.old_content,
+              args.new_content,
+              args.replace_all === true,
+              args.revision as string | undefined,
+              signal,
+            )
+            break
+          }
+          case 'search_content': {
+            value = await this.searchContent(
+              id,
+              args.pattern,
+              {
+                path: args.path !== undefined ? checkedPath(args.path) : undefined,
+                caseSensitive: args.case_sensitive === true,
+                fixedStrings: args.fixed_strings === true,
+                headLimit: typeof args.head_limit === 'number' ? args.head_limit : undefined,
+              },
+              signal,
+            )
+            break
+          }
           case 'run_command': {
             if (!canRunCommand()) throw new Error('VPS shell commands require Full Access. File tools remain available in workspace-write mode.')
             const permission = commandPermissions.check('run_command', args)
@@ -305,9 +417,23 @@ const text = { type: 'string' }
 const vpsTools = [
   tool('list_directory', 'List entries in a directory on the selected VPS. Use "." for the workspace root.', { path: text }, ['path'], 'read'),
   tool('read_file', 'Read a UTF-8 file and its revision from the VPS workspace.', { path: text }, ['path'], 'read'),
+  tool('search_content', 'Search UTF-8 text files inside the VPS workspace using regex or literal matching.', {
+    pattern: { ...text, minLength: 1, maxLength: 2048 },
+    path: text,
+    case_sensitive: { type: 'boolean' },
+    fixed_strings: { type: 'boolean' },
+    head_limit: { type: 'integer', minimum: 1, maximum: 200 },
+  }, ['pattern'], 'read'),
   tool('write_file', 'Create a new UTF-8 file in the VPS workspace, or replace an existing file using the revision returned by read_file.', {
     path: text, content: text, revision: { ...text, pattern: '^[a-f0-9]{64}$' },
   }, ['path', 'content'], 'write'),
+  tool('edit_file', 'Atomically replace a unique snippet (or all occurrences with replace_all=true) in an existing UTF-8 file on the VPS without rewriting the whole file.', {
+    path: text,
+    old_content: { ...text, minLength: 1 },
+    new_content: text,
+    replace_all: { type: 'boolean' },
+    revision: { ...text, pattern: '^[a-f0-9]{64}$' },
+  }, ['path', 'old_content', 'new_content'], 'write'),
   tool('run_command', 'Run a shell command on the VPS from the workspace directory. Requires Full Access and has a 40-second limit.', {
     command: { ...text, maxLength: 32_768 },
   }, ['command'], 'execute'),

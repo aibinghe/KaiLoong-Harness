@@ -112,4 +112,56 @@ describe('DesktopTerminalSystem', () => {
     expect(processes[1]!.killed).toBe(true)
     expect(system.list()).toEqual([])
   })
+
+  it('scrubs FLUXAGENT_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, ELECTRON_RUN_AS_NODE, and NODE_OPTIONS from Desktop PTY env', async () => {
+    const saved = {
+      FLUXAGENT_API_KEY: process.env.FLUXAGENT_API_KEY,
+      FLUXAGENT_MANAGED_SECRET: process.env.FLUXAGENT_MANAGED_SECRET,
+      OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+      ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+      ELECTRON_RUN_AS_NODE: process.env.ELECTRON_RUN_AS_NODE,
+      NODE_OPTIONS: process.env.NODE_OPTIONS,
+      SAFE_DEV_FLAG: process.env.SAFE_DEV_FLAG,
+    }
+    process.env.FLUXAGENT_API_KEY = 'flux-secret-key'
+    process.env.FLUXAGENT_MANAGED_SECRET = 'flux-managed-secret'
+    process.env.OPENAI_API_KEY = 'sk-openai-secret'
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-secret'
+    process.env.ELECTRON_RUN_AS_NODE = '1'
+    process.env.NODE_OPTIONS = '--inspect'
+    process.env.SAFE_DEV_FLAG = 'kept-value'
+
+    let capturedEnv: Record<string, string> | undefined
+    const system = new DesktopTerminalSystem(
+      () => {},
+      {
+        spawn: (_file: string, _args: string[], options: { env: Record<string, string> }) => {
+          capturedEnv = options.env
+          return new FakePty(950) as unknown as IPty
+        },
+      } as never,
+      { terminate: async () => ({ status: 'confirmed', scope: 'owned_group_and_observed_descendants', escalated: false }) },
+    )
+
+    try {
+      await system.create({ cwd: '/workspace' })
+      expect(capturedEnv).toBeDefined()
+      expect(capturedEnv!.FLUXAGENT_API_KEY).toBeUndefined()
+      expect(capturedEnv!.FLUXAGENT_MANAGED_SECRET).toBeUndefined()
+      expect(capturedEnv!.OPENAI_API_KEY).toBeUndefined()
+      expect(capturedEnv!.ANTHROPIC_API_KEY).toBeUndefined()
+      expect(capturedEnv!.ELECTRON_RUN_AS_NODE).toBeUndefined()
+      expect(capturedEnv!.NODE_OPTIONS).toBeUndefined()
+      expect(capturedEnv!.SAFE_DEV_FLAG).toBe('kept-value')
+      expect(capturedEnv!.TERM).toBe('xterm-256color')
+      expect(capturedEnv!.COLORTERM).toBe('truecolor')
+      expect(capturedEnv!.TERM_PROGRAM).toBe('KaiLoong Harness')
+    } finally {
+      await system.destroy()
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k]
+        else process.env[k] = v
+      }
+    }
+  })
 })

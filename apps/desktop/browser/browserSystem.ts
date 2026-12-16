@@ -25,7 +25,7 @@ import type {
   BrowserSystemSnapshot,
   BrowserTabSnapshot,
   BrowserViewportMode,
-} from '@fluxos/contracts'
+} from '@fluxagent/presentation'
 import type { McpClient, McpLocalToolResult, McpToolCallOptions } from '@fluxos/extensions'
 import { validateBrowserDestination, validateBrowserNavigation } from './browserPolicy'
 import {

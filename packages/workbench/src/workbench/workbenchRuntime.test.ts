@@ -837,12 +837,48 @@ describe('WorkbenchRuntime', () => {
 
   it('does not auto-present a workflow when a design plugin is mounted', async () => {
     const workspacePath = mkdtempSync(join(tmpdir(), 'fluxagent-workbench-'))
-    directories.push(workspacePath)
+    const pluginSource = mkdtempSync(join(tmpdir(), 'fluxagent-design-plugin-'))
+    directories.push(workspacePath, pluginSource)
+    mkdirSync(join(pluginSource, 'skills', 'design-atlas'), { recursive: true })
+    writeFileSync(join(pluginSource, 'skills', 'design-atlas', 'SKILL.md'), '# Design Atlas\nExplore design directions.\n')
+    writeFileSync(join(pluginSource, 'plugin.json'), JSON.stringify({
+      id: 'fluxagent.design-atlas',
+      name: 'Design Atlas',
+      description: 'Fixture design workflow plugin',
+      version: '1.3.2',
+      author: { name: 'FluxAgent' },
+      permissions: [],
+      contributes: {
+        skills: [{
+          id: 'design-atlas',
+          name: '设计探索总监',
+          command: '/design-atlas',
+          description: 'Explore design directions',
+          category: 'design',
+          promptPath: 'skills/design-atlas/SKILL.md',
+        }],
+        workflows: [{
+          id: 'design-atlas',
+          name: 'Design Atlas',
+          description: 'Design exploration workflow',
+          skillId: 'design-atlas',
+          stages: ['research-gate', 'direction-count', 'direction-gallery'],
+          checkpoints: [{
+            stage: 'direction-count',
+            title: 'Direction count',
+            question: 'How many directions?',
+            renderer: 'count',
+            trigger: { tool: 'write_file', argument: 'path', endsWith: 'premise.md' },
+          }],
+        }],
+      },
+    }))
     const runtime = new WorkbenchRuntime({
       workspacePath,
       config: { ...createConfig(), apiKey: 'test-key', baseUrl: 'https://example.test', model: 'test-model' },
     })
     await runtime.initializePlatform()
+    await runtime.installPlugin(pluginSource, [])
     await runtime.setPluginEnabled('fluxagent.design-atlas', true)
     const workflows: Array<import('@fluxos/contracts/workflowSurfaceTypes').WorkflowRunContract | undefined> = []
     const run = vi.spyOn(runtime.runtime.engine, 'run').mockImplementation(async (_prompt, options) => {
@@ -1162,11 +1198,11 @@ describe('WorkbenchRuntime', () => {
 
     try {
       expect(runtime.listCommands()).toEqual(expect.arrayContaining([
-        expect.objectContaining({ id: 'mode.plan', slash: '/plan' }),
+        expect.objectContaining({ id: 'mode.vibe', slash: '/vibe' }),
         expect.objectContaining({ id: 'context.compact', slash: '/compact' }),
         expect.objectContaining({ id: 'mcp.open', slash: '/mcp' }),
       ]))
-      await expect(runtime.executeCommand('mode.plan')).resolves.toMatchObject({ snapshot: { runtime: { mode: 'plan' } } })
+      await expect(runtime.executeCommand('mode.vibe')).resolves.toMatchObject({ snapshot: { runtime: { mode: 'vibe' } } })
 
       runtime.recordDraft({
         text: 'continue later',

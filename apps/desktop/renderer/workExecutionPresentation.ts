@@ -1,1 +1,1 @@
-export * from '@fluxos/presentation'
+export * from '@fluxagent/presentation'

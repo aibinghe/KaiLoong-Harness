@@ -1,7 +1,7 @@
 import {
   projectWorkProjection,
   type TaskFlowProjectionState,
-} from '@fluxos/presentation'
+} from '@fluxagent/presentation'
 import type { WorkbenchSnapshot } from '@fluxagent/workbench'
 
 export {
@@ -14,11 +14,11 @@ export {
   syncTaskFlowLiveText,
   taskFlowNodeIdForTool,
   taskFlowNodeIdForTurn,
-} from '@fluxos/presentation'
+} from '@fluxagent/presentation'
 export type {
   TaskFlowNode,
   TaskFlowProjectionState,
-} from '@fluxos/presentation'
+} from '@fluxagent/presentation'
 
 export function projectTaskFlowSnapshot(snapshot: WorkbenchSnapshot): TaskFlowProjectionState {
   return projectWorkProjection(snapshot.work.projection)

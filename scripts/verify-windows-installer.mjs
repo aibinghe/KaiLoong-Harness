@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { desktopEdition } from '../apps/desktop/desktopEdition.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -28,24 +29,26 @@ function runInstaller(executable, args) {
 }
 
 if (process.platform !== 'win32') throw new Error('Windows installer verification requires Windows')
+const edition = desktopEdition('official')
 const { version } = JSON.parse(await readFile(join(root, 'apps', 'desktop', 'package.json'), 'utf8'))
-const installer = join(root, 'release', `FluxAgent-${version}-win-${process.arch}.exe`)
+const installer = join(root, edition.releaseDirectory, `${edition.artifactPrefix}-${version}-win-${process.arch}.exe`)
 if (!(await stat(installer)).isFile()) throw new Error('Windows installer is missing')
 const temporaryRoot = await mkdtemp(join(tmpdir(), 'fluxagent-install-'))
 const installation = join(temporaryRoot, 'Desktop with spaces')
-const uninstaller = join(installation, 'Uninstall FluxAgent.exe')
+const executableName = `${edition.productName}.exe`
+const uninstaller = join(installation, `Uninstall ${edition.productName}.exe`)
 let verified = false
 try {
   runInstaller(installer, ['/S', `/D=${installation}`])
-  for (const path of ['FluxAgent.exe', 'resources/app.asar', 'resources/renderer/index.html', 'resources/remote-mobile/index.html']) {
-    if (await digest(join(installation, path)) !== await digest(join(root, 'release', 'win-unpacked', path))) {
+  for (const path of [executableName, 'resources/app.asar', 'resources/renderer/index.html', 'resources/remote-mobile/index.html']) {
+    if (await digest(join(installation, path)) !== await digest(join(root, edition.releaseDirectory, 'win-unpacked', path))) {
       throw new Error('Installed payload differs from the verified package')
     }
   }
   verified = true
 } finally {
   if (existsSync(uninstaller)) runInstaller(uninstaller, ['/S', `_?=${installation}`])
-  const removed = !existsSync(join(installation, 'FluxAgent.exe'))
+  const removed = !existsSync(join(installation, executableName))
   await rm(temporaryRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   if (verified && !removed) throw new Error('Windows uninstaller left the application installed')
 }

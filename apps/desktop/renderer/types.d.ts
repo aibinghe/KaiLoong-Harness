@@ -15,23 +15,16 @@ import type {
   WorkbenchWorkPackSnapshot,
   WorkbenchSettingsSnapshot,
   WorkbenchSettingsUpdate,
+  WorkbenchModelReasoningUpdate,
   WorkbenchWorkStepActionResult,
   WorkbenchSubmitResult,
   ProjectSnapshot,
-
   ArtifactSnapshot,
   WorkbenchArtifactPreview,
   PluginSnapshot,
   ConversationPersistenceHealth,
   AgentAttachment,
   AgentCapabilitySelection,
-  BrowserBounds,
-  BrowserSystemEvent,
-  BrowserSystemSnapshot,
-  ComputerPermissionKind,
-  ComputerPermissionRequestResult,
-  ComputerSystemEvent,
-  ComputerSystemSnapshot,
   ArchiveComponentId,
   ArchiveOperationRef,
   ArchiveOperationSnapshot,
@@ -40,6 +33,15 @@ import type {
   ProfileExportEstimate,
   ProfileImportPlan,
 } from '@fluxagent/workbench'
+import type {
+  BrowserBounds,
+  BrowserSystemEvent,
+  BrowserSystemSnapshot,
+  ComputerPermissionKind,
+  ComputerPermissionRequestResult,
+  ComputerSystemEvent,
+  ComputerSystemSnapshot,
+} from '@fluxagent/presentation'
 import type {
   DesktopUserActivity,
   DesktopWorkbenchConversationResult,
@@ -237,13 +239,13 @@ declare global {
     revokeRemoteDevice(deviceId: string): Promise<DesktopRemoteHostStatus>
     getSettings(forceModels?: boolean): Promise<WorkbenchSettingsSnapshot>
     previewSettingsModels(update: WorkbenchSettingsUpdate): Promise<WorkbenchSettingsSnapshot>
-      saveSettings(update: WorkbenchSettingsUpdate): Promise<DesktopWorkbenchSettingsSaveResult>
+    saveSettings(update: WorkbenchSettingsUpdate | WorkbenchModelReasoningUpdate): Promise<DesktopWorkbenchSettingsSaveResult>
       getHostPreferences(): Promise<DesktopHostPreferences>
       saveHostPreferences(preferences: DesktopHostPreferences): Promise<DesktopHostPreferences>
     listCommands(): Promise<WorkbenchCommandDefinition[]>
     executeCommand(command: WorkbenchCommandId, conversationId?: string): Promise<WorkbenchCommandResult>
     submitPrompt(prompt: string, attachments?: AgentAttachment[], capabilities?: AgentCapabilitySelection): Promise<WorkbenchSubmitResult>
-    resendFromTurn(turnId: string, prompt: string): Promise<WorkbenchSubmitResult>
+    resendFromTurn(turnId: string, prompt: string, options?: { rewindFiles?: boolean }): Promise<WorkbenchSubmitResult>
     recordDraft(draft: WorkbenchDraftSnapshot | string): Promise<boolean>
     openExternal(url: string): Promise<boolean>
     browserGetState(): Promise<BrowserSystemSnapshot>

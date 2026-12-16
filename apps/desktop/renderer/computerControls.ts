@@ -3,7 +3,7 @@ import type {
   ComputerPermissionKind,
   ComputerSystemEvent,
   ComputerSystemSnapshot,
-} from '@fluxos/contracts'
+} from '@fluxagent/presentation'
 import { presentDesktopError } from './conversationRendering'
 import { t } from '@fluxagent/i18n'
 import { brandIcon } from '@fluxagent/renderer/brandIcons'

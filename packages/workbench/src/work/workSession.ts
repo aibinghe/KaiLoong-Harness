@@ -5,15 +5,14 @@ import {
   ConversationEventNormalizer,
   type AnyAppendConversationEventInput,
   type AnyConversationEvent,
-  type ConversationEventWindowSnapshot,
   type FinishConversationRunInput,
   type RecordConversationInputState,
   type StartConversationRunInput,
 } from '@fluxos/conversations/events/index'
-import { WorkProjectionEngine, type WorkProjectionSnapshot } from '@fluxos/presentation/workProjection'
+import { WorkProjectionEngine } from '@fluxagent/presentation'
 
-import type { WorkSessionSnapshot } from '@fluxos/presentation/workTypes'
-export type { WorkSessionSnapshot } from '@fluxos/presentation/workTypes'
+import type { WorkSessionSnapshot } from '@fluxagent/presentation'
+export type { WorkSessionSnapshot } from '@fluxagent/presentation'
 
 export class WorkSession {
   private generation = 0

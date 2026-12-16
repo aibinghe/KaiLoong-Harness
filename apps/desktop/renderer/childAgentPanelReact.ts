@@ -2,11 +2,12 @@ import { createElement as h, Fragment, memo, useCallback, useLayoutEffect, useRe
 import { brandIconNodes, type BrandIconName } from '@fluxagent/renderer/brandIcons'
 import type { ChildAgentSnapshot } from '@fluxos/contracts/childAgentTypes'
 import { childAgentAccessibleLabel } from '@fluxos/contracts/childAgentTypes'
-import type { ChildConversationItem, ChildToolActivity } from '@fluxos/presentation/childTranscriptProjection'
-import { toolResultCallStatus, type TaskFlowNode } from '@fluxos/presentation'
+import type { ChildConversationItem, ChildToolActivity } from '@fluxagent/presentation'
+import { toolResultCallStatus } from '@fluxos/contracts/toolResultData'
+import { type TaskFlowNode } from '@fluxagent/presentation'
 import { ReactMarkdown, ReactThinkingContent, disposeRichContent, withDeferredRichContentMounts } from '@fluxagent/renderer/richContent'
 import { createLinearToolNode } from '@fluxagent/renderer/linearTaskFlow'
-import { t } from '@fluxagent/i18n'
+import { formatNumber, t } from '@fluxagent/i18n'
 
 export const childAgentColors: Record<ChildAgentSnapshot['color'], string> = {
   blue: '#527cba', teal: '#428b80', violet: '#8a70b1', amber: '#ba8d3e',
@@ -48,7 +49,7 @@ export function ChildAgentList({ rows, onSelect }: { rows: readonly ChildAgentLi
 const activityIcon = brandGlyph('tool', 17)
 const brainIcon = brandGlyph('brain')
 
-function ChildReasoning({ source, itemId, ui }: { source: string; itemId: string; ui: ChildTranscriptUiState }): ReactElement {
+function ChildReasoning({ source, durationMs, itemId, ui }: { source: string; durationMs?: number; itemId: string; ui: ChildTranscriptUiState }): ReactElement {
   const [expanded, setExpanded] = useState(() => ui.reasoning.has(itemId))
   const body = useRef<HTMLDivElement>(null)
   const [overflow, setOverflow] = useState({ active: false, top: false, bottom: false })
@@ -68,13 +69,18 @@ function ChildReasoning({ source, itemId, ui }: { source: string; itemId: string
     return () => { cancelAnimationFrame(frame); observer?.disconnect() }
   }, [expanded, source, syncOverflow])
   const toggle = () => { const next = !expanded; if (next) ui.reasoning.add(itemId); else ui.reasoning.delete(itemId); setExpanded(next) }
+  const realSeconds = typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs > 0
+    ? Math.max(1, Math.round(durationMs / 1000))
+    : undefined
   return h('section', { className: `linear-reasoning linear-disclosure${expanded ? ' expanded' : ''}`, 'data-status': 'completed', 'data-user-expanded': String(expanded) },
     h('button', { type: 'button', className: 'linear-disclosure-row', 'aria-expanded': expanded, onClick: toggle },
       h('span', { className: 'linear-disclosure-leading linear-reasoning-leading' }, h('span', { className: 'linear-reasoning-icon' }, brainIcon)),
       h('strong', { className: 'linear-disclosure-title' }, t('taskFlow.reasoning')),
       h('span', { className: 'linear-reasoning-expand-action' }, h('span', { className: 'linear-reasoning-expand-label' }, t(expanded ? 'common.collapse' : 'common.expand')),
         h('span', { className: 'linear-disclosure-chevron', 'aria-hidden': 'true' }, brandGlyph('chevron', 16))),
-      h('span', { className: 'linear-reasoning-duration' }, t('taskFlow.thinkingSeconds', { seconds: '1' }))),
+      realSeconds !== undefined
+        ? h('span', { className: 'linear-reasoning-duration' }, t('taskFlow.thinkingSeconds', { seconds: formatNumber(realSeconds) }))
+        : null),
     h('div', { className: 'linear-disclosure-body', 'aria-hidden': !expanded, inert: !expanded },
       h('div', { className: 'linear-disclosure-body-inner linear-reasoning-frame' },
         h('div', { ref: body, className: `linear-reasoning-body${expanded && overflow.active ? ' has-overflow' : ''}${expanded && overflow.top ? ' can-scroll-up' : ''}${expanded && overflow.bottom ? ' can-scroll-down' : ''}`, onScroll: syncOverflow }, h(ReactThinkingContent, { source, expanded })))))
@@ -135,7 +141,7 @@ function sameItem(left: ChildConversationItem, right: ChildConversationItem): bo
 const ChildTranscriptRow = memo(function ChildTranscriptRow({ item, summarize, ui }: { item: ChildConversationItem; summarize: (tools: ChildToolActivity[]) => string; ui: ChildTranscriptUiState }): ReactElement {
   return h('article', { className: `linear-flow-item child-session-item ${item.kind === 'message' ? 'linear-flow-answer' : 'linear-flow-tool'}`, 'data-item-id': item.id },
     item.kind === 'message' ? h('article', { className: `message-row ${item.turn.role}`, 'data-turn-id': item.turn.id },
-      item.turn.role === 'assistant' && item.turn.metadata?.thinking?.content ? h(ChildReasoning, { source: item.turn.metadata.thinking.content, itemId: item.id, ui }) : null,
+      item.turn.role === 'assistant' && item.turn.metadata?.thinking?.content ? h(ChildReasoning, { source: item.turn.metadata.thinking.content, durationMs: item.turn.metadata.thinking.durationMs, itemId: item.id, ui }) : null,
       h('div', { className: 'message-content' }, item.turn.role === 'assistant' ? h(ReactMarkdown, { source: item.turn.content }) : item.turn.content))
       : h(ChildTools, { item, summarize, ui }))
 }, (left, right) => left.summarize === right.summarize && left.ui === right.ui && sameItem(left.item, right.item))

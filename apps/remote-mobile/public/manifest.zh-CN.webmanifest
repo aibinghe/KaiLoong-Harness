@@ -1,8 +1,8 @@
 {
-  "name": "FluxAgent 远程工作台",
-  "short_name": "Flux 远程",
+  "name": "KaiLoong Harness 远程工作台",
+  "short_name": "KaiLoong 远程",
   "lang": "zh-CN",
-  "description": "FluxAgent 的远程工作区",
+  "description": "KaiLoong Harness 的远程工作区",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f4f4f0",

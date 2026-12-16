@@ -1,5 +1,19 @@
 export * from '@fluxos/contracts'
 export * from '@fluxos/agent-runtime'
+export { DEFAULT_MAX_SWARM_PEER_MESSAGES } from '@fluxos/contracts'
+export type {
+  CreateSwarmTaskInput,
+  ExecuteSwarmRunOptions,
+  SwarmArtifactReceipt,
+  SwarmPeerMessage,
+  SwarmRunSummary,
+  SwarmTask,
+  SwarmTaskStatus,
+  SwarmWave,
+  SwarmWorkerHost,
+  SwarmWorkerSpawnRequest,
+  SwarmWorkerSpawnResult,
+} from '@fluxos/contracts'
 export * from './workbench/index'
 export * from './work/index'
 export * from '@fluxos/conversations/events/index'
@@ -28,3 +42,6 @@ export * from '@fluxos/tools/gitService'
 export * from '@fluxos/conversations'
 export * from './flow/index'
 export * from './commands/index'
+
+export * from './profileArchive/index'
+export * from './profileFeatureFlags'

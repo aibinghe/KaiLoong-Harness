@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "main": "generated/packagedBootstrap.mjs",
-  "description": "FluxAgent — open-source Electron desktop productivity application powered by FluxOs",
-  "author": "FluxAgent",
+  "description": "KaiLoong Harness — open-source Electron desktop productivity application powered by FluxOs",
+  "author": "KaiLoong Harness",
   "scripts": {
     "dev": "node ../../scripts/desktop-dev.mjs",
     "build:main": "node ../../scripts/build-desktop-main.mjs",
@@ -29,6 +29,7 @@
   },
   "dependencies": {
     "@fluxagent/i18n": "*",
+    "@fluxagent/presentation": "*",
     "@fluxagent/remote-protocol": "*",
     "@fluxagent/renderer": "*",
     "@fluxagent/workbench": "*",
@@ -70,5 +71,5 @@
     "url": "https://github.com/StarWardAI/FluxAgent.git",
     "directory": "apps/desktop"
   },
-  "productName": "FluxAgent"
+  "productName": "KaiLoong Harness"
 }

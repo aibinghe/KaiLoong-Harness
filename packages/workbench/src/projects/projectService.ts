@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
-import { AtomicJsonStore } from '@fluxos/platform/atomicJsonStore'
+import { StatVersionedStore } from '../shared/statVersionedStore'
 
 export interface ProjectRecord {
   id: string
@@ -50,35 +50,28 @@ function projectPathId(path: string): string {
 }
 
 export class ProjectService {
-  private readonly store: AtomicJsonStore<ProjectStoreFile>
-  private data: ProjectStoreFile
-  private warnings: string[]
-  private storeVersion = ''
+  private readonly store: StatVersionedStore<ProjectStoreFile>
 
-  constructor(private readonly storePath: string) {
-    this.store = new AtomicJsonStore<ProjectStoreFile>(storePath, () => ({ schemaVersion: 1, projects: [] }), validStore)
-    const loaded = this.store.load()
-    this.data = loaded.value
-    this.warnings = loaded.warnings
-    this.storeVersion = this.fileVersion()
+  constructor(storePath: string) {
+    this.store = new StatVersionedStore<ProjectStoreFile>(storePath, () => ({ schemaVersion: 1, projects: [] }), validStore)
   }
 
   list(): ProjectSnapshot {
-    this.refresh()
-    const projects = this.data.projects
+    this.store.refresh()
+    const projects = this.store.data.projects
       .map(project => ({ ...project, tags: [...project.tags], available: availableDirectory(project.path) }))
       .sort((left, right) => Number(right.pinned) - Number(left.pinned) || right.lastOpenedAt - left.lastOpenedAt)
-    return { schemaVersion: 1, warnings: [...this.warnings], projects }
+    return { schemaVersion: 1, warnings: [...this.store.warnings], projects }
   }
 
   add(path: string, options: { name?: string; tags?: string[]; pinned?: boolean; conversationId?: string } = {}): ProjectSnapshot {
-    this.refresh()
+    this.store.refresh()
     const normalizedPath = resolve(path)
     if (!availableDirectory(normalizedPath)) throw new Error(`Project folder is unavailable: ${normalizedPath}`)
     const data: ProjectStoreFile = {
-      ...this.data,
-      projects: this.data.projects.map(project => ({ ...project })),
-      removedProjectIds: (this.data.removedProjectIds || []).filter(id => id !== projectPathId(normalizedPath)),
+      ...this.store.data,
+      projects: this.store.data.projects.map(project => ({ ...project })),
+      removedProjectIds: (this.store.data.removedProjectIds || []).filter(id => id !== projectPathId(normalizedPath)),
     }
     const now = Date.now()
     const existing = data.projects.find(project => project.path === normalizedPath)
@@ -103,12 +96,12 @@ export class ProjectService {
         lastConversationId: options.conversationId,
       })
     }
-    this.persist(data)
+    this.store.persist(data)
     return this.list()
   }
 
   update(id: string, patch: { name?: string; pinned?: boolean; tags?: string[] }): ProjectSnapshot {
-    this.refresh()
+    this.store.refresh()
     const project = { ...this.requireProject(id) }
     if (patch.name !== undefined) {
       const name = patch.name.trim().slice(0, 120)
@@ -118,59 +111,37 @@ export class ProjectService {
     if (patch.pinned !== undefined) project.pinned = patch.pinned
     if (patch.tags !== undefined) project.tags = normalizeTags(patch.tags)
     project.updatedAt = Date.now()
-    this.persist({ ...this.data, projects: this.data.projects.map(item => item.id === id ? project : item) })
+    this.store.persist({ ...this.store.data, projects: this.store.data.projects.map(item => item.id === id ? project : item) })
     return this.list()
   }
 
   recordOpened(path: string, conversationId?: string): ProjectSnapshot {
-    this.refresh()
+    this.store.refresh()
     // Opening retained history must not restore a workspace the user removed.
-    if (this.data.removedProjectIds?.includes(projectPathId(path))) return this.list()
+    if (this.store.data.removedProjectIds?.includes(projectPathId(path))) return this.list()
     return this.add(path, { conversationId })
   }
 
   remove(id: string): ProjectSnapshot {
-    this.refresh()
+    this.store.refresh()
     const project = this.requireProject(id)
-    this.persist({
-      ...this.data,
-      removedProjectIds: [...new Set([...(this.data.removedProjectIds || []), projectPathId(project.path)])],
-      projects: this.data.projects.filter(project => project.id !== id),
+    this.store.persist({
+      ...this.store.data,
+      removedProjectIds: [...new Set([...(this.store.data.removedProjectIds || []), projectPathId(project.path)])],
+      projects: this.store.data.projects.filter(project => project.id !== id),
     })
     return this.list()
   }
 
   get(id: string): ProjectRecord | null {
-    this.refresh()
-    const project = this.data.projects.find(item => item.id === id)
+    this.store.refresh()
+    const project = this.store.data.projects.find(item => item.id === id)
     return project ? { ...project, tags: [...project.tags], available: availableDirectory(project.path) } : null
   }
 
   private requireProject(id: string): ProjectRecord {
-    const project = this.data.projects.find(item => item.id === id)
+    const project = this.store.data.projects.find(item => item.id === id)
     if (!project) throw new Error(`Project not found: ${id}`)
     return project
-  }
-
-  private fileVersion(): string {
-    try {
-      const info = statSync(this.storePath)
-      return `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`
-    } catch { return '' }
-  }
-
-  private refresh(): void {
-    if (this.fileVersion() === this.storeVersion) return
-    const loaded = this.store.load()
-    this.data = loaded.value
-    this.warnings = loaded.warnings
-    this.storeVersion = this.fileVersion()
-  }
-
-  private persist(next: ProjectStoreFile): void {
-    this.store.save(next)
-    this.data = next
-    this.warnings = []
-    this.storeVersion = this.fileVersion()
   }
 }

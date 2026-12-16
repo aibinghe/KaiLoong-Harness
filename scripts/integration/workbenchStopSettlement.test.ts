@@ -33,8 +33,10 @@ it.each(['running', 'launching'] as const)('settles a %s terminal before the sto
       const chunks: Buffer[] = []
       for await (const chunk of request) chunks.push(chunk)
       const input = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-      const user = JSON.stringify(input.messages?.findLast((message: { role: string }) =>
-        message.role === 'user')?.content ?? '')
+      const user = JSON.stringify(input.messages?.findLast((message: { role: string; content?: unknown }) =>
+        message.role === 'user'
+        && !String(message.content ?? '').startsWith('<model_context ')
+        && !String(message.content ?? '').startsWith('<system-reminder>'))?.content ?? '')
       if (user.includes(queuedPrompt)) queuedRequests += 1
       let delta: Record<string, unknown> = { content: 'The queued check ran.' }
       const call = (name: string, args: Record<string, unknown>) => {
@@ -53,7 +55,7 @@ it.each(['running', 'launching'] as const)('settles a %s terminal before the sto
         return
       } else if (user.includes(parentPrompt)) {
         if (round++ === 0) {
-          call('spawn_agent', { agent_type: 'research', name: 'Reader', objective: childPrompt })
+          call('call_tool', { name: 'agent', arguments: { action: 'spawn', agent_type: 'research', name: 'Reader', objective: childPrompt } })
         } else if (round === 2) {
           call('run_command', { command: 'node stop-fixture.cjs', run_in_background: true })
         } else {

@@ -1,6 +1,7 @@
 import { createElement as h, Fragment, memo, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import hljs from 'highlight.js/lib/common'
-import { canComputeDiff, computeHunks, summarizeHunks, type ChangeSummary } from '@fluxos/presentation'
+import { canComputeDiff, computeHunks, summarizeHunks } from '@fluxos/presentation'
+import { type ChangeSummary } from '@fluxos/contracts/agentTypes'
 import { formatNumber, t } from '@fluxagent/i18n'
 import { createVisualization } from './visualization'
 import { normalizeThinkingContent } from './thinkingContentText'

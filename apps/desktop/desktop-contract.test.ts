@@ -9,8 +9,39 @@ import {
 import { assertExecutableConversationWorkspace } from './conversationWorkspacePolicy'
 import { DEFAULT_DESKTOP_DEV_PORT, resolveDesktopDevServer } from '../../scripts/desktop-dev-server.mjs'
 
+const WORKBENCH_RENDERER_FILES = [
+  'renderer/workbench.ts',
+  'renderer/workbenchShell.ts',
+  'renderer/workbenchIcons.ts',
+  'renderer/workbenchAttachments.ts',
+  'renderer/workbenchWorkflowSurface.ts',
+  'renderer/workbenchNavigatorController.ts',
+  'renderer/workbenchHistoryRewrite.ts',
+  'renderer/workbenchSidebarController.ts',
+  'renderer/workbenchTranscriptController.ts',
+  'renderer/workbenchInspectorController.ts',
+  'renderer/workbenchComposerController.ts',
+  'renderer/workbenchShortcuts.ts',
+]
+
+const DESKTOP_MAIN_FILES = [
+  'main.mjs',
+  'main/ipcSecurity.mjs',
+  'main/windowAndMenu.mjs',
+  'main/conversationSystemsRegistry.mjs',
+  'main/computerPermissionsAndControl.mjs',
+  'main/profileIpcHandlers.mjs',
+  'main/accountAndRemoteIpc.mjs',
+  'main/vpsWorkspaceCoordinator.mjs',
+  'main/workbenchIpcHandlers.mjs',
+]
+
 const readDesktopFile = (name: string) => {
-  const files = name === 'renderer/workbench.ts' ? [name, 'renderer/workbenchShell.ts', 'renderer/workbenchIcons.ts'] : [name]
+  const files = name === 'renderer/workbench.ts'
+    ? WORKBENCH_RENDERER_FILES
+    : name === 'main.mjs'
+      ? DESKTOP_MAIN_FILES
+      : [name]
   return files.map(file => readFileSync(new URL(`./${file}`, import.meta.url), 'utf8')).join('\n')
 }
 
@@ -220,7 +251,7 @@ describe('desktop surface contract', () => {
     expect(preload).toContain("uninstallWorkPack: workPackId => ipcRenderer.invoke('desktop:uninstall-work-pack', workPackId)")
     expect(preload).toContain("executeCommand: (command, conversationId) => ipcRenderer.invoke('desktop:execute-command', command, conversationId)")
     expect(preload).toContain("submitPrompt: (prompt, attachments, capabilities) => ipcRenderer.invoke('desktop:submit-prompt', prompt, attachments, capabilities)")
-    expect(preload).toContain("resendFromTurn: (turnId, prompt) => ipcRenderer.invoke('desktop:resend-from-turn', turnId, prompt)")
+    expect(preload).toContain("resendFromTurn: (turnId, prompt, options) => ipcRenderer.invoke('desktop:resend-from-turn', turnId, prompt, options)")
     expect(preload).toContain("terminalList: () => ipcRenderer.invoke('desktop:terminal-list')")
     expect(preload).toContain("terminalCreate: dimensions => ipcRenderer.invoke('desktop:terminal-create', dimensions)")
     expect(preload).toContain("terminalRead: (sessionId, sinceSeq) => ipcRenderer.invoke('desktop:terminal-read', sessionId, sinceSeq)")
@@ -264,6 +295,7 @@ describe('desktop surface contract', () => {
     const renderer = readDesktopFile('renderer/workbench.ts')
     const taskFlowProjection = readDesktopFile('renderer/taskFlowProjection.ts')
     const rendererKernel = readFileSync(new URL('../../../FluxOs/packages/presentation/src/index.ts', import.meta.url), 'utf8')
+    const desktopPresentation = readFileSync(new URL('../../packages/presentation/src/index.ts', import.meta.url), 'utf8')
     const conversationPolicy = readDesktopFile('conversationPolicy.ts')
     const linearTaskFlow = readFileSync(new URL('../../packages/renderer/src/linearTaskFlow.ts', import.meta.url), 'utf8')
     const workExecutionPresentation = readDesktopFile('renderer/workExecutionPresentation.ts')
@@ -330,16 +362,15 @@ describe('desktop surface contract', () => {
     expect(renderer).not.toContain("event.type === 'work-event'")
     expect(renderer).not.toContain("event.type === 'agent'")
     expect(renderer).toContain('applyConversationViewEvent(previousView, event.event)')
-    expect(taskFlowProjection).toContain("from '@fluxos/presentation'")
+    expect(taskFlowProjection).toContain("from '@fluxagent/presentation'")
     expect(taskFlowProjection).not.toContain("export * from '@fluxagent/workbench'")
-    expect(rendererKernel).toContain("export * from './taskFlowProjection'")
-    expect(rendererKernel).toContain("export * from '@fluxos/contracts/workExecutionTypes'")
-    expect(rendererKernel).toContain("export { generatedConversationTitle } from './conversationTitle'")
+    expect(desktopPresentation).toContain("export * from './taskFlowProjection'")
+    expect(rendererKernel).toContain("export * from './conversationTitle'")
     expect(conversationPolicy).toContain("from '@fluxos/presentation'")
     expect(conversationPolicy).not.toContain("from '@fluxagent/workbench'")
-    expect(linearTaskFlow).toContain("from '@fluxos/presentation'")
+    expect(linearTaskFlow).toContain("from '@fluxagent/presentation'")
     expect(linearTaskFlow).not.toContain("from '@fluxagent/workbench'")
-    expect(workExecutionPresentation).toContain("export * from '@fluxos/presentation'")
+    expect(workExecutionPresentation).toContain("export * from '@fluxagent/presentation'")
     expect(workExecutionPresentation).not.toContain("export * from '@fluxagent/workbench'")
     expect(renderer).toContain('function scheduleCanonicalTaskFlowRender(force = false)')
     expect(renderer).toContain("if (transcriptPaintFrame !== null || document.visibilityState === 'hidden') return")
@@ -371,7 +402,9 @@ describe('desktop surface contract', () => {
     expect(renderer).toContain('id="composer-start-workspace-name">${t(\'desktop.chooseWorkspace\')}</span>')
     expect(renderer).not.toContain('avatar.textContent = displayName.slice(0, 1)')
     expect(renderer).not.toContain("querySelector<HTMLElement>('#sidebar-panel-avatar')!.textContent")
-    expect(renderer).toContain('class="welcome-product-name" aria-label="FluxAgent"')
+    expect(renderer).toContain('class="welcome-brand-mark"')
+    expect(renderer).toContain('class="welcome-product-name" aria-label="KaiLoong Harness"')
+    expect(renderer.indexOf('class="welcome-brand-mark"')).toBeLessThan(renderer.indexOf('class="welcome-product-name" aria-label="KaiLoong Harness"'))
     expect(renderer).toContain('class="welcome-description"')
     expect(renderer).not.toContain('workbench-title-brand')
     expect(renderer).not.toContain('startProductTitleTypewriter')
@@ -679,7 +712,7 @@ describe('desktop surface contract', () => {
     expect(main).toContain('dialog.showMessageBox(mainWindow')
     expect(main).toContain("buttons: [mainT('common.continue'), mainT('common.cancel')]")
     expect(main).toContain("buttons: [mainT('desktop.computer.permission.openSettings'), mainT('common.cancel')]")
-    expect(main).toContain("if (kind === 'screen-recording') return app.isPackaged ? 'FluxAgent' : 'Electron'")
+    expect(main).toContain("if (kind === 'screen-recording') return app.isPackaged ? 'KaiLoong Harness' : 'Electron'")
     expectLocalizedCopy(main, 'desktop.computer.permission.appHelper')
     expect(main).toContain("outcome: 'cancelled'")
     expect(main).toContain('outcome: computerPermissionOutcome(snapshot, kind)')
@@ -780,23 +813,17 @@ describe('desktop surface contract', () => {
     expect(helper.match(/validateExpectedTarget\(request\["expectedTarget"\] as\? JSON\)/g)).toHaveLength(2)
   })
 
-  it('keeps desktop background work in a general-purpose mental model', () => {
+  it('keeps desktop experience prompt minimal and limited to the UI folding contract', () => {
     const runtimeHost = readDesktopFile('runtimeHost.ts')
     const experience = readDesktopFile('productExperience.ts')
 
     expect(runtimeHost).toContain('DESKTOP_EXPERIENCE_SYSTEM_PROMPT,')
     expect(runtimeHost).toContain("conversationPrefix: 'desktop'")
-    expect(experience).toContain('present background execution through user intent and outcomes rather than terminal mechanics')
-    expect(experience).toContain('Do not repeat raw commands')
-    expect(experience).toContain('Describe services as local previews or local services')
-    expect(experience).toContain('Installed official capability packs are always available to the Agent')
-    expect(experience).toContain('they never unlock, hide, or disable tools')
+    expect(experience).toContain('keeps your final response as the task summary')
+    expect(experience).not.toContain('display_kind')
+    expect(experience).not.toContain('display_detail')
     expect(experience).not.toContain('built-in Browser')
     expect(experience).not.toContain('visual_observe')
-    expect(experience).toContain('Treat substantial final responses as finished work products')
-    expect(experience).toContain('keep this final response as the task summary')
-    expect(experience).toContain('separate verified findings, evidence or source links, uncertainties, and recommended next actions')
-    expect(experience).toContain('concise progress narration only at meaningful stage boundaries')
   })
 
   it('keeps development on a configurable Vite port with main-process watching', () => {
@@ -824,7 +851,7 @@ describe('desktop surface contract', () => {
     expect(main).toContain('if (hiddenQaWindow)')
     expect(main).toContain('app.dock.hide()')
     expect(devScript).toContain("for (const { directory } of allWorkspaces().filter(entry => entry.kind === 'packages'))")
-    expect(devScript).toContain("for (const directory of ['browser', 'computer', 'systems', 'terminal', 'remote'])")
+    expect(devScript).toContain("for (const directory of ['main', 'browser', 'computer', 'systems', 'terminal', 'remote'])")
     expect(devScript).toContain('buildSharedCore()')
     expect(devScript).toContain('buildDesktopMain()')
     expect(devScript).toContain('rebuildCoreAndRestart')
@@ -879,7 +906,8 @@ describe('desktop surface contract', () => {
     expect(switchCoordinator).toContain('await options.closeRemote()')
     expect(switchCoordinator).toContain('options.activate(options.previous.profile.id)')
     expect(main).toContain('copyNonSecretProfileSettings(source, created)')
-    expect(settingsCopy).toContain("/(?:api.?key|secret|password|token|authorization|credential)/iu")
+    expect(settingsCopy).toContain('const SECRET_FIELD =')
+    expect(settingsCopy).toContain('redactProfileSettingsSecrets')
     expect(preload).toContain("listLocalProfiles: () => ipcRenderer.invoke('desktop:profiles-list')")
     expect(preload).toContain("switchLocalProfile: profileId => ipcRenderer.invoke('desktop:profile-switch', profileId)")
     expect(types).toContain('interface DesktopLocalProfileSummary')

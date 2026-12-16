@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { copyFile, mkdir, open as openFile, readFile, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, open as openFile, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { nativeImage } from 'electron'
 import {
@@ -11,7 +11,6 @@ import {
   loadConfig,
   type AgentAttachment,
   type AgentCapabilitySelection,
-  type ApprovalPolicy,
   type ArtifactSource,
 
   type McpClient,
@@ -24,6 +23,7 @@ import {
   WorkbenchMemoryCreateInput,
   WorkbenchMemoryFilters,
   WorkbenchMemoryUpdateInput,
+  type WorkbenchModelReasoningUpdate,
   WorkbenchSettingsUpdate,
   type FluxAgentConfig,
   type WorkbenchSnapshot,
@@ -129,6 +129,7 @@ export class DesktopRuntimeHost {
   private readonly externalTransitionBlocker?: DesktopRuntimeHostOptions['externalTransitionBlocker']
 
   private runtimeConfig: FluxAgentConfig | null = null
+  private settingsWrites = Promise.resolve()
   private suppressRuntimeEvents = false
   private readonly managedTaskTitles = new Map<string, ManagedTaskTitleState>()
   private readonly taskPrompts = new Map<string, string[]>()
@@ -223,29 +224,30 @@ export class DesktopRuntimeHost {
     return this.productModels ? this.productModels.settings(settings) : settings
   }
 
-  async saveSettings(update: WorkbenchSettingsUpdate) {
+  async saveSettings(update: WorkbenchSettingsUpdate | WorkbenchModelReasoningUpdate) {
     this.assertRuntimeAvailable()
-    const prepared = this.productModels ? await this.productModels.settingsUpdate(update, this.runtimeConfig!) : update
-    const result = await this.requireRuntime().saveSettings(prepared)
-    if (this.productModels) this.runtimeConfig = await this.productModels.configuration({ ...this.runtimeConfig!,
-      activeApiConfigId: prepared.activeApiConfigId, apiConfigs: prepared.apiProfiles.map(profile => ({ ...profile, apiKey: profile.apiKey || '', createdAt: 1, updatedAt: Date.now() })),
-      approvalPolicy: update.approvalPolicy, capabilityProfile: update.capabilityProfile, gitEnabled: update.gitEnabled })
-
-    const entry = this.workspaceRuntimes.get(resolve(this.workspacePath))
-    if (entry && this.runtimeConfig) entry.config = this.runtimeConfig
-    return { ...result, settings: this.productModels ? this.productModels.settings(result.settings) : result.settings, snapshot: this.decorateSnapshot(result.snapshot) }
+    const runtime = this.requireRuntime()
+    const write = this.settingsWrites.then(async () => {
+      this.assertRuntimeAvailable()
+      if (runtime !== this.runtime) throw new Error('工作环境已切换，请重新打开设置')
+      if (!update || typeof update !== 'object') throw new Error('Invalid settings payload')
+      const prepared = this.productModels && !('modelReasoning' in update)
+        ? await this.productModels.settingsUpdate(update, runtime.configuration)
+        : update
+      this.assertRuntimeAvailable()
+      if (runtime !== this.runtime) throw new Error('工作环境已切换，请重新打开设置')
+      const result = await runtime.saveSettings(prepared)
+      const entry = this.workspaceRuntimes.get(resolve(runtime.workspacePath))
+      if (entry?.runtime === runtime) entry.config = runtime.configuration
+      if (runtime === this.runtime) this.runtimeConfig = runtime.configuration
+      return { ...result, settings: this.productModels ? this.productModels.settings(result.settings) : result.settings, snapshot: this.decorateSnapshot(result.snapshot) }
+    })
+    this.settingsWrites = write.then(() => undefined, () => undefined)
+    return write
   }
 
   submitPrompt(prompt: string, attachments?: AgentAttachment[], capabilities?: AgentCapabilitySelection) {
-    this.assertRuntimeReadyForRun()
-    this.assertWorkspaceCanRun(this.activeWorkspacePath)
-    const runtime = this.requireRuntime()
-    this.applyDesktopToolPolicy(runtime)
-    const snapshot = runtime.getSnapshot()
-    const activeConversation = snapshot.conversationCatalog.find(conversation => conversation.id === snapshot.conversation.id)
-    if (activeConversation) this.assertWorkspaceCanRun(activeConversation.workspacePath)
-    const paused = snapshot.runtime.status === 'paused'
-    if (paused) runtime.stopConversation(snapshot.conversation.id)
+    const { runtime, snapshot, paused } = this.prepareActiveConversationRun(true)
     const startsNewRun = !['running', 'paused', 'awaiting-action'].includes(snapshot.runtime.status)
     const titleApplyGate = startsNewRun ? this.taskTitleApplyGates.begin(snapshot.conversation.id) : undefined
     let result: ReturnType<WorkbenchRuntime['submitPrompt']>
@@ -283,14 +285,8 @@ export class DesktopRuntimeHost {
     })
   }
 
-  async resendFromTurn(turnId: string, prompt: string) {
-    this.assertRuntimeReadyForRun()
-    this.assertWorkspaceCanRun(this.activeWorkspacePath)
-    const runtime = this.requireRuntime()
-    this.applyDesktopToolPolicy(runtime)
-    const snapshot = runtime.getSnapshot()
-    const activeConversation = snapshot.conversationCatalog.find(conversation => conversation.id === snapshot.conversation.id)
-    if (activeConversation) this.assertWorkspaceCanRun(activeConversation.workspacePath)
+  async resendFromTurn(turnId: string, prompt: string, options?: { rewindFiles?: boolean }) {
+    const { runtime, snapshot } = this.prepareActiveConversationRun()
     const rewrite = projectHistoryRewrite(snapshot.conversation.turns, turnId, prompt)
     if (!rewrite) throw new Error('这条消息已经不在当前会话中')
     const conversationId = snapshot.conversation.id
@@ -299,7 +295,12 @@ export class DesktopRuntimeHost {
     this.historyRewriteConversations.add(conversationId)
     let result: Awaited<ReturnType<WorkbenchRuntime['resendFromTurn']>>
     try {
-      result = await runtime.resendFromTurn(turnId, prompt)
+      const resend = runtime.resendFromTurn.bind(runtime) as (
+        turnId: string,
+        prompt: string,
+        options?: { rewindFiles?: boolean },
+      ) => ReturnType<WorkbenchRuntime['resendFromTurn']>
+      result = await resend(turnId, prompt, options)
     } catch (error) {
       this.taskTitleApplyGates.release(conversationId, titleApplyGate)
       throw error
@@ -658,7 +659,7 @@ export class DesktopRuntimeHost {
       || Boolean(designAtlasRoot && isPathInside(designAtlasRoot, attachmentPath))
       || Boolean(workflowRoot && isPathInside(workflowRoot, attachmentPath))
     if (!allowed) {
-      throw new Error('Image preview is outside the FluxAgent visual workspace')
+      throw new Error('Image preview is outside the KaiLoong Harness visual workspace')
     }
     const info = await stat(attachmentPath)
     const mime = mimeForPath(attachmentPath)
@@ -768,7 +769,7 @@ export class DesktopRuntimeHost {
       if (!item || typeof item !== 'object' || typeof item.path !== 'string') continue
       const attachmentPath = await realpath(resolve(item.path))
       if (!isPathInside(attachmentRoot, attachmentPath)) {
-        throw new Error(`Attachment is outside the FluxAgent attachment store: ${item.path}`)
+        throw new Error(`Attachment is outside the KaiLoong Harness attachment store: ${item.path}`)
       }
       const info = await stat(attachmentPath)
       if (!info.isFile() || info.size === 0 || info.size > MAX_IMPORTED_FILE_BYTES) {
@@ -1141,7 +1142,7 @@ export class DesktopRuntimeHost {
         this.desktopStreamListenerDurations.set(canonicalType, samples)
       }
       if (this.desktopStreamTraceActive && canonicalType === 'stream.ended') {
-        console.error(`[FluxAgent stream trace] ${JSON.stringify({
+        console.error(`[KaiLoong Harness stream trace] ${JSON.stringify({
           scope: 'desktop-runtime-host',
           at: Date.now(),
           listeners: Object.fromEntries(
@@ -1247,6 +1248,19 @@ export class DesktopRuntimeHost {
     if (externalBlocker) throw new Error(externalBlocker)
     if (this.destroyPromise) throw new Error('Desktop runtime is shutting down')
     if (this.runtimeTransitioning) throw new Error('正在更新工作环境，请稍后再试')
+  }
+
+  private prepareActiveConversationRun(stopPaused = false): { runtime: WorkbenchRuntime; snapshot: WorkbenchSnapshot; paused: boolean } {
+    this.assertRuntimeReadyForRun()
+    this.assertWorkspaceCanRun(this.activeWorkspacePath)
+    const runtime = this.requireRuntime()
+    this.applyDesktopToolPolicy(runtime)
+    const snapshot = runtime.getSnapshot()
+    const activeConversation = snapshot.conversationCatalog.find(conversation => conversation.id === snapshot.conversation.id)
+    if (activeConversation) this.assertWorkspaceCanRun(activeConversation.workspacePath)
+    const paused = snapshot.runtime.status === 'paused'
+    if (stopPaused && paused) runtime.stopConversation(snapshot.conversation.id)
+    return { runtime, snapshot, paused }
   }
 
   private assertRuntimeReadyForRun(): void {

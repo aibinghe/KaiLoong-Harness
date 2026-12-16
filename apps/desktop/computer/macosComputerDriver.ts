@@ -9,7 +9,7 @@ import type {
   ComputerAppSnapshot,
   ComputerBounds,
   ComputerWindowSnapshot,
-} from '@fluxos/contracts'
+} from '@fluxagent/presentation'
 import type {
   ComputerDriver,
   ComputerExpectedTarget,

@@ -26,7 +26,7 @@ export function parseProductModels(payload: unknown): ProductModel[] {
     seen.add(item.id)
     const capabilities: ModelCapabilities = { tools: false, vision: false, reasoning: false, structuredOutput: false,
       responsesCustomTools: false, supportedEndpoints: ['chat/completions'] }
-    for (const key of ['tools', 'responsesCustomTools', 'vision', 'reasoning', 'structuredOutput', 'reasoningDefaultEnabled', 'reasoningMandatory', 'reasoningSupportsMaxTokens'] as const) {
+    for (const key of ['tools', 'responsesCustomTools', 'vision', 'reasoning', 'structuredOutput', 'reasoningToggle', 'reasoningDefaultEnabled', 'reasoningMandatory', 'reasoningSupportsMaxTokens'] as const) {
       if (item.capabilities[key] !== undefined) {
         if (typeof item.capabilities[key] !== 'boolean') throw new Error('模型能力格式无效')
         capabilities[key] = item.capabilities[key]

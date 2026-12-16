@@ -25,6 +25,12 @@
       ],
       "@fluxagent/workbench/*": [
         "./packages/workbench/src/*"
+      ],
+      "@fluxagent/presentation": [
+        "./packages/presentation/src/index.ts"
+      ],
+      "@fluxagent/presentation/computerPrivacy": [
+        "./packages/presentation/src/computerPrivacy.ts"
       ]
     }
   },

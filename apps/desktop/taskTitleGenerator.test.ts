@@ -30,7 +30,7 @@ describe('task title generation with configured API connections', () => {
     expect(body.tools).toBeUndefined()
     if (endpoint === 'responses') {
       expect(body.input[0].content).toContain(input.prompts[0])
-      expect(body.instructions).toContain('FluxAgent')
+      expect(body.instructions).toContain('KaiLoong Harness')
       expect(body.max_output_tokens).toBe(96)
       expect(body.messages).toBeUndefined()
     } else {

@@ -8,9 +8,9 @@ import { TaskManager } from '@fluxos/agent-runtime/taskManager'
 import { ConversationRuntimeRepositoryV2 } from '@fluxos/conversations/conversations/conversationRuntimeRepositoryV2'
 import { ConversationRepositoryV2 } from '@fluxos/conversations/conversations/conversationRepositoryV2'
 import { conversationV2IdFactory } from '@fluxos/conversations/conversations/conversationV2Ids'
-import { createTaskFlowProjection } from '@fluxos/presentation/taskFlowProjection'
-import { applyConversationViewEvent, type ConversationViewState } from '@fluxos/presentation/conversationViewProjection'
-import { presentWorkRun } from '@fluxos/presentation/workExecutionPresentation'
+import { createTaskFlowProjection } from '@fluxagent/presentation'
+import { applyConversationViewEvent, type ConversationViewState } from '@fluxagent/presentation'
+import { presentWorkRun } from '@fluxagent/presentation'
 import { WorkSession } from '@fluxagent/workbench/work/workSession'
 
 const roots: string[] = []

@@ -12,7 +12,7 @@ export type { ArtifactKind, ArtifactRecord, ArtifactSnapshot, ArtifactSource } f
 export type { PluginRecord, PluginSnapshot } from '@fluxos/extensions/plugins/pluginService'
 export type { WorkPackCatalogSnapshot } from '@fluxos/extensions/workPacks/workPackCatalog'
 export type { WorkPackEntry, WorkPackKind, WorkPackInstallState } from '@fluxos/contracts/workPackTypes'
-export type { DesignAtlasChoice, DesignAtlasDirectionPreview, DesignAtlasWorkflowSpec, DesignAtlasWorkflowStage, WorkflowSurfaceCard, WorkflowSurfaceChoice, WorkflowSurfaceInput, WorkflowSurfaceRenderer, WorkflowSurfaceSpec, WorkflowSurfaceStage } from '@fluxos/contracts/workflowSurfaceTypes'
+export type { WorkflowSurfaceCard, WorkflowSurfaceChoice, WorkflowSurfaceInput, WorkflowSurfaceRenderer, WorkflowSurfaceSpec, WorkflowSurfaceStage } from '@fluxos/contracts/workflowSurfaceTypes'
 export type { CreateWorkbenchRuntimeOptions, WorkbenchEventListener } from './workbenchRuntime'
 export type {
   WorkbenchApiConfigInput,
@@ -38,6 +38,7 @@ export type {
   WorkbenchMcpServerInput,
   WorkbenchMcpServerSummary,
   WorkbenchModelOption,
+  WorkbenchModelReasoningUpdate,
   WorkbenchPendingPaste,
   WorkbenchRuntimeSummary,
   WorkbenchSettingsSaveResult,

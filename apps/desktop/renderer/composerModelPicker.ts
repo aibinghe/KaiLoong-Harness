@@ -1,11 +1,10 @@
 import { RenderLifetime } from '@fluxagent/renderer'
 import { brandIcon } from '@fluxagent/renderer/brandIcons'
-import type { WorkbenchSettingsSnapshot, WorkbenchSettingsUpdate, WorkbenchSnapshot } from '@fluxagent/workbench'
+import type { WorkbenchModelReasoningUpdate, WorkbenchSettingsSnapshot, WorkbenchSettingsUpdate, WorkbenchSnapshot } from '@fluxagent/workbench'
 import { buildReasoningOptions, effectiveReasoningConfig, reasoningOptionIndex } from './reasoningPresentation'
 import { presentDesktopError } from './conversationRendering'
 import { modelProviderMark, normalizedModelProvider } from './modelPresentation'
 import { anchoredComposerPopoverPosition } from './composerPopoverPlacement'
-import { applyManagedModelCapabilities } from './managedModelSelection'
 import { connectionModelChoices, MANAGED_API_CONFIG_ID, modelForConnection, selectConnectionModel, selectedApiProfile as selectedProfile } from './modelConnectionSelection'
 import { createSettingsUpdate } from './desktopSettingsUpdate'
 import { t } from '@fluxagent/i18n'
@@ -25,7 +24,6 @@ export function createComposerModelPicker(app: HTMLDivElement, bridge: FluxAgent
   popover.setAttribute('aria-hidden', 'true')
   app.append(popover)
   let settings: WorkbenchSettingsSnapshot | null = null
-  let draft: WorkbenchSettingsUpdate | null = null
   let activePickerAnchor: HTMLElement | null = null
   let activePickerWidth = 264
   let loading: Promise<void> | null = null
@@ -33,20 +31,24 @@ export function createComposerModelPicker(app: HTMLDivElement, bridge: FluxAgent
 
   function handleSettingsUpdate(next: WorkbenchSettingsSnapshot): void {
     settings = next
-    draft = createSettingsUpdate(next)
-    if (popover.classList.contains('model-only-popover') && activePickerAnchor?.isConnected) {
+    if (savingModel || !activePickerAnchor?.isConnected) return
+    if (popover.classList.contains('model-only-popover')) {
       const anchor = activePickerAnchor
       hidePicker()
       void openModelPicker(anchor)
+    } else if (popover.classList.contains('reasoning-popover')) {
+      const anchor = activePickerAnchor
+      hidePicker()
+      void openReasoningPicker(anchor)
     }
   }
 
   async function ensureSettings(force = false): Promise<void> {
     if (settings && !settings.modelDiscovery?.error && !force) return
     if (loading) return loading
+    const previous = settings
     loading = bridge.getSettings(force).then(snapshot => {
-      settings = snapshot
-      draft = createSettingsUpdate(snapshot)
+      if (settings === previous) settings = snapshot
     }).finally(() => { loading = null })
     return loading
   }
@@ -105,22 +107,22 @@ export function createComposerModelPicker(app: HTMLDivElement, bridge: FluxAgent
     }
   }
 
-  async function persistQuickChange(behavior: { keepPickerOpen?: boolean; applySnapshot?: boolean } = {}): Promise<WorkbenchSnapshot | null> {
-    if (!draft) return null
+  async function persistQuickChange(update: WorkbenchSettingsUpdate | WorkbenchModelReasoningUpdate): Promise<void> {
+    savingModel = true
+    hidePicker()
     try {
-      const result = await bridge.saveSettings({ ...draft, mcpServers: undefined })
+      const result = await bridge.saveSettings(update)
       settings = result.settings
-      draft = createSettingsUpdate(result.settings)
-      if (behavior.applySnapshot !== false) options.onSnapshot(result.snapshot)
-      if (!behavior.keepPickerOpen) hidePicker()
-      return result.snapshot
+      options.onSnapshot(result.snapshot)
     } catch (error) {
       options.showToast(presentDesktopError(error))
-      return null
+    } finally {
+      savingModel = false
     }
   }
 
   async function openModelPicker(anchor: HTMLElement, force = false): Promise<void> {
+    if (savingModel) return
     if (!force && popover.classList.contains('visible') && activePickerAnchor === anchor) {
       hidePicker()
       return
@@ -134,28 +136,28 @@ export function createComposerModelPicker(app: HTMLDivElement, bridge: FluxAgent
     try {
       await ensureSettings(force)
     } catch (error) {
-      if (!popover.classList.contains('visible')) return
+      if (activePickerAnchor !== anchor) return
       const message = presentDesktopError(error)
       popover.innerHTML = `<div class="model-quick-menu model-picker-error"><strong>${t('modelPicker.failed')}</strong><span>${escapeHtml(message)}</span><button type="button" class="ui-button" data-retry-models>${t('modelPicker.retry')}</button></div>`
       popover.querySelector('[data-retry-models]')?.addEventListener('click', () => { void openModelPicker(anchor, true) })
       return
     }
-    if (!popover.classList.contains('visible')) return
-    if (!settings || !draft) return
-    const profile = selectedProfile(draft)
+    if (activePickerAnchor !== anchor || !settings) return
+    const view = settings
+    const profile = selectedProfile(view)
     if (!profile) return
-    const candidates = connectionModelChoices(settings)
+    const candidates = connectionModelChoices(view)
     // Multipliers come from the locally cached account; the picker never waits on the network for them.
     let credits: AccountCredits | null = null
     if (candidates.some(item => item.apiConfigId === MANAGED_API_CONFIG_ID)) credits = (await bridge.getLocalAccount().catch(() => null))?.credits ?? null
-    if (!popover.classList.contains('visible')) return
+    if (activePickerAnchor !== anchor || settings !== view) return
     const modelIdentity = (item: typeof candidates[number]) => {
       const provider = item.provider
       const rate = item.apiConfigId === MANAGED_API_CONFIG_ID ? modelRateCaption(modelRate(credits, item.model)) : ''
       const connection = item.apiConfigId === MANAGED_API_CONFIG_ID ? [t('modelPicker.managedConnection'), rate].filter(Boolean).join(' · ') : `${item.connectionName} · ${t('modelPicker.customConnection')}`
       return `<span class="model-selection-icon" data-provider="${escapeHtml(normalizedModelProvider(provider, item.model))}">${modelProviderMark(provider, item.model)}</span><span class="model-selection-copy"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(connection)}</small></span>`
     }
-    const isSelected = (item: typeof candidates[number]) => item.apiConfigId === draft!.activeApiConfigId && item.model === profile.model
+    const isSelected = (item: typeof candidates[number]) => item.apiConfigId === view.activeApiConfigId && item.model === profile.model
     popover.innerHTML = `
       <div class="model-only-menu">
         <header><span>${t('modelPicker.choose')}</span></header>
@@ -164,30 +166,21 @@ export function createComposerModelPicker(app: HTMLDivElement, bridge: FluxAgent
       </div>`
     popover.querySelector('[data-retry-models]')?.addEventListener('click', () => { void openModelPicker(anchor, true) })
     popover.querySelectorAll<HTMLButtonElement>('[data-quick-model]').forEach(button => button.addEventListener('click', async () => {
-      if (!draft || savingModel) return
+      if (settings !== view || savingModel) return
       const chosen = candidates.find(item => item.apiConfigId === button.dataset.modelConnection && item.model === button.dataset.quickModel)
       if (!chosen) return
+      const draft = createSettingsUpdate(view)
       if (!selectConnectionModel(draft, chosen)) {
         hidePicker()
         return
       }
-      savingModel = true
-      popover.querySelectorAll<HTMLButtonElement>('button').forEach(control => { control.disabled = true })
-      try {
-        const snapshot = await persistQuickChange()
-        if (!snapshot && settings) {
-          draft = createSettingsUpdate(settings)
-          hidePicker()
-        }
-      } finally {
-        savingModel = false
-        popover.querySelectorAll<HTMLButtonElement>('button').forEach(control => { control.disabled = false })
-      }
+      await persistQuickChange(draft)
     }))
     bindMenuKeyboardNavigation(anchor, '[data-quick-model], [data-model-settings]')
   }
 
   async function openReasoningPicker(anchor: HTMLElement): Promise<void> {
+    if (savingModel) return
     if (popover.classList.contains('visible') && activePickerAnchor === anchor) {
       hidePicker()
       return
@@ -202,13 +195,13 @@ export function createComposerModelPicker(app: HTMLDivElement, bridge: FluxAgent
     try {
       await ensureSettings()
     } catch (error) {
-      if (!popover.classList.contains('visible')) return
+      if (activePickerAnchor !== anchor) return
       const message = presentDesktopError(error)
       popover.innerHTML = `<div class="model-quick-menu model-picker-error"><strong>${t('modelPicker.reasoningFailed')}</strong><span>${escapeHtml(message)}</span></div>`
       return
     }
-    if (!popover.classList.contains('visible') || !settings || !draft) return
-    const profile = selectedProfile(draft)
+    if (activePickerAnchor !== anchor || !settings) return
+    const profile = selectedProfile(settings)
     if (!profile) return
     const model = modelForConnection(settings, profile.id, profile.model)
     const capability = model?.reasoningCapabilities
@@ -247,7 +240,7 @@ export function createComposerModelPicker(app: HTMLDivElement, bridge: FluxAgent
         </div>
       </div>`
     popover.querySelectorAll<HTMLButtonElement>('[data-reasoning-index]').forEach(button => button.addEventListener('click', async () => {
-      if (!draft || savingModel) return
+      if (savingModel) return
       const index = Number(button.dataset.reasoningIndex)
       const chosen = reasoningOptions[index]
       if (!chosen) return
@@ -255,25 +248,7 @@ export function createComposerModelPicker(app: HTMLDivElement, bridge: FluxAgent
         hidePicker()
         return
       }
-      const currentProfile = selectedProfile(draft)
-      if (!currentProfile) return
-      currentProfile.reasoning = { ...chosen.config }
-      applyManagedModelCapabilities(currentProfile, model)
-      const reasoningName = app.querySelector<HTMLElement>('#reasoning-name')
-      if (reasoningName) reasoningName.textContent = chosen.label
-      if (reasoningTab) reasoningTab.dataset.reasoningTone = chosen.tone
-      savingModel = true
-      popover.querySelectorAll<HTMLButtonElement>('button').forEach(control => { control.disabled = true })
-      try {
-        const snapshot = await persistQuickChange()
-        if (!snapshot && settings) {
-          draft = createSettingsUpdate(settings)
-          hidePicker()
-        }
-      } finally {
-        savingModel = false
-        popover.querySelectorAll<HTMLButtonElement>('button').forEach(control => { control.disabled = false })
-      }
+      await persistQuickChange({ modelReasoning: { apiConfigId: profile.id, model: profile.model, config: chosen.config } })
     }))
     bindMenuKeyboardNavigation(anchor, '[data-reasoning-index]')
   }

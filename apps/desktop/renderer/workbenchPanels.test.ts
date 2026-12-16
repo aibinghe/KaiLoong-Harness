@@ -1,11 +1,32 @@
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
-import { translateForLocale } from '../../../packages/i18n/src/index'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { WorkbenchSnapshot } from '@fluxagent/workbench'
+import { setLocalePreference, translateForLocale } from '@fluxagent/i18n'
 import { brandIcon } from '../../../packages/renderer/src/brandIcons'
+import {
+  GIT_DIFF_VIEW_MODE_STORAGE_KEY,
+  renderGitPanel,
+  renderStructuredGitDiff,
+  resetGitPanelState,
+  type WorkbenchPanelActions,
+} from './workbenchPanels'
 
 describe('workbench task panel product boundary', () => {
   const source = readFileSync(new URL('./workbenchPanels.ts', import.meta.url), 'utf8')
-  const workbenchSource = ['./workbench.ts', './workbenchShell.ts', './workbenchIcons.ts'].map(file => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n')
+  const workbenchSource = [
+    './workbench.ts',
+    './workbenchShell.ts',
+    './workbenchIcons.ts',
+    './workbenchAttachments.ts',
+    './workbenchWorkflowSurface.ts',
+    './workbenchNavigatorController.ts',
+    './workbenchHistoryRewrite.ts',
+    './workbenchSidebarController.ts',
+    './workbenchTranscriptController.ts',
+    './workbenchInspectorController.ts',
+    './workbenchComposerController.ts',
+    './workbenchShortcuts.ts',
+  ].map(file => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n')
   const workspaceTaskListSource = readFileSync(new URL('./workspaceTaskList.tsx', import.meta.url), 'utf8')
   const navigatorViewSource = readFileSync(new URL('./conversationNavigatorView.tsx', import.meta.url), 'utf8')
   const navigatorProjectionSource = readFileSync(new URL('./conversationNavigator.ts', import.meta.url), 'utf8')
@@ -369,5 +390,475 @@ describe('workbench task panel product boundary', () => {
     expect(workbenchSource).toContain('createTaskExecutionFlowRenderer(transcript, {')
     expect(workbenchSource).toContain('renderCanonicalTaskFlow(true)')
     expect(workbenchSource).toContain('applyConversationViewEvent(previousView, event.event)')
+  })
+})
+
+class DiffElementStub {
+  id = ''
+  className = ''
+  title = ''
+  type = ''
+  value = ''
+  placeholder = ''
+  rows = 0
+  maxLength = 0
+  checked = false
+  selected = false
+  disabled = false
+  parent: DiffElementStub | null = null
+  isRoot = false
+  dataset: Record<string, string> = {}
+  attributes: Record<string, string> = {}
+  children: DiffElementStub[] = []
+  ownText = ''
+  private rawHtml = ''
+  private readonly listeners = new Map<string, Array<(event: { stopPropagation(): void }) => unknown>>()
+
+  constructor(readonly tagName: string) {}
+
+  get isConnected(): boolean {
+    if (this.isRoot) return true
+    return this.parent ? this.parent.isConnected : false
+  }
+
+  get innerHTML(): string {
+    return this.rawHtml
+  }
+
+  set innerHTML(html: string) {
+    this.rawHtml = html
+    this.ownText = ''
+    for (const child of this.children) child.parent = null
+    this.children = []
+    const tagRe = /<(strong|small|code|button)(?:\s+[^>]*)?>([\s\S]*?)<\/\1>/gi
+    let match: RegExpExecArray | null
+    while ((match = tagRe.exec(html)) !== null) {
+      const child = new DiffElementStub(match[1]!.toLowerCase())
+      const idMatch = /\bid="([^"]+)"/.exec(match[0])
+      if (idMatch) child.id = idMatch[1]!
+      child.ownText = match[2]!.replace(/<[^>]+>/g, '')
+      child.parent = this
+      this.children.push(child)
+    }
+  }
+
+  get textContent(): string {
+    return this.ownText + this.children.map(child => child.textContent).join('')
+  }
+
+  set textContent(value: string) {
+    this.ownText = value
+    for (const child of this.children) child.parent = null
+    this.children = []
+  }
+
+  replaceChildren(...nodes: Array<DiffElementStub | string>): void {
+    this.ownText = ''
+    for (const child of this.children) child.parent = null
+    this.children = nodes.map(node => {
+      const el = typeof node === 'string' ? Object.assign(new DiffElementStub('#text'), { ownText: node }) : node
+      el.parent = this
+      return el
+    })
+  }
+
+  append(...nodes: Array<DiffElementStub | string>): void {
+    for (const node of nodes) {
+      const el = typeof node === 'string' ? Object.assign(new DiffElementStub('#text'), { ownText: node }) : node
+      el.parent = this
+      this.children.push(el)
+    }
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes[name] = value
+    if (name === 'id') this.id = value
+  }
+
+  querySelector(selector: string): DiffElementStub | null {
+    const matches = selector.startsWith('#')
+      ? findElements(this, el => el !== this && el.id === selector.slice(1))
+      : findElements(this, el => el !== this && el.tagName === selector.toLowerCase())
+    return matches[0] ?? null
+  }
+
+  focus(): void {}
+
+  addEventListener(type: string, listener: (event: { stopPropagation(): void }) => unknown): void {
+    const bucket = this.listeners.get(type) ?? []
+    bucket.push(listener)
+    this.listeners.set(type, bucket)
+  }
+
+  async dispatchAsync(type: string): Promise<void> {
+    await Promise.all((this.listeners.get(type) ?? []).map(listener => listener({ stopPropagation() {} })))
+  }
+
+  dispatch(type: string): void {
+    for (const listener of this.listeners.get(type) ?? []) {
+      listener({ stopPropagation() {} })
+    }
+  }
+
+  click(): void {
+    this.dispatch('click')
+  }
+}
+
+function findElements(root: DiffElementStub, predicate: (el: DiffElementStub) => boolean): DiffElementStub[] {
+  const matches: DiffElementStub[] = []
+  const visit = (node: DiffElementStub) => {
+    if (predicate(node)) matches.push(node)
+    for (const child of node.children) visit(child)
+  }
+  visit(root)
+  return matches
+}
+
+function hasClass(el: DiffElementStub, token: string): boolean {
+  return el.className.split(/\s+/).includes(token)
+}
+
+describe('renderStructuredGitDiff split and unified view modes', () => {
+  const originalDocument = globalThis.document
+  const originalLocalStorage = globalThis.localStorage
+  let storageMap: Map<string, string>
+
+  beforeEach(() => {
+    storageMap = new Map()
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {
+        documentElement: { lang: 'en' },
+        createElement: (tag: string) => new DiffElementStub(tag),
+        createTextNode: (text: string) => Object.assign(new DiffElementStub('#text'), { ownText: text }),
+      },
+    })
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (key: string) => storageMap.get(key) ?? null,
+        setItem: (key: string, value: string) => { storageMap.set(key, value) },
+        removeItem: (key: string) => { storageMap.delete(key) },
+      },
+    })
+  })
+
+  afterEach(() => {
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: originalDocument })
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: originalLocalStorage })
+  })
+
+  it('defaults to unified mode and renders stats + Unified/Split toggle', () => {
+    const sampleDiff = [
+      'diff --git a/src/math.ts b/src/math.ts',
+      'index 1111111..2222222 100644',
+      '--- a/src/math.ts',
+      '+++ b/src/math.ts',
+      '@@ -10,3 +10,3 @@ export function compute()',
+      ' const base = 1',
+      '-return base + 1',
+      '+return base + 2',
+    ].join('\n')
+
+    const rendered = renderStructuredGitDiff(sampleDiff, 'src/math.ts') as unknown as DiffElementStub
+    expect(hasClass(rendered, 'split-mode')).toBe(false)
+    expect(findElements(rendered, el => hasClass(el, 'git-diff-lines') && hasClass(el, 'unified'))).toHaveLength(1)
+    expect(findElements(rendered, el => hasClass(el, 'git-diff-row') && hasClass(el, 'hunk'))[0]?.textContent)
+      .toBe('@@ -10,3 +10,3 @@ export function compute()')
+    expect(findElements(rendered, el => hasClass(el, 'git-diff-stat-add'))[0]?.textContent).toBe('+1')
+    expect(findElements(rendered, el => hasClass(el, 'git-diff-stat-del'))[0]?.textContent).toBe('-1')
+    expect(findElements(rendered, el => hasClass(el, 'git-diff-file-path'))[0]?.textContent).toBe('src/math.ts')
+
+    const modeButtons = findElements(rendered, el => hasClass(el, 'git-diff-mode-btn'))
+    expect(modeButtons.map(btn => btn.textContent)).toEqual(['Unified', 'Split'])
+    expect(modeButtons[0]?.attributes['aria-pressed']).toBe('true')
+    expect(modeButtons[1]?.attributes['aria-pressed']).toBe('false')
+  })
+
+  it('pairs consecutive removals and additions side-by-side in split mode with independent line numbers and syntax tokens', () => {
+    const sampleDiff = [
+      'diff --git a/src/config.ts b/src/config.ts',
+      '--- a/src/config.ts',
+      '+++ b/src/config.ts',
+      '@@ -4,4 +4,5 @@',
+      ' const header = "v1"',
+      '-const timeout = 100',
+      '-const retries = 1',
+      '+const timeout = 250 // bumped',
+      '+const retries = 3',
+      '+const jitter = true',
+      ' export default timeout',
+    ].join('\n')
+
+    const rendered = renderStructuredGitDiff(sampleDiff, 'src/config.ts', 'split') as unknown as DiffElementStub
+    expect(hasClass(rendered, 'split-mode')).toBe(true)
+
+    const hunkRows = findElements(rendered, el => hasClass(el, 'git-diff-row') && hasClass(el, 'hunk'))
+    expect(hunkRows).toHaveLength(1)
+    expect(hunkRows[0]?.textContent).toBe('@@ -4,4 +4,5 @@')
+
+    const splitRows = findElements(rendered, el => hasClass(el, 'git-diff-split-row'))
+    // 1 leading ctx + 2 paired del/add + 1 trailing add-only + 1 trailing ctx = 5 rows
+    expect(splitRows).toHaveLength(5)
+
+    // Leading context row: line 4 on both left and right
+    const ctxRow = splitRows[0]!
+    expect(hasClass(ctxRow, 'ctx')).toBe(true)
+    expect(ctxRow.children[0]?.children[0]?.textContent).toBe('4')
+    expect(ctxRow.children[1]?.children[0]?.textContent).toBe('4')
+
+    // First paired change row: left del line 5 vs right add line 5
+    const pairRow1 = splitRows[1]!
+    expect(hasClass(pairRow1, 'pair')).toBe(true)
+    const left1 = pairRow1.children[0]!
+    const right1 = pairRow1.children[1]!
+    expect(hasClass(left1, 'del')).toBe(true)
+    expect(hasClass(right1, 'add')).toBe(true)
+    expect(left1.children[0]?.textContent).toBe('5')
+    expect(left1.children[1]?.textContent).toBe('-')
+    expect(left1.children[2]?.textContent).toBe('const timeout = 100')
+    expect(right1.children[0]?.textContent).toBe('5')
+    expect(right1.children[1]?.textContent).toBe('+')
+    expect(right1.children[2]?.textContent).toBe('const timeout = 250 // bumped')
+    // Verify syntax token highlighting spans inside split columns
+    expect(findElements(right1, el => hasClass(el, 'diff-tok-keyword')).map(el => el.textContent)).toContain('const')
+    expect(findElements(right1, el => hasClass(el, 'diff-tok-number')).map(el => el.textContent)).toContain('250')
+    expect(findElements(right1, el => hasClass(el, 'diff-tok-comment'))[0]?.textContent).toBe('// bumped')
+
+    // Unpaired 3rd addition row: left is empty placeholder, right is line 7
+    const extraAddRow = splitRows[3]!
+    expect(hasClass(extraAddRow, 'add-only')).toBe(true)
+    expect(hasClass(extraAddRow.children[0]!, 'empty')).toBe(true)
+    expect(extraAddRow.children[0]?.children[0]?.textContent).toBe('')
+    expect(hasClass(extraAddRow.children[1]!, 'add')).toBe(true)
+    expect(extraAddRow.children[1]?.children[0]?.textContent).toBe('7')
+    expect(extraAddRow.children[1]?.children[2]?.textContent).toBe('const jitter = true')
+
+    // Trailing context row reflects independent oldLine (7) vs newLine (8)
+    const endCtxRow = splitRows[4]!
+    expect(endCtxRow.children[0]?.children[0]?.textContent).toBe('7')
+    expect(endCtxRow.children[1]?.children[0]?.textContent).toBe('8')
+  })
+
+  it('handles pure additions, pure deletions, multiple hunks, and persists mode toggle in localStorage', () => {
+    const multiHunkDiff = [
+      '@@ -1,2 +1,4 @@',
+      ' line-a',
+      '+added-1',
+      '+added-2',
+      ' line-b',
+      '@@ -20,3 +22,1 @@',
+      '-removed-1',
+      '-removed-2',
+      ' kept-tail',
+    ].join('\n')
+
+    const container = new DiffElementStub('div')
+    container.className = 'git-inline-diff'
+    renderStructuredGitDiff(container as unknown as HTMLElement, multiHunkDiff, 'src/pure.ts', 'unified')
+
+    const splitButton = findElements(container, el => el.dataset.diffMode === 'split')[0]!
+    splitButton.click()
+
+    expect(storageMap.get(GIT_DIFF_VIEW_MODE_STORAGE_KEY)).toBe('split')
+    expect(hasClass(container, 'split-mode')).toBe(true)
+
+    const hunkHeaders = findElements(container, el => hasClass(el, 'git-diff-row') && hasClass(el, 'hunk'))
+    expect(hunkHeaders.map(h => h.textContent)).toEqual([
+      '@@ -1,2 +1,4 @@',
+      '@@ -20,3 +22,1 @@',
+    ])
+
+    const pureAdds = findElements(container, el => hasClass(el, 'git-diff-split-row') && hasClass(el, 'add-only'))
+    expect(pureAdds).toHaveLength(2)
+    expect(hasClass(pureAdds[0]!.children[0]!, 'empty')).toBe(true)
+    expect(pureAdds[0]!.children[1]!.children[0]!.textContent).toBe('2')
+    expect(pureAdds[1]!.children[1]!.children[0]!.textContent).toBe('3')
+
+    const pureDels = findElements(container, el => hasClass(el, 'git-diff-split-row') && hasClass(el, 'del-only'))
+    expect(pureDels).toHaveLength(2)
+    expect(pureDels[0]!.children[0]!.children[0]!.textContent).toBe('20')
+    expect(hasClass(pureDels[0]!.children[1]!, 'empty')).toBe(true)
+    expect(pureDels[1]!.children[0]!.children[0]!.textContent).toBe('21')
+    expect(hasClass(pureDels[1]!.children[1]!, 'empty')).toBe(true)
+  })
+
+  it('localizes empty/binary diff fallback message in both en and zh-CN', () => {
+    setLocalePreference('en')
+    expect((renderStructuredGitDiff('   ', 'logo.png') as unknown as DiffElementStub).textContent)
+      .toBe(translateForLocale('en', 'panel.git.noTextualDiff'))
+
+    setLocalePreference('zh-CN')
+    expect((renderStructuredGitDiff('', 'logo.png') as unknown as DiffElementStub).textContent)
+      .toBe(translateForLocale('zh-CN', 'panel.git.noTextualDiff'))
+    setLocalePreference('en')
+  })
+
+  it('preserves commit message draft across file checkbox toggles and diff expansion, clears only on successful commit, and invalidates gitDiffCache on file changes', async () => {
+    resetGitPanelState()
+    const container = new DiffElementStub('div')
+    container.isRoot = true
+
+    const makeSnapshot = (overrides: {
+      workspacePath?: string
+      updatedAt?: number
+      appWorktreeStatus?: string
+      head?: string
+    } = {}): WorkbenchSnapshot => ({
+      workspace: { path: overrides.workspacePath ?? '/workspace/alpha', name: 'alpha' },
+      git: {
+        enabled: true,
+        phase: 'ready',
+        updatedAt: overrides.updatedAt ?? 100,
+        snapshot: {
+          branch: 'main',
+          head: overrides.head ?? 'abcdef123456',
+          upstream: 'origin/main',
+          ahead: 0,
+          behind: 0,
+          detached: false,
+          clean: false,
+          stagedCount: 1,
+          unstagedCount: 1,
+          untrackedCount: 0,
+          conflictedCount: 0,
+          branches: ['main'],
+          recentCommits: [],
+          files: [
+            {
+              path: 'src/app.ts',
+              indexStatus: ' ',
+              worktreeStatus: overrides.appWorktreeStatus ?? 'M',
+              staged: false,
+              unstaged: true,
+              untracked: false,
+              conflicted: false,
+            },
+            {
+              path: 'src/staged.ts',
+              indexStatus: 'M',
+              worktreeStatus: ' ',
+              staged: true,
+              unstaged: false,
+              untracked: false,
+              conflicted: false,
+            },
+          ],
+        },
+      },
+    } as unknown as WorkbenchSnapshot)
+
+    let currentDiffOutput = [
+      '@@ -1,2 +1,2 @@',
+      ' const version = 1',
+      '-export default 1',
+      '+export default 2',
+    ].join('\n')
+
+    const readGitDiff = vi.fn(async () => currentDiffOutput)
+    let shouldFailCommit = true
+    const commitGit = vi.fn(async () => {
+      if (shouldFailCommit) throw new Error('pre-commit hook failed')
+    })
+
+    const actions: WorkbenchPanelActions = {
+      compactContext: async () => {},
+      refreshGit: async () => {},
+      acknowledgeNotification: async () => {},
+      controlWorkStep: async () => {},
+      pauseRun: async () => {},
+      resumeRun: async () => {},
+      stopRun: async () => {},
+      selectWorkRun: () => {},
+      stageGit: async () => {},
+      unstageGit: async () => {},
+      commitGit,
+      createGitBranch: async () => {},
+      switchGitBranch: async () => {},
+      restoreGit: async () => {},
+      pushGit: async () => {},
+      readGitDiff,
+      confirm: async () => true,
+      prompt: async () => null,
+    }
+
+    const snap1 = makeSnapshot({ updatedAt: 100 })
+    renderGitPanel(container as unknown as HTMLElement, snap1, actions)
+
+    // 1. User types a commit message draft
+    const getTextarea = () => findElements(container, el => el.tagName === 'textarea')[0]!
+    getTextarea().value = 'feat(git): preserve commit draft and refresh stale diff'
+    getTextarea().dispatch('input')
+
+    // 2. User checks a file checkbox -> triggers renderGitPanel DOM rebuild -> commit message 100% preserved
+    const getFirstCheckbox = () => findElements(container, el => el.tagName === 'input' && el.type === 'checkbox')[0]!
+    getFirstCheckbox().checked = true
+    getFirstCheckbox().dispatch('change')
+    expect(getTextarea().value).toBe('feat(git): preserve commit draft and refresh stale diff')
+
+    // 3. User clicks file row to expand inline diff -> triggers renderGitPanel DOM rebuild -> commit message 100% preserved
+    const getFirstFileToggle = () => findElements(container, el => hasClass(el, 'git-file-copy'))[0]!
+    getFirstFileToggle().click()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(getTextarea().value).toBe('feat(git): preserve commit draft and refresh stale diff')
+    expect(readGitDiff).toHaveBeenCalledTimes(1)
+    expect(findElements(container, el => hasClass(el, 'git-inline-diff'))[0]?.textContent).toContain('export default 2')
+
+    // Toggling checkbox on the same snapshot reuses cached diff without redundant RPC
+    const secondCheckbox = findElements(container, el => el.tagName === 'input' && el.type === 'checkbox')[1]!
+    secondCheckbox.checked = true
+    secondCheckbox.dispatch('change')
+    expect(readGitDiff).toHaveBeenCalledTimes(1)
+    expect(getTextarea().value).toBe('feat(git): preserve commit draft and refresh stale diff')
+
+    // 4. File changes on disk -> new snapshot fingerprint invalidates gitDiffCache and pulls fresh diff!
+    currentDiffOutput = [
+      '@@ -1,2 +1,2 @@',
+      ' const version = 1',
+      '-export default 1',
+      '+export default 999',
+    ].join('\n')
+    const snap2 = makeSnapshot({ updatedAt: 200 })
+    renderGitPanel(container as unknown as HTMLElement, snap2, actions)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(readGitDiff).toHaveBeenCalledTimes(2)
+    expect(findElements(container, el => hasClass(el, 'git-inline-diff'))[0]?.textContent).toContain('export default 999')
+    expect(getTextarea().value).toBe('feat(git): preserve commit draft and refresh stale diff')
+
+    // 5. Folding and re-expanding the file also invalidates cache and fetches latest diff
+    currentDiffOutput = [
+      '@@ -1,2 +1,2 @@',
+      ' const version = 1',
+      '-export default 1',
+      '+export default 1000',
+    ].join('\n')
+    getFirstFileToggle().click() // collapse
+    getFirstFileToggle().click() // re-expand
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(readGitDiff).toHaveBeenCalledTimes(3)
+    expect(findElements(container, el => hasClass(el, 'git-inline-diff'))[0]?.textContent).toContain('export default 1000')
+
+    // 6. Workspace-scoped draft isolation: another workspace does not leak or overwrite alpha's draft
+    renderGitPanel(container as unknown as HTMLElement, makeSnapshot({ workspacePath: '/workspace/beta', updatedAt: 300 }), actions)
+    expect(getTextarea().value).toBe('')
+    renderGitPanel(container as unknown as HTMLElement, snap2, actions)
+    expect(getTextarea().value).toBe('feat(git): preserve commit draft and refresh stale diff')
+
+    // 7. Failed commit preserves the draft; successful commit clears it
+    const getCommitButton = () => findElements(findElements(container, el => hasClass(el, 'git-commit-card'))[0]!, el => el.tagName === 'button')[0]!
+    await expect(getCommitButton().dispatchAsync('click')).rejects.toThrow('pre-commit hook failed')
+    renderGitPanel(container as unknown as HTMLElement, snap2, actions)
+    expect(getTextarea().value).toBe('feat(git): preserve commit draft and refresh stale diff')
+
+    shouldFailCommit = false
+    await getCommitButton().dispatchAsync('click')
+    expect(commitGit).toHaveBeenLastCalledWith('feat(git): preserve commit draft and refresh stale diff')
+    expect(getTextarea().value).toBe('')
+    renderGitPanel(container as unknown as HTMLElement, snap2, actions)
+    expect(getTextarea().value).toBe('')
   })
 })

@@ -183,7 +183,7 @@ describe('ConversationRuntimeRepositoryV2', () => {
     const value = conversation()
     const results: ToolResult[] = [
       { toolCallId: 'command', name: 'run_command', output: 'Process exited with code 2', isError: true, errorKind: 'execution',
-        data: { kind: 'command', command: 'npm test', cwd: '/source/project', stdout: '1 failed', stderr: 'Assertion failed', exitCode: 2, status: 'failed' } },
+        data: { kind: 'command', command: 'npm test', cwd: '/source/project', stdout: '1 failed', stderr: 'Assertion failed', process: { state: 'exited', exitCode: 2 }, expectedExitCodes: [0] } },
       { toolCallId: 'edit', name: 'edit_file', output: 'File updated', isError: false,
         changeSummary: { path: 'src/app.ts', operation: 'edit', before: 'return false', after: 'return true', diffStatus: 'complete' } },
       { toolCallId: 'search', name: 'web_search', output: 'One source', isError: false,
@@ -300,9 +300,9 @@ describe('ConversationRuntimeRepositoryV2', () => {
           coveredTurnIds: ['message-turn-user', 'message-turn-assistant'].map(id => ids.normalize('turn', id)),
         }) }),
       }) }),
-      expect.objectContaining({ kind: 'browser_activity', status: 'completed', payload: expect.objectContaining({ action: 'navigate', url: 'https://example.com' }) }),
-      expect.objectContaining({ kind: 'computer_activity', status: 'completed', payload: expect.objectContaining({ action: 'open_app', application: 'Preview' }) }),
-      expect.objectContaining({ kind: 'file_change', status: 'completed', payload: expect.objectContaining({ change: 'created' }) }),
+      expect.objectContaining({ kind: 'tool_result', status: 'completed', payload: expect.objectContaining({ toolName: 'browser__navigate' }) }),
+      expect.objectContaining({ kind: 'tool_result', status: 'completed', payload: expect.objectContaining({ toolName: 'computer__open_app' }) }),
+      expect.objectContaining({ kind: 'tool_result', status: 'completed', payload: expect.objectContaining({ toolName: 'write_file' }) }),
       expect.objectContaining({ kind: 'artifact', status: 'completed', payload: expect.objectContaining({ artifactId, name: 'report.md' }) }),
       expect.objectContaining({ kind: 'plan', status: 'running', payload: { steps: [{ id: ids.normalize('step', 'step-1'), title: 'Verify output', status: 'running' }] } }),
       expect.objectContaining({ kind: 'subagent', status: 'completed' }),
@@ -426,7 +426,7 @@ describe('ConversationRuntimeRepositoryV2', () => {
     const rewritten: PersistedConversation = {
       ...value,
       updatedAt: 40,
-      mode: 'plan',
+      mode: 'vibe',
       provider: 'openai',
       model: 'updated-model',
       turnCount: 1,
@@ -435,7 +435,7 @@ describe('ConversationRuntimeRepositoryV2', () => {
     runtime.rewrite(rewritten)
 
     expect(runtime.load(value.id)).toMatchObject({
-      mode: 'plan',
+      mode: 'vibe',
       provider: 'openai',
       model: 'updated-model',
       turns: [{ content: 'Inspect the revised workspace' }],

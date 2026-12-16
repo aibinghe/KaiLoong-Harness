@@ -14,8 +14,8 @@ import {
 import {
   computerActionRequiresHandoff,
   inferComputerActionSafetyClass,
-  type AgentAttachment,
-} from '@fluxos/contracts'
+} from '@fluxagent/presentation'
+import { type AgentAttachment } from '@fluxos/contracts'
 import { type McpClient, type McpLocalToolResult } from '@fluxos/extensions'
 import type {
   ComputerActivitySnapshot,
@@ -36,7 +36,7 @@ import type {
   ComputerSystemSnapshot,
   ComputerToolOperation,
   ComputerWindowSnapshot,
-} from '@fluxos/contracts'
+} from '@fluxagent/presentation'
 import type {
   ComputerDriver,
   ComputerMouseButton,
@@ -813,7 +813,7 @@ export class ComputerSystem implements RuntimePausableSystemCapability<ComputerS
     const owner = await this.requireDriver().pointOwner(point, signal)
     assertOperationActive(signal)
     if (!owner) throw new Error('No safe application window owns the target point')
-    if (owner.pid === process.pid) throw new Error('FluxAgent cannot click its own window')
+    if (owner.pid === process.pid) throw new Error('KaiLoong Harness cannot click its own window')
     if (owner.pid !== observation.activeApp?.pid || owner.bundleId !== observation.activeApp?.bundleId) {
       throw new Error(`The target is owned by ${owner.appName}, not the observed application`)
     }

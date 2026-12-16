@@ -1,6 +1,6 @@
 import { getLocalePreference, setLocalePreference } from '@fluxagent/i18n'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ToolCall, ToolResult } from '@fluxos/presentation'
+import type { ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
 import { cleanResultText, createToolResultView, type ToolResultViewOptions } from '../../../packages/renderer/src/toolResultView'
 
 // A small DOM records exactly what a result renders before any disclosure opens.
@@ -111,18 +111,6 @@ describe('tool result content', () => {
     expect(host.textContent).toContain('进程终止尚未确认')
     expect(host.textContent).toContain('still running')
     expect(host.textContent).toContain('重试前需核验副作用')
-  })
-
-  it('renders pytest collection errors separately from individual test counts', () => {
-    const host = view({ data: { kind: 'command', command: 'python3 -m pytest', stdout: '', process: { state: 'exited', exitCode: 2 },
-      expectedExitCodes: [0], verification: { runner: 'pytest', status: 'failed',
-        counts: { total: 0, passed: 0, failed: 0, notRun: 0, failedSuites: 1 },
-        failures: [{ path: 'test_labels.py', message: 'ImportError' }],
-      },
-    } })
-    expect(host.textContent).toContain('1 处收集错误')
-    expect(host.textContent).toContain('test_labels.py')
-    expect(host.textContent).toContain('ImportError')
   })
 
   it('renders diff directly once and keeps the full-diff action', () => {

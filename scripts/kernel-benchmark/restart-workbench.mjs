@@ -73,7 +73,7 @@ async function runParent() {
 
 const toolNames = [
   'list_directory', 'read_file', 'write_file', 'replace_file', 'edit_file', 'multi_edit',
-  'apply_patch', 'search_files', 'code_navigation', 'discover_tests', 'set_response_mode',
+  'apply_patch', 'search_files', 'code_navigation', 'set_response_mode',
 ]
 
 async function runWorker(phase) {

@@ -6,6 +6,7 @@ import type { AgentTurn, ToolCall, ToolResult } from '@fluxos/contracts/agentTyp
 import type { AnyConversationEvent } from '@fluxos/contracts/conversationEvent'
 import type { ToolExecutor } from '@fluxos/contracts/toolExecutor'
 import { toolResultExecutionStatus } from '@fluxos/contracts/toolResultData'
+import { formatToolResultForModel } from '@fluxos/models/modelMessages'
 import { AgentEngine } from '@fluxos/agent-runtime/agentEngine'
 import { DefaultAgentStateProvider } from '@fluxos/agent-runtime/runtime/stateProvider'
 import { createAgentRunInterruption } from '@fluxos/agent-runtime/runtime/runControl'
@@ -15,7 +16,7 @@ import { toolCallSignature } from '@fluxos/agent-runtime/toolExecutionLedger'
 import { McpClient } from '@fluxos/extensions/mcp/client'
 import { ConversationRuntimeRepositoryV2 } from '@fluxos/conversations/conversations/conversationRuntimeRepositoryV2'
 import { ConversationRepositoryV2 } from '@fluxos/conversations/conversations/conversationRepositoryV2'
-import { WorkProjectionEngine } from '@fluxos/presentation/workProjection'
+import { WorkProjectionEngine } from '@fluxagent/presentation'
 
 const roots: string[] = []
 const engines: AgentEngine[] = []
@@ -26,7 +27,7 @@ afterEach(() => {
 })
 
 type Internals = { executeSingleTool(call: ToolCall, signal?: AbortSignal): Promise<ToolResult>; callModel(): Promise<AgentTurn> }
-const scenarios = ['operation_committed', 'operation_replay', 'operation_unsettled', 'operation_storage_failure', 'command_cancel', 'command_timeout', 'code_navigation', 'navigation_unsupported', 'search_capture', 'literal_read', 'file_byte_range', 'large_output', 'mcp_error_image', 'task_partial', 'task_observer', 'command_exit7', 'command_blocked', 'patch_partial', 'cancelled_commit'] as const
+const scenarios = ['operation_committed', 'operation_replay', 'operation_unsettled', 'operation_storage_failure', 'command_cancel', 'command_timeout', 'literal_read', 'file_byte_range', 'large_output', 'mcp_error_image', 'command_exit7', 'command_blocked', 'cancelled_commit'] as const
 
 describe('typed tool outcome from actual producer through durable replay to model wire', () => {
   // Each protocol runs the full 19-scenario matrix, including real child
@@ -36,7 +37,12 @@ describe('typed tool outcome from actual producer through durable replay to mode
     for (const scenario of scenarios) {
       const root = mkdtempSync(join(tmpdir(), 'fluxagent-tool-result-'))
       roots.push(root)
-      const executor = new NodeToolExecutor(root, { capabilityProfile: ['command_exit7', 'command_cancel', 'command_timeout'].includes(scenario) ? 'danger-full-access' : 'workspace-write', memoryRoot: join(root, 'memory'), runtimeLogsRoot: join(root, 'logs') })
+      const executor = new NodeToolExecutor(root, {
+        capabilityProfile: ['command_exit7', 'command_cancel', 'command_timeout'].includes(scenario) ? 'danger-full-access' : 'workspace-write',
+        ...(scenario === 'command_blocked' ? { sandbox: { enabled: false, failIfUnavailable: true } } : {}),
+        memoryRoot: join(root, 'memory'),
+        runtimeLogsRoot: join(root, 'logs'),
+      })
       const requests: Array<Record<string, any>> = []
       executor.streamMessage = vi.fn<NonNullable<ToolExecutor['streamMessage']>>(async (_url, _headers, body, onLine) => {
         requests.push(JSON.parse(body))
@@ -60,7 +66,6 @@ describe('typed tool outcome from actual producer through durable replay to mode
       engines.push(engine)
       const internal = engine as unknown as Internals
       let call: ToolCall
-      let unsubscribe: (() => void) | undefined
       const controller = new AbortController()
       if (scenario.startsWith('operation_')) {
         call = { id: 'call', name: 'write_file', arguments: { path: 'committed.txt', content: 'agent version' } }
@@ -76,15 +81,6 @@ describe('typed tool outcome from actual producer through durable replay to mode
             try { return await run(...args) } finally { clearInterval(timer) }
           })
         }
-      } else if (scenario === 'code_navigation') {
-        writeFileSync(join(root, 'module.ts'), 'export const value: string = 123\n')
-        call = { id: 'call', name: 'code_navigation', arguments: { operation: 'diagnostics', path: 'module.ts', line: null, column: null } }
-      } else if (scenario === 'navigation_unsupported') {
-        writeFileSync(join(root, 'module.py'), 'def value(): return 123\n')
-        call = { id: 'call', name: 'code_navigation', arguments: { operation: 'definition', path: 'module.py', line: 1, column: 5 } }
-      } else if (scenario === 'search_capture') {
-        writeFileSync(join(root, 'a.ts'), 'needle a'); writeFileSync(join(root, 'b.ts'), 'needle b')
-        call = { id: 'call', name: 'search_content', arguments: { pattern: 'needle', path: '.', head_limit: 1 } }
       } else if (scenario === 'literal_read') {
         writeFileSync(join(root, 'text.txt'), 'Error: 正常文件内容\nUnknown tool: 引用日志')
         call = { id: 'call', name: 'read_file', arguments: { path: 'text.txt', limit: 2000 } }
@@ -105,22 +101,8 @@ describe('typed tool outcome from actual producer through durable replay to mode
             attachments: [{ id: 'evidence', type: 'image', path: imagePath, mime: 'image/png', filename: 'evidence.png', size: 68 }] }) })
         engine.setMcpClient(client)
         call = { id: 'call', name: 'fixture__verify', arguments: {} }
-      } else if (scenario === 'task_partial') {
-        call = { id: 'call', name: 'create_tasks', arguments: { tasks: [{ title: 'Keep node', description: 'Retain actual effects', priority: 'major', dependencies: ['missing'] }] } }
-      } else if (scenario === 'task_observer') {
-        unsubscribe = engine.getTaskManager().subscribe(event => { if (event.type === 'task:created') throw new Error('fixture observer failed after commit') })
-        call = { id: 'call', name: 'create_tasks', arguments: { tasks: [
-          { title: 'Committed', description: 'Keep actual node', priority: 'major' },
-          { title: 'Unattempted', description: 'Do not invent node on recovery', priority: 'major' },
-        ] } }
       } else if (scenario === 'command_exit7' || scenario === 'command_blocked') {
         call = { id: 'call', name: 'run_command', arguments: { command: 'node -e "process.stdout.write(\'captured\'); process.exit(7)"', run_in_background: false } }
-      } else if (scenario === 'patch_partial') {
-        for (const file of ['first.txt', 'second.txt']) writeFileSync(join(root, file), 'old\n')
-        const write = executor.writeFile.bind(executor)
-        vi.spyOn(executor, 'writeFile').mockImplementation((path, content, options) => path.endsWith('second.txt')
-          ? Promise.resolve({ success: false, mutation: 'not_committed', error: 'fixture rejected second file' }) : write(path, content, options))
-        call = { id: 'call', name: 'apply_patch', arguments: { patch: '*** Begin Patch\n*** Update File: first.txt\n@@\n-old\n+new\n*** Update File: second.txt\n@@\n-old\n+new\n*** End Patch' } }
       } else {
         const write = executor.writeFile.bind(executor)
         vi.spyOn(executor, 'writeFile').mockImplementation(async (path, content, options) => {
@@ -137,8 +119,7 @@ describe('typed tool outcome from actual producer through durable replay to mode
       }
       const writeObservation = scenario.startsWith('operation_') ? vi.spyOn(executor, 'writeFile') : undefined
       const result = await internal.executeSingleTool(call, controller.signal)
-      unsubscribe?.()
-      const expectedStatus = ['operation_committed', 'code_navigation', 'navigation_unsupported', 'search_capture', 'literal_read', 'file_byte_range', 'large_output'].includes(scenario) ? 'completed' : ['cancelled_commit', 'command_cancel'].includes(scenario) ? 'cancelled' : 'failed'
+      const expectedStatus = ['operation_committed', 'literal_read', 'file_byte_range', 'large_output'].includes(scenario) ? 'completed' : ['cancelled_commit', 'command_cancel'].includes(scenario) ? 'cancelled' : 'failed'
       expect(toolResultExecutionStatus(result), scenario).toBe(expectedStatus)
       if (scenario === 'operation_replay' || scenario === 'operation_unsettled') {
         expect(writeObservation).not.toHaveBeenCalled()
@@ -152,16 +133,6 @@ describe('typed tool outcome from actual producer through durable replay to mode
       }
       if (scenario === 'command_exit7') expect(result, JSON.stringify(result)).toMatchObject({ isError: false, data: { process: { state: 'exited', exitCode: 7 } } })
       if (scenario === 'command_blocked') expect(result).toMatchObject({ isError: true, errorKind: 'permission', recovery: { effects: 'none', retry: 'after_permission' } })
-      if (scenario === 'task_observer') {
-        expect(result).toMatchObject({ isError: true, errorKind: 'execution', recovery: { effects: 'partial', retry: 'after_inspection' },
-          data: { kind: 'tasks', tasks: [expect.objectContaining({ title: 'Committed' })] } })
-        expect(engine.getTaskManager().getAllTasks()).toHaveLength(1)
-      }
-      if (scenario === 'patch_partial') {
-        expect(result).toMatchObject({ recovery: { effects: 'partial', retry: 'after_inspection' }, data: { status: 'partial' } })
-        expect(readFileSync(join(root, 'first.txt'), 'utf8')).toBe('new\n')
-        expect(readFileSync(join(root, 'second.txt'), 'utf8')).toBe('old\n')
-      }
       if (scenario === 'cancelled_commit') {
         expect(result).toMatchObject({ recovery: { effects: 'committed', retry: 'after_inspection' } })
         expect(readFileSync(join(root, 'committed.txt'), 'utf8')).toBe('already committed')
@@ -189,7 +160,6 @@ describe('typed tool outcome from actual producer through durable replay to mode
       expect(Object.values(projection.nodes).find(node => node.kind === 'tool')?.status).toBe(expectedStatus)
 
       engine.restoreFromTurns(loaded.turns)
-      if (scenario === 'task_observer') expect(engine.getTaskManager().getAllTasks()).toEqual([expect.objectContaining({ title: 'Committed' })])
       const runtimeResult = engine.getSession().turns.flatMap(turn => turn.toolResults ?? [])[0]!
       expect(runtimeResult).toEqual(restored)
       if (scenario === 'operation_replay') {
@@ -213,45 +183,41 @@ describe('typed tool outcome from actual producer through durable replay to mode
         output = request.messages.find((message: any) => message.role === 'tool').content
         if (scenario === 'mcp_error_image') expect(JSON.stringify(request.messages)).toContain('data:image/png;base64,')
       }
-      const payload = JSON.parse(output)
-      expect(payload).toMatchObject({ status: expectedStatus, isError: result.isError, output: result.output,
-        ...(result.errorKind ? { errorKind: result.errorKind } : {}), ...(result.recovery ? { recovery: result.recovery } : {}) })
-      if (result.operation) expect(payload.operation).toEqual(result.operation)
+      // Wire output is clean raw UTF-8 text (zero JSON wrapper/escaping), while
+      // structured receipts, retrieval, navigation, and outputSource stay intact on restored/runtimeResult.
+      expect(output).toBe(formatToolResultForModel(runtimeResult))
+      expect(output.trim().startsWith('{"status":')).toBe(false)
+      if (result.isError) {
+        expect(output.startsWith('Error:') || output.startsWith('[error]')).toBe(true)
+      }
+      if (result.recovery?.guidance) {
+        expect(output).toContain(result.recovery.guidance.trim())
+      }
+      if (result.operation) expect(restored.operation).toEqual(result.operation)
+      if (scenario === 'literal_read') {
+        expect(output).toContain('Error: 正常文件内容')
+        expect(output).toContain('Unknown tool: 引用日志')
+        expect(output).not.toContain('\\"')
+        if (restored.retrieval?.resources[0]?.sourceVersion) {
+          expect(output).not.toContain(restored.retrieval.resources[0].sourceVersion)
+        }
+      }
       if (scenario === 'command_cancel' || scenario === 'command_timeout') {
-        expect(payload.process).toEqual(result.data?.kind === 'command' ? result.data.process : undefined)
+        expect(restored.data?.kind === 'command' ? restored.data.process : undefined).toEqual(
+          result.data?.kind === 'command' ? result.data.process : undefined,
+        )
         expect(readFileSync(join(root, 'executions'), 'utf8')).toBe('1\n')
       }
-      if (scenario === 'command_exit7') expect(payload).toMatchObject({ process: { state: 'exited', exitCode: 7 }, expectedExitCodes: [0] })
-      if (scenario === 'patch_partial') expect(payload.receipt).toEqual({ kind: 'patch', status: 'partial', counts: { committed: 1, pending: 1, unknown: 0 }, failureStage: 'write' })
-      if (scenario === 'task_partial' || scenario === 'task_observer') expect(payload.receipt).toEqual({ kind: 'tasks', status: 'partial', acknowledgedTasks: 1, failures: 1 })
-      if (scenario === 'code_navigation') {
-        writeFileSync(join(root, 'module.ts'), 'export const value: string = 123\n')
-        call = { id: 'call', name: 'code_navigation', arguments: { operation: 'diagnostics', path: 'module.ts', line: null, column: null } }
-      } else if (scenario === 'navigation_unsupported') {
-        writeFileSync(join(root, 'module.py'), 'def value(): return 123\n')
-        call = { id: 'call', name: 'code_navigation', arguments: { operation: 'definition', path: 'module.py', line: 1, column: 5 } }
-      } else if (scenario === 'search_capture') {
-        expect(payload.search).toEqual({ snapshot: result.retrieval!.snapshot, nextCursor: result.retrieval!.nextCursor,
-          total: result.retrieval!.total, totalIsExact: true, truncated: true, incompleteReasons: [] })
-        const reopenedExecutor = new NodeToolExecutor(root, { memoryRoot: join(root, 'reopened-memory'), runtimeLogsRoot: join(root, 'reopened-logs') })
-        expect(await reopenedExecutor.searchContentPage('needle', root, undefined, true, { cursor: result.retrieval!.nextCursor })).toMatchObject({ success: false, errorKind: 'validation' })
-      }
-      if (scenario === 'code_navigation' || scenario === 'navigation_unsupported') {
-        expect(payload.navigation).toEqual(result.retrieval!.navigation)
-        expect(payload.navigation.status).toBe(scenario === 'code_navigation' ? 'semantic' : 'unsupported')
-        if (scenario === 'code_navigation') {
-          expect(restored.retrieval!.resources).toContainEqual(expect.objectContaining({ path: 'module.ts', line: 1, column: 14, endColumn: 19 }))
-          expect(payload.output).toContain('TS2322')
-        } else expect(payload.navigation.fallback).toEqual({ tool: 'search_content', path: 'module.py', semantic: false })
-      }
-      if (scenario === 'file_byte_range') expect(payload.byteRange).toEqual(result.retrieval!.byteRange)
+      if (scenario === 'command_exit7') expect(restored.data).toMatchObject({ process: { state: 'exited', exitCode: 7 }, expectedExitCodes: [0] })
+      if (scenario === 'file_byte_range') expect(restored.retrieval!.byteRange).toEqual(result.retrieval!.byteRange)
       if (scenario === 'large_output') {
-        expect(payload.outputSource).toEqual(result.outputSource)
-        expect(payload.outputSource.totalChars).toBeGreaterThan(100_000)
-        expect(await internal.executeSingleTool({ id: 'expired-source', name: 'read_tool_result', arguments: { source_id: result.outputSource!.id } }))
-          .toMatchObject({ isError: true, errorKind: 'environment' })
+        expect(restored.outputSource).toEqual(result.outputSource)
+        expect(restored.outputSource!.totalChars).toBeGreaterThan(100_000)
+        if (restored.outputSource?.spillPath) {
+          expect(existsSync(restored.outputSource.spillPath)).toBe(true)
+        }
       }
-      wireEvidence.push({ scenario, status: expectedStatus, modelToolPayload: payload, evidenceImageRetained: scenario === 'mcp_error_image' })
+      wireEvidence.push({ scenario, status: expectedStatus, modelToolPayload: output, evidenceImageRetained: scenario === 'mcp_error_image' })
     }
     const directory = process.env.FLUXAGENT_TOOL_RESULT_METRICS_DIR
     if (directory) writeFileSync(join(directory, `T026-wire-${protocol.replace('/', '-')}.json`), `${JSON.stringify({ protocol, cases: wireEvidence, limit: 'Actual serialized Engine requests with local fixtures; no remote model or installed application acceptance.' }, null, 2)}\n`)

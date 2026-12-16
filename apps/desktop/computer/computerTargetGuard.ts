@@ -2,7 +2,7 @@ import type {
   ComputerAccessibilityElement,
   ComputerObservation,
   ComputerPoint,
-} from '@fluxos/contracts'
+} from '@fluxagent/presentation'
 import type { ComputerExpectedTarget } from './computerDriver'
 import { boundsContainPoint } from './computerPolicy'
 
@@ -40,6 +40,6 @@ export function expectedObservationTarget(observation: ComputerObservation): Com
 
 export function assertPointOutsideProtectedRegions(observation: ComputerObservation, point: ComputerPoint): void {
   if (observation.protectedRegions.some(region => boundsContainPoint(region, point))) {
-    throw new Error('The target overlaps a protected FluxAgent region')
+    throw new Error('The target overlaps a protected KaiLoong Harness region')
   }
 }

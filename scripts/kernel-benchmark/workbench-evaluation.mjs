@@ -88,7 +88,7 @@ export async function openEvaluationWorkbench({ packageRoot, model, output, prof
     provider: connection.provider, baseUrl: connection.baseUrl, apiKey: connection.apiKey, model,
     reasoning: connection.reasoning, maxOutputTokens: connection.maxOutputTokens, contextWindow: connection.contextWindow,
     modelCapabilities: connection.modelCapabilities, approvalPolicy: 'agent', capabilityProfile: 'workspace-write',
-    gitEnabled: false, memoryPolicy: { ...createEmptyConfig().memoryPolicy, backgroundConsolidation: false, continuumEnabled: false },
+    gitEnabled: false, memoryPolicy: { ...createEmptyConfig().memoryPolicy, backgroundConsolidation: false },
   }
   const workspace = join(output, 'workspace')
   const workbench = new WorkbenchRuntime({ workspacePath: workspace, workspaceName,

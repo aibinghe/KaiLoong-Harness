@@ -3,13 +3,13 @@ import { RenderLifetime } from '@fluxagent/renderer'
 import { brandIcon } from '@fluxagent/renderer/brandIcons'
 import type { DesktopUserActivity } from '../desktopTypes'
 import type { AccountCredits, AccountSnapshot } from '../accountTypes'
-import { formatCredits } from './accountCredits'
+import { formatCredits, modelRateCaption } from './accountCredits'
 import { presentDesktopError } from './conversationRendering'
 import { profileAvatarMarkup, profileColor } from './profileIdentity'
 import { activityDayLabel, profileActivityMarkup, profileActivityOverview } from './profileActivityView'
 import { formatNumber, getLocale, t, type MessageKey } from '@fluxagent/i18n'
 
-// Plan, balance, expiry and the five-hour window. Only the server charges; this row only reports.
+// Plan, balance, expiry, 5-hour sliding window and published model multipliers.
 function creditsMarkup(credits: AccountCredits): string {
   const amount = (micros: number) => formatCredits(micros, credits.unitScale)
   const day = (time: number) => new Intl.DateTimeFormat(getLocale(), { month: 'numeric', day: 'numeric' }).format(time)
@@ -17,15 +17,17 @@ function creditsMarkup(credits: AccountCredits): string {
   const { plan } = credits, window = plan.window
   const facts = [
     `<span class="account-plan-name">${escapeHtml(plan.name)}</span>`,
-    plan.paidUntil ? `<span>${t('userProfile.planPaidUntil', { date: day(plan.paidUntil) })}</span>` : '',
-    credits.heldMicros ? `<span>${t('userProfile.creditsAvailable', { amount: amount(credits.availableMicros) })}</span>` : '',
-    credits.expiringMicros ? `<span class="is-warning">${t('userProfile.creditsExpiring', { amount: amount(credits.expiringMicros) })}</span>` : '',
+    plan.paidUntil ? `<span class="account-plan-fact">${t('userProfile.planPaidUntil', { date: day(plan.paidUntil) })}</span>` : '',
+    credits.heldMicros ? `<span class="account-plan-fact">${t('userProfile.creditsAvailable', { amount: amount(credits.availableMicros) })}</span>` : '',
+    credits.expiringMicros ? `<span class="account-plan-fact is-warning">${t('userProfile.creditsExpiring', { amount: amount(credits.expiringMicros) })}</span>` : '',
   ].filter(Boolean).join('')
   const ratio = window && window.limitMicros ? Math.min(1, window.usedMicros / window.limitMicros) : 0
-  const meter = window ? `<div class="account-plan-window${window.resetAt ? ' is-full' : ''}"><span>${t('userProfile.window', { used: amount(window.usedMicros), limit: amount(window.limitMicros) })}</span><span class="account-plan-meter" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(ratio * 100)}"><i style="--plan-window:${ratio.toFixed(4)}"></i></span>${window.resetAt ? `<small>${t('userProfile.windowReset', { time: clock(window.resetAt) })}</small>` : ''}</div>` : ''
-  return `<div class="account-setting-row account-plan-row" data-setting-row="credits"><div class="account-row-copy"><strong>${t('userProfile.credits')}</strong><p>${t('userProfile.creditsDescription')}</p>
-      <div class="account-plan-facts">${facts}</div>${meter}${credits.enabled ? '' : `<p class="account-plan-trial">${t('userProfile.creditsTrial')}</p>`}</div>
-    <div class="account-row-control account-plan-control"><strong class="account-credit-value">${t('userProfile.creditsBalance', { amount: amount(credits.balanceMicros) })}</strong><button class="ui-button" type="button" data-manage-subscription>${t('userProfile.manageSubscription')}</button></div></div>`
+  const pct = Math.round(ratio * 100)
+  const meter = window ? `<div class="account-plan-window${window.resetAt ? ' is-full' : ''}"><div class="account-plan-window-head"><span>${t('userProfile.window', { used: amount(window.usedMicros), limit: amount(window.limitMicros) })}</span><strong>${pct}%</strong></div><span class="account-plan-meter" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="--plan-window:${ratio.toFixed(4)}"></i></span>${window.resetAt ? `<small>${t('userProfile.windowReset', { time: clock(window.resetAt) })}</small>` : ''}</div>` : ''
+  const rates = credits.modelRates.length
+    ? `<div class="account-rate-strip"><span>${t('userProfile.console.rates')}</span><div class="account-rate-chips">${credits.modelRates.slice(0, 6).map(rate => `<code class="account-rate-chip"><b>${escapeHtml(rate.modelId)}</b><em>${escapeHtml(modelRateCaption(rate))}</em></code>`).join('')}</div></div>`
+    : ''
+  return `<section class="account-plan-console" data-setting-row="credits"><header class="account-plan-header"><div class="account-plan-heading"><h3>${t('userProfile.credits')}</h3><div class="account-plan-facts">${facts}</div></div><button class="ui-button" type="button" data-manage-subscription>${t('userProfile.manageSubscription')}</button></header><div class="account-plan-metrics"><div class="account-plan-balance"><span class="account-metric-label">${t('userProfile.creditsDescription')}</span><strong class="account-credit-value">${t('userProfile.creditsBalance', { amount: amount(credits.balanceMicros) })}</strong>${credits.enabled ? '' : `<p class="account-plan-trial">${t('userProfile.creditsTrial')}</p>`}</div>${meter}</div>${rates}</section>`
 }
 interface UserProfileOptions {
   showToast(message: string): void
@@ -51,14 +53,14 @@ function escapeHtml(value: string): string {
 
 const camera = brandIcon('camera')
 
-/** StarWard mark as vector paths so it follows the active theme at any scale. */
-const starwardMark = (className: string) => `<svg class="${className}" viewBox="140 228 996 822" aria-hidden="true" focusable="false"><path d="M320 498 1130 233 860 446 320 650Z"/><path d="M146 1030 320 752 812 488Z"/><path d="M428 846 634 706 766 808 766 574 990 800 990 1045Z"/></svg>`
+/** KaiLoong Harness mark as vector paths so it follows the active theme at any scale. */
+const kailoongMark = (className: string) => `<svg class="${className}" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><path d="M56.0 73.0L179.2 73.0L179.2 185.0L56.0 323.4Z M314.4 73.0L446.4 73.0L105.6 439.0L56.0 439.0L56.0 357.8Z M252.8 311.8L344.4 407.4L344.4 439.0L216.0 439.0L177.6 399.0Z M362.4 407.4L456.0 407.4L456.0 439.0L362.4 439.0Z"/></svg>`
 
 /** A single card over a still, blurred colour field; the app icon tile, title and both entries sit inside the card. */
 function welcomeMarkup(): string {
   return `<div class="account-welcome" data-state="idle">
     <section class="account-welcome-panel">
-      <div class="account-welcome-message"><span class="account-welcome-tile">${starwardMark('account-welcome-mark')}</span><h1 id="account-welcome-title">${escapeHtml(t('userProfile.welcome.title'))}</h1><p>${escapeHtml(t('userProfile.welcome.description'))}</p></div>
+      <div class="account-welcome-message"><span class="account-welcome-tile">${kailoongMark('account-welcome-mark')}</span><h1 id="account-welcome-title">${escapeHtml(t('userProfile.welcome.title'))}</h1><p>${escapeHtml(t('userProfile.welcome.description'))}</p></div>
       <div class="account-welcome-actions">
         <div class="account-welcome-entry"><button class="account-welcome-button is-primary" type="button" data-welcome-login data-identity-control><span>${escapeHtml(t('userProfile.welcome.login'))}</span>${brandIcon('external')}</button><button class="account-welcome-button" type="button" data-welcome-register data-identity-control><span>${escapeHtml(t('userProfile.welcome.create'))}</span></button></div>
         <div class="account-browser-status" role="status" hidden><div class="account-browser-status-box">${brandIcon('browser')}<span data-browser-status-text></span></div><p class="account-welcome-line"><span>${escapeHtml(t('userProfile.welcome.browserHint'))}</span><button type="button" data-browser-reopen>${escapeHtml(t('userProfile.welcome.reopen'))}</button><span aria-hidden="true">·</span><button type="button" data-browser-cancel>${escapeHtml(t('userProfile.welcome.cancel'))}</button></p></div>
@@ -183,21 +185,27 @@ export function createUserProfile(app: HTMLElement, bridge: FluxAgentDesktopBrid
       renderWelcome(account)
       return
     }
+    const providerPills = profile.providers.map(provider => `<span class="profile-provider-pill">${provider === 'github' ? 'GITHUB' : 'EMAIL'}</span>`).join('')
     const loginMethods = new Intl.ListFormat(getLocale(), { style: 'long', type: 'conjunction' }).format(profile.providers.map(provider => provider === 'email' ? 'Email' : 'GitHub'))
-    body.innerHTML = `<div class="user-profile-identity" data-setting-row="identity" style="--profile-color:${profileColor(profile)}"><button class="user-profile-avatar" type="button" data-profile-upload data-identity-control aria-label="${t('userProfile.avatar.upload')}"><span data-profile-avatar>${profileAvatarMarkup(profile)}</span><i>${camera}</i></button><div class="user-profile-identity-copy"><h2>${escapeHtml(profile.displayName)}</h2><p class="account-email">${escapeHtml(profile.email)}</p></div><button class="ui-button profile-edit-button" type="button" data-profile-edit>${t('userProfile.edit')}</button></div>
-      <dl class="profile-overview" aria-label="${t('userProfile.stats.aria')}">${[
-        ['totalTokens', 'userProfile.stats.totalTokens', ''], ['activeDays', 'userProfile.stats.activeDays', 'userProfile.stats.days'],
-        ['longestStreak', 'userProfile.stats.longestStreak', 'userProfile.stats.days'], ['currentStreak', 'userProfile.stats.currentStreak', 'userProfile.stats.days'],
-      ].map(([key,label,unit]) => `<div${key === 'currentStreak' ? ` title="${t('userProfile.stats.streakTitle')}"` : ''}><dt>${t(label as MessageKey)}</dt><dd><span data-profile-stat="${key}">—</span>${unit ? `<small>${t(unit as MessageKey)}</small>` : ''}</dd></div>`).join('')}</dl>
+    body.innerHTML = `<div class="user-profile-identity" data-setting-row="identity" style="--profile-color:${profileColor(profile)}"><button class="user-profile-avatar" type="button" data-profile-upload data-identity-control aria-label="${t('userProfile.avatar.upload')}"><span data-profile-avatar>${profileAvatarMarkup(profile)}</span><i>${camera}</i></button><div class="user-profile-identity-copy"><div class="user-profile-title-line"><h2>${escapeHtml(profile.displayName)}</h2><span class="profile-provider-badges">${providerPills}</span></div><div class="user-profile-meta-line"><p class="account-email">${escapeHtml(profile.email)}</p><span class="profile-meta-dot" aria-hidden="true">·</span><code class="profile-uid-pill">${t('userProfile.console.uid')} ${escapeHtml(profile.id.slice(0, 12))}</code></div></div><button class="ui-button profile-edit-button" type="button" data-profile-edit>${brandIcon('edit', { class: 'ui-icon' })}<span>${t('userProfile.edit')}</span></button></div>
       <p class="account-status" role="status" ${githubPending ? '' : 'hidden'}>${t('userProfile.github.pending')} <button class="ui-button" type="button" data-github-cancel>${t('userProfile.welcome.cancel')}</button></p>
       <p class="user-profile-feedback" role="status" aria-live="polite">${escapeHtml(account.error || '')}</p>
-      <section class="user-profile-activity" data-setting-row="activity" aria-labelledby="user-profile-activity-title"><header><div><h3 id="user-profile-activity-title">${t('userProfile.activity.title')}</h3><p>${t('userProfile.activity.description')}</p></div><select class="ui-select" data-profile-year aria-label="${t('userProfile.activity.year')}"></select></header><div data-profile-activity><p class="user-profile-activity-status" role="status">${t('userProfile.activity.loading')}</p></div><dl class="profile-activity-insights"><div><dt>${t('userProfile.activity.peak')}</dt><dd><span data-profile-stat="peakTokens">—</span> Token</dd></div><div><dt>${t('userProfile.activity.average')}</dt><dd><span data-profile-stat="averageTokens">—</span> Token</dd></div></dl></section>
-      <div class="profile-account-columns">
-      <section class="account-details"><h3>${t('userProfile.details.title')}</h3><form class="user-profile-name-form account-setting-row"><div class="account-row-copy"><label for="user-profile-name">${t('userProfile.details.displayName')}</label><p>${t('userProfile.details.displayNameDescription')}</p></div><div class="account-row-control"><input class="ui-input" id="user-profile-name" value="${escapeHtml(profile.displayName)}" maxlength="80" required data-identity-control><button class="ui-button" type="submit" data-identity-control>${t('userProfile.save')}</button></div></form>
-      <div class="account-setting-row"><div class="account-row-copy"><strong>${t('userProfile.loginMethod')}</strong><p>${t('userProfile.loginMethodDescription')}</p></div><div class="account-row-control"><span>${escapeHtml(loginMethods)}</span>${!profile.providers.includes('github') && account.methods.github ? `<button type="button" class="ui-button" data-link-github data-identity-control>${t('userProfile.linkGithub')}</button>` : ''}</div></div>
-      ${account.credits ? creditsMarkup(account.credits) : ''}</section>
-      <section class="account-security" data-setting-row="security"><h3>${t('userProfile.security.title')}</h3><div class="account-setting-row"><div class="account-row-copy"><strong>${t('userProfile.security.resetPassword')}</strong><p>${t('userProfile.security.resetDescription')}</p></div><button class="ui-button" type="button" data-password-reset data-identity-control>${t('userProfile.security.resetPassword')}</button></div><div class="account-setting-row"><div class="account-row-copy"><strong>${t('userProfile.security.signOutAll')}</strong><p>${t('userProfile.security.signOutAllDescription')}</p></div><button class="ui-button" type="button" data-signout-all data-identity-control>${t('userProfile.security.signOutAll')}</button></div>
-      <button type="button" class="ui-button ui-button--danger account-signout" data-signout data-identity-control>${t('userProfile.security.signOut')}</button></section></div>`
+      ${account.credits ? creditsMarkup(account.credits) : ''}
+      <section class="user-profile-activity" data-setting-row="activity" aria-labelledby="user-profile-activity-title"><header class="profile-activity-header"><div class="profile-activity-heading"><div class="profile-activity-title-row"><h3 id="user-profile-activity-title">${t('userProfile.activity.title')}</h3><span class="profile-telemetry-badge">${t('userProfile.console.telemetryBadge')}</span></div><p>${t('userProfile.activity.description')}</p></div><select class="ui-select" data-profile-year aria-label="${t('userProfile.activity.year')}"></select></header>
+      <dl class="profile-overview" aria-label="${t('userProfile.stats.aria')}">${[
+        ['totalTokens', 'userProfile.stats.totalTokens', ''],
+        ['activeDays', 'userProfile.stats.activeDays', 'userProfile.stats.days'],
+        ['currentStreak', 'userProfile.stats.currentStreak', 'userProfile.stats.days'],
+        ['longestStreak', 'userProfile.stats.longestStreak', 'userProfile.stats.days'],
+        ['peakTokens', 'userProfile.activity.peak', ''],
+        ['averageTokens', 'userProfile.activity.average', ''],
+      ].map(([key, label, unit]) => `<div${key === 'currentStreak' ? ` title="${t('userProfile.stats.streakTitle')}"` : ''}><dt>${t(label as MessageKey)}</dt><dd><span data-profile-stat="${key}">—</span>${unit ? `<small>${t(unit as MessageKey)}</small>` : ''}</dd></div>`).join('')}</dl>
+      <div class="profile-heatmap-well" data-profile-activity><p class="user-profile-activity-status" role="status">${t('userProfile.activity.loading')}</p></div></section>
+      <div class="profile-account-sections">
+      <section class="account-details"><h3>${t('userProfile.details.title')}</h3><div class="account-group-card"><form class="user-profile-name-form account-setting-row"><div class="account-row-copy"><label for="user-profile-name">${t('userProfile.details.displayName')}</label><p>${t('userProfile.details.displayNameDescription')}</p></div><div class="account-row-control"><input class="ui-input" id="user-profile-name" value="${escapeHtml(profile.displayName)}" maxlength="80" required data-identity-control><button class="ui-button" type="submit" data-identity-control>${t('userProfile.save')}</button></div></form>
+      <div class="account-setting-row"><div class="account-row-copy"><strong>${t('userProfile.loginMethod')}</strong><p>${t('userProfile.loginMethodDescription')}</p></div><div class="account-row-control"><span class="account-method-label">${escapeHtml(loginMethods)}</span>${!profile.providers.includes('github') && account.methods.github ? `<button type="button" class="ui-button" data-link-github data-identity-control>${t('userProfile.linkGithub')}</button>` : ''}</div></div></div></section>
+      <section class="account-security" data-setting-row="security"><h3>${t('userProfile.security.title')}</h3><div class="account-group-card"><div class="account-setting-row"><div class="account-row-copy"><strong>${t('userProfile.security.resetPassword')}</strong><p>${t('userProfile.security.resetDescription')}</p></div><div class="account-row-control"><button class="ui-button" type="button" data-password-reset data-identity-control>${t('userProfile.security.resetPassword')}</button></div></div><div class="account-setting-row"><div class="account-row-copy"><strong>${t('userProfile.security.signOutAll')}</strong><p>${t('userProfile.security.signOutAllDescription')}</p></div><div class="account-row-control"><button class="ui-button" type="button" data-signout-all data-identity-control>${t('userProfile.security.signOutAll')}</button></div></div>
+      <div class="account-setting-row"><div class="account-row-copy"><strong>${t('userProfile.console.currentDevice')}</strong><p>${t('userProfile.console.currentDeviceDescription')}</p></div><div class="account-row-control"><button type="button" class="ui-button ui-button--danger account-signout" data-signout data-identity-control>${t('userProfile.security.signOut')}</button></div></div></div></section></div>`
     body.querySelector('[data-profile-edit]')!.addEventListener('click', () => {
       const input = body.querySelector<HTMLInputElement>('#user-profile-name')!
       input.scrollIntoView({ block: 'center', behavior: 'instant' })

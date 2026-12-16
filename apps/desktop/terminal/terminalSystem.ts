@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import type { IPty } from 'node-pty'
+import { buildSanitizedChildEnv } from '@fluxos/platform'
 import { createProcessTerminator, type ProcessTerminationReceipt } from '@fluxos/platform/process'
 import type {
   DesktopTerminalBuffer,
@@ -45,12 +46,19 @@ function boundedInteger(value: unknown, fallback: number, minimum: number, maxim
 }
 
 function terminalEnvironment(): Record<string, string> {
-  const environment = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
-  delete environment.ELECTRON_RUN_AS_NODE
-  delete environment.NODE_OPTIONS
+  const sanitized = buildSanitizedChildEnv({ baseEnv: process.env })
+  const environment = Object.fromEntries(
+    Object.entries(sanitized).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+  )
+  for (const key of Object.keys(environment)) {
+    const upper = key.toUpperCase()
+    if (upper === 'ELECTRON_RUN_AS_NODE' || upper === 'NODE_OPTIONS') {
+      delete environment[key]
+    }
+  }
   environment.TERM = 'xterm-256color'
   environment.COLORTERM = 'truecolor'
-  environment.TERM_PROGRAM = 'FluxAgent'
+  environment.TERM_PROGRAM = 'KaiLoong Harness'
   return environment
 }
 

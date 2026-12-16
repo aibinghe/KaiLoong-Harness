@@ -73,7 +73,7 @@ app.whenReady().then(async () => {
     })()\`)
     report.records.push({ name, facts })
     assert.ok(facts.visible, name + ': welcome is visible')
-    assert.equal(facts.title, '欢迎来到 FluxAgent', name + ': welcome title')
+    assert.equal(facts.title, '欢迎来到 KaiLoong Harness', name + ': welcome title')
     assert.equal(facts.login, '在浏览器中登录', name + ': sign-in entry')
     assert.equal(facts.register, '创建账号', name + ': create-account entry')
     assert.ok(facts.field, name + ': colour field behind the card')

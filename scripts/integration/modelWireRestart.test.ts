@@ -21,12 +21,9 @@ const protocols = ['chat/completions', 'responses', 'messages'] as const
 type Protocol = typeof protocols[number]
 const calls = {
   file: { name: 'read_file', args: { path: 'value.js' } },
-  work: { name: 'call_tool', args: { name: 'create_tasks', arguments_json: JSON.stringify({
-    tasks: [{ title: 'Read fixture step', description: 'Read example source', priority: 'major' }],
-  }) } },
-  skill: { name: 'use_skill', args: { skill_id: 'wire-image-skill' } },
+  skill: { name: 'call_tool', args: { name: 'use_skill', arguments: { skill: 'wire-image-skill' } } },
 }
-const scenarios = protocols.flatMap(protocol => [[protocol, 'file'], [protocol, 'work'], [protocol, 'skill']] as const)
+const scenarios = protocols.flatMap(protocol => [[protocol, 'file'], [protocol, 'skill']] as const)
 type FixtureCall = typeof calls[keyof typeof calls]
 type WireMessage = { content?: unknown }
 type WireBody = { messages?: WireMessage[]; input?: WireMessage[]; tools?: unknown[]; system?: unknown; instructions?: unknown }
@@ -253,8 +250,16 @@ it.each(scenarios)('preserves the %s request prefix with %s activity across reop
       const resumedStore = new ConversationEventStoreV2(join(resumedStorage.conversationsV2Root, 'events'))
       const preparations = () => resumedStore.readAll(conversationId).flatMap(event =>
         event.type === 'model.surface_updated' && event.payload.preparedCompactionFilesFor ? [event.payload] : [])
+      const compactionFileSnapshots = resumedStore.readAll(conversationId).flatMap(event =>
+        event.type === 'model.surface_updated'
+          ? event.payload.appended.filter(entry => entry.snapshot.source === 'compaction_files')
+          : [])
+      expect(compactionFileSnapshots).toMatchObject([
+        { snapshot: { source: 'compaction_files' } },
+        { snapshot: { source: 'compaction_files', content: '' } },
+      ])
       expect(preparations()).toMatchObject([{ preparedCompactionFilesFor: checkpoint?.payload.compactionId,
-        appended: [{ snapshot: { source: 'compaction_files' } }, { snapshot: { source: 'compaction_files', content: '' } }],
+        appended: [{ snapshot: { source: 'compaction_files', content: '' } }],
       }])
       await runtime.destroy()
       new ConversationRepositoryV2(resumedStorage.conversationsV2Root).rebuildAllProjections()

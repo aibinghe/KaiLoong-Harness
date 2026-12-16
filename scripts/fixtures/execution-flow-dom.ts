@@ -1,6 +1,9 @@
 import { createFallbackLinearMessage, createTaskExecutionFlowRenderer } from '@fluxagent/renderer/taskExecutionFlow'
 import { setLocalePreference, t } from '@fluxagent/i18n'
-import type { ChangeSummary, TaskFlowNode, TaskFlowProjectionState, ToolCall, ToolResult, WorkRun } from '@fluxos/presentation'
+import type { ChangeSummary } from '@fluxos/contracts/agentTypes'
+import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
+import type { ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
+import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
 
 type Tool = { call: ToolCall; result?: ToolResult }
 const clock = 1_800_000_000_000

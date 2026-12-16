@@ -15,7 +15,7 @@ describe('shared command service', () => {
 
   it('shares core slash commands with desktop command identifiers', () => {
     expect(SHARED_COMMAND_CATALOG.map(command => command.name)).toEqual(expect.arrayContaining([
-      'plan', 'vibe', 'git', 'compact', 'context', 'mcp', 'skills', 'flow',
+      'vibe', 'git', 'compact', 'context', 'mcp', 'skills', 'flow',
     ]))
     expect(getSharedCommand('compact')).toMatchObject({ desktopId: 'context.compact' })
   })

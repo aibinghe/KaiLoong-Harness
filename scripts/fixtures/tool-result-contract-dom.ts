@@ -1,6 +1,6 @@
-import type { ToolResult } from '@fluxos/presentation'
-import { TranscriptIndex } from '@fluxos/presentation'
-import { WorkProjectionEngine } from '@fluxos/presentation/workProjection'
+import type { ToolResult } from '@fluxos/contracts/agentTypes'
+import { TranscriptIndex } from '@fluxagent/presentation'
+import { WorkProjectionEngine } from '@fluxagent/presentation'
 import type { AnyConversationEvent } from '@fluxos/contracts/conversationEvent'
 import { createToolResultView } from '@fluxagent/renderer/toolResultView'
 import { createRetrievalView, type RetrievalFileTarget } from '@fluxagent/renderer/retrievalView'
@@ -84,20 +84,13 @@ export function runToolResultContractChecks() {
     assert(!command.querySelector('script, runtime_context'), 'process output/error interpreted as HTML')
   }
   const byteText = ' \uFEFF中🙂\r\n<script>literal</script> '
-  const verification = createToolResultView({ id: 'check', name: 'run_command', arguments: {} }, {
+  const failedCmd = createToolResultView({ id: 'check', name: 'run_command', arguments: { command: 'npx vitest run tax.test.ts' } }, {
     toolCallId: 'check', name: 'run_command', isError: true, output: 'raw reporter', data: {
-      kind: 'command', stdout: 'raw reporter', process: { state: 'exited', exitCode: 1 }, expectedExitCodes: [0],
-      verification: { runner: 'vitest', status: 'failed', counts: { total: 2, passed: 1, failed: 1, notRun: 0, failedSuites: 1 },
-        testFiles: { total: 1, paths: ['tax.test.ts'] }, failures: [{ path: 'tax.test.ts', line: 7, message: 'Expected 120' }] },
+      kind: 'command', command: 'npx vitest run tax.test.ts', stdout: 'raw reporter', stderr: 'tax.test.ts:7 Expected 120', process: { state: 'exited', exitCode: 1 }, expectedExitCodes: [0],
     },
   }, options)
-  assert(verification.querySelector('[data-verification-status="failed"]')?.textContent?.includes('tax.test.ts:7'), 'structured test failure hidden')
-  assert(verification.querySelector('.tool-command-log')?.textContent === 'raw reporter', 'test summary removed the raw report')
-  const stale = createToolResultView({ id: 'recheck', name: 'read_tool_result', arguments: {} }, {
-    toolCallId: 'recheck', name: 'read_tool_result', output: 'historical log', isError: false,
-    data: { kind: 'verification_check', logSource: 'command-log/old', recordedStatus: 'passed', status: 'stale', changedPaths: ['vitest.config.ts'], unavailablePaths: [] },
-  }, options)
-  assert(stale.dataset.verificationCheck === 'stale' && stale.textContent?.includes('vitest.config.ts'), 'stale inputs presented as current acceptance')
+  assert(failedCmd.querySelector('.tool-command-log')?.textContent === 'raw reporter', 'command view removed raw stdout')
+  assert(failedCmd.querySelector('.tool-command-stderr')?.textContent?.includes('tax.test.ts:7'), 'command view hid stderr failure')
   let openedFile: RetrievalFileTarget | undefined
   const bytes = createRetrievalView({ operation: 'read_file', scope: 'long.txt', resources: [{ path: 'long.txt', kind: 'file', state: 'read', preview: byteText }],
     totalIsExact: true, truncated: true, byteRange: { version: 'version', offset: 0, endOffset: 4096, totalBytes: 100000, nextOffset: 4096 } }, { onOpenResource: target => { openedFile = target } })
