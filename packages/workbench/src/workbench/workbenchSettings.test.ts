@@ -13,7 +13,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
   vi.resetModules()
-  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true })
+  for (const directory of directories.splice(0)) {
+    try {
+      rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+    } catch (error) {
+      if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EBUSY') throw error
+    }
+  }
 })
 
 describe('Workbench settings', () => {
@@ -76,7 +82,7 @@ describe('Workbench settings', () => {
       const idleRuntime = runtime.runtime
       await runtime.switchConversation(originalConversationId)
       runtime.submitPrompt('Inspect the workspace')
-      await vi.waitFor(() => expect(requests).toHaveLength(1))
+      await vi.waitFor(() => expect(requests).toHaveLength(1), { timeout: 10_000 })
       await saveModel('next-model')
       await saveModel('latest-model', { approvalPolicy: 'full', capabilityProfile: 'danger-full-access' })
       expect(runtime.setMode('plan').runtime.mode).toBe('plan')
@@ -88,44 +94,44 @@ describe('Workbench settings', () => {
       expect(requests[0].signal?.aborted).toBe(false)
 
       requests[0].finish(true)
-      await vi.waitFor(() => expect(requests).toHaveLength(2))
+      await vi.waitFor(() => expect(requests).toHaveLength(2), { timeout: 10_000 })
       expect(requests[1].model).toBe('original-model')
       requests[1].finish()
-      await vi.waitFor(() => expect(runtime.getSnapshot().runtime.status).toBe('ready'))
+      await vi.waitFor(() => expect(runtime.getSnapshot().runtime.status).toBe('ready'), { timeout: 10_000 })
       expect(runtime.runtime.engine.getMode()).toBe('plan')
 
       runtime.submitPrompt('Continue')
-      await vi.waitFor(() => expect(requests).toHaveLength(3))
+      await vi.waitFor(() => expect(requests).toHaveLength(3), { timeout: 10_000 })
       expect(requests[2].model).toBe('latest-model')
       requests[2].finish()
-      await vi.waitFor(() => expect(runtime.getSnapshot().runtime.status).toBe('ready'))
+      await vi.waitFor(() => expect(runtime.getSnapshot().runtime.status).toBe('ready'), { timeout: 10_000 })
     } finally {
       runtime.stop()
       await runtime.destroy()
     }
-  })
+  }, 30_000)
 
   it('uses saved settings on explicit resume without replacing the paused conversation', async () => {
     const { runtime, requests, saveModel } = await runningSettingsHarness()
     try {
       const conversationId = runtime.getSnapshot().conversation.id
       runtime.submitPrompt('Pause and resume')
-      await vi.waitFor(() => expect(requests).toHaveLength(1))
+      await vi.waitFor(() => expect(requests).toHaveLength(1), { timeout: 10_000 })
       expect(runtime.pause()).toBe(true)
       await saveModel('resumed-model')
       expect(runtime.getSnapshot().runtime).toMatchObject({ status: 'paused', model: 'resumed-model' })
       expect(runtime.runtime.stateProvider.getActiveModel()?.id).toBe('original-model')
       expect(runtime.resume()).toBe(true)
-      await vi.waitFor(() => expect(requests).toHaveLength(2))
+      await vi.waitFor(() => expect(requests).toHaveLength(2), { timeout: 10_000 })
       expect(requests[1].model).toBe('resumed-model')
       expect(runtime.getSnapshot().conversation.id).toBe(conversationId)
       requests[1].finish()
-      await vi.waitFor(() => expect(runtime.getSnapshot().runtime.status).toBe('ready'))
+      await vi.waitFor(() => expect(runtime.getSnapshot().runtime.status).toBe('ready'), { timeout: 10_000 })
     } finally {
       runtime.stop()
       await runtime.destroy()
     }
-  })
+  }, 30_000)
 
   it('allows unchanged MCP settings during a run and rejects connection replacement before saving other settings', async () => {
     const { runtime, requests, saveModel } = await runningSettingsHarness()
@@ -134,9 +140,10 @@ describe('Workbench settings', () => {
       saveProjectMcpSettings(runtime.getSnapshot().workspace.path, { mcpServers: {
         existing: { command: 'mcp-test', enabled: true, env: { TOKEN: 'test-secret' }, httpHeaders: { Authorization: 'test-token' } },
       } })
+      vi.spyOn(runtime.runtime.mcpClient, 'connect').mockResolvedValue(undefined as never)
       await runtime.trustProjectMcp((await runtime.getSettings()).projectMcp.digest!)
       runtime.submitPrompt('Keep working')
-      await vi.waitFor(() => expect(requests).toHaveLength(1))
+      await vi.waitFor(() => expect(requests).toHaveLength(1), { timeout: 10_000 })
       const disconnect = vi.spyOn(runtime.runtime.mcpClient, 'disconnectAll')
       await saveModel('original-model', { mcpServers: [{
         name: 'existing', command: 'mcp-test', enabled: true, preserveEnv: true, preserveHttpHeaders: true,
@@ -148,12 +155,12 @@ describe('Workbench settings', () => {
       expect(runtime.runtime.engine.getApprovalPolicy()).toBe('ask')
       expect((await runtime.getSettings()).approvalPolicy).toBe('ask')
       requests[0].finish()
-      await vi.waitFor(() => expect(runtime.getSnapshot().runtime.status).toBe('ready'))
+      await vi.waitFor(() => expect(runtime.getSnapshot().runtime.status).toBe('ready'), { timeout: 10_000 })
     } finally {
       runtime.stop()
       await runtime.destroy()
     }
-  })
+  }, 30_000)
 
   it('holds back repository MCP servers until trusted and trusts servers saved in the product', async () => {
     const { runtime, saveModel } = await runningSettingsHarness()

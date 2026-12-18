@@ -343,7 +343,7 @@ jobs:
         if: runner.os != 'Linux' && always()
         with:
           name: remote-mobile-hidden-qa-${{ matrix.os }}
-          path: KaiLoong-Harness/apps/remote-mobile/generated/automation-qa
+          path: KaiLoong-Harness/apps/remote-mobile/generated/remote-qa
           if-no-files-found: error
           retention-days: 30
 
@@ -452,7 +452,7 @@ jobs:
         continue-on-error: true
         with:
           pattern: remote-mobile-hidden-qa-*
-          path: KaiLoong-Harness/apps/remote-mobile/generated/automation-qa
+          path: KaiLoong-Harness/apps/remote-mobile/generated/remote-qa
           merge-multiple: true
       - uses: actions/download-artifact@v4
         continue-on-error: true
@@ -466,7 +466,7 @@ jobs:
         if: always()
         with:
           name: remote-mobile-hidden-qa-report
-          path: KaiLoong-Harness/apps/remote-mobile/generated/automation-qa/remote-mobile-evidence-report.json
+          path: KaiLoong-Harness/apps/remote-mobile/generated/remote-qa/remote-mobile-evidence-report.json
           if-no-files-found: error
           retention-days: 30
 
