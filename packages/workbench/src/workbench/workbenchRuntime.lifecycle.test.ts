@@ -41,7 +41,7 @@ describe('WorkbenchRuntime shutdown', () => {
     } finally {
       await runtime.destroy()
       vi.restoreAllMocks()
-      rmSync(workspacePath, { recursive: true, force: true })
+      rmSync(workspacePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     }
   })
 
@@ -80,7 +80,7 @@ describe('WorkbenchRuntime shutdown', () => {
       await creation
       await (shutdown ?? runtime.destroy())
       vi.restoreAllMocks()
-      rmSync(workspacePath, { recursive: true, force: true })
+      rmSync(workspacePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     }
   })
 
@@ -102,7 +102,7 @@ describe('WorkbenchRuntime shutdown', () => {
     } finally {
       await runtime.destroy()
       vi.restoreAllMocks()
-      rmSync(workspacePath, { recursive: true, force: true })
+      rmSync(workspacePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     }
   })
 
@@ -128,7 +128,7 @@ describe('WorkbenchRuntime shutdown', () => {
     } finally {
       release()
       await Promise.all([first, second])
-      rmSync(workspacePath, { recursive: true, force: true })
+      rmSync(workspacePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     }
     expect(stopPlugins).toHaveBeenCalledOnce()
   })
@@ -158,7 +158,7 @@ describe('WorkbenchRuntime shutdown', () => {
     } finally {
       release()
       await Promise.all([first, second, shutdown])
-      rmSync(workspacePath, { recursive: true, force: true })
+      rmSync(workspacePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     }
     expect(detach).toHaveBeenCalledOnce()
     expect(internals.conversationRuntimes.size).toBe(0)
@@ -189,7 +189,7 @@ describe('WorkbenchRuntime shutdown', () => {
     } finally {
       vi.restoreAllMocks()
       await Promise.allSettled([coreRuntime.destroy(), runtime.plugins.destroy()])
-      rmSync(workspacePath, { recursive: true, force: true })
+      rmSync(workspacePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     }
   })
 
@@ -216,7 +216,7 @@ describe('WorkbenchRuntime shutdown', () => {
     } finally {
       vi.restoreAllMocks()
       await Promise.allSettled([coreRuntime.destroy(), runtime.plugins.destroy()])
-      rmSync(workspacePath, { recursive: true, force: true })
+      rmSync(workspacePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     }
   })
 
@@ -240,7 +240,7 @@ describe('WorkbenchRuntime shutdown', () => {
       vi.useRealTimers()
       vi.restoreAllMocks()
       await Promise.allSettled([coreRuntime.destroy(), runtime.plugins.destroy()])
-      rmSync(workspacePath, { recursive: true, force: true })
+      rmSync(workspacePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     }
   })
 
@@ -260,7 +260,7 @@ describe('WorkbenchRuntime shutdown', () => {
     } finally {
       vi.restoreAllMocks()
       await Promise.allSettled([coreRuntime.destroy(), runtime.plugins.destroy()])
-      rmSync(workspacePath, { recursive: true, force: true })
+      rmSync(workspacePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     }
   })
 
@@ -285,7 +285,7 @@ describe('WorkbenchRuntime shutdown', () => {
       vi.useRealTimers()
       vi.restoreAllMocks()
       await Promise.allSettled([coreRuntime.destroy(), runtime.plugins.destroy()])
-      rmSync(workspacePath, { recursive: true, force: true })
+      rmSync(workspacePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     }
   })
 
@@ -309,7 +309,7 @@ describe('WorkbenchRuntime shutdown', () => {
       vi.useRealTimers()
       vi.restoreAllMocks()
       await Promise.allSettled([coreRuntime.destroy(), runtime.plugins.destroy()])
-      rmSync(workspacePath, { recursive: true, force: true })
+      rmSync(workspacePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     }
   })
 })

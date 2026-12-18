@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
@@ -17,7 +17,7 @@ function emitUserTurn(runtime: WorkbenchRuntime, prompt: string, inputId?: strin
 
 
 it('keeps independent runs, tools, drafts and events alive across workspace navigation', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'desktop-multitask-'))
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'desktop-multitask-')))
   const a = join(root, 'a'), b = join(root, 'b')
   mkdirSync(a); mkdirSync(b)
   const layout = createProfileStorageLayout(join(root, 'data'), join(root, 'device'), 'multitask')

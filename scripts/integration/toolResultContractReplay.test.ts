@@ -22,7 +22,7 @@ const roots: string[] = []
 const engines: AgentEngine[] = []
 afterEach(() => {
   engines.splice(0).forEach(engine => engine.destroy())
-  roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true }))
+  roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
   vi.restoreAllMocks()
 })
 
@@ -73,7 +73,7 @@ describe('typed tool outcome from actual producer through durable replay to mode
         if (scenario === 'operation_storage_failure') vi.spyOn(operations, 'settle').mockImplementationOnce(() => { throw new Error('fixture disk failure') })
       } else if (scenario === 'command_cancel' || scenario === 'command_timeout') {
         writeFileSync(join(root, 'process.cjs'), "const fs=require('node:fs'); fs.appendFileSync('executions','1\\n'); process.stdout.write('partial evidence'); fs.writeFileSync('ready','ready'); setInterval(()=>{},1000)")
-        call = { id: 'call', name: 'run_command', arguments: { command: 'node process.cjs', run_in_background: false, timeout: scenario === 'command_timeout' ? 300 : 5000 } }
+        call = { id: 'call', name: 'run_command', arguments: { command: 'node process.cjs', run_in_background: false, timeout: scenario === 'command_timeout' ? (process.platform === 'win32' ? 2500 : 300) : (process.platform === 'win32' ? 15_000 : 5000) } }
         if (scenario === 'command_cancel') {
           const run = executor.runCommand.bind(executor)
           vi.spyOn(executor, 'runCommand').mockImplementation(async (...args) => {

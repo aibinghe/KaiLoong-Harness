@@ -61,7 +61,7 @@ describe('workspace text editor files', () => {
     const saved = await files.save(root, document.id, raw + 'end\r\n', document.revision)
     expect(await readFile(path, 'utf8')).toBe(saved.content)
     expect(saved.revision).not.toBe(document.revision)
-    expect((await stat(path)).mode & 0o777).toBe(0o640)
+    if (process.platform !== 'win32') expect((await stat(path)).mode & 0o777).toBe(0o640)
   })
 
   it('keeps external edits when a save uses a stale revision', async () => {

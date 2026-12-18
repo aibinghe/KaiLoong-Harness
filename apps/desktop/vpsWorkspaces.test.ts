@@ -72,7 +72,8 @@ describe('VPS workspaces', () => {
       writeFileSync(join(remoteRoot, 'src', 'server.ts'), 'export const port = 3000\nexport const host = "0.0.0.0"\n')
       writeFileSync(join(remoteRoot, '.env'), 'SECRET_KEY=topsecret\n')
 
-      const editRun = spawnSync('python3', ['-c', vpsWorkspaceProgram], {
+      const pythonExecutable = process.platform === 'win32' ? 'python' : 'python3'
+      const editRun = spawnSync(pythonExecutable, ['-c', vpsWorkspaceProgram], {
         input: JSON.stringify({
           root: remoteRoot,
           action: 'edit',
@@ -85,7 +86,7 @@ describe('VPS workspaces', () => {
       expect(JSON.parse(editRun.stdout)).toMatchObject({ value: { replacements: 1 } })
       expect(readFileSync(join(remoteRoot, 'src', 'server.ts'), 'utf8')).toContain('port = 8080')
 
-      const searchRun = spawnSync('python3', ['-c', vpsWorkspaceProgram], {
+      const searchRun = spawnSync(pythonExecutable, ['-c', vpsWorkspaceProgram], {
         input: JSON.stringify({
           root: remoteRoot,
           action: 'search',

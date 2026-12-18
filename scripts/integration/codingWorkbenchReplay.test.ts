@@ -31,8 +31,9 @@ it.each(['failed', 'passed'] as const)('restores the compacted window and %s com
   const root = await mkdtemp(join(tmpdir(), 'fluxagent-coding-replay-'))
   const workspace = join(root, 'workspace')
   const savedVersions: Array<{ path: string; source_version: string }> = []
+  const invokePrefix = process.platform === 'win32' ? '& ' : ''
   const testCommand = {
-    command: `${JSON.stringify(process.execPath)} ${JSON.stringify(vitestModule)} run total.test.js`,
+    command: `${invokePrefix}${JSON.stringify(process.execPath)} ${JSON.stringify(vitestModule)} run total.test.js`,
     timeout: 30_000,
   }
   let round = 0

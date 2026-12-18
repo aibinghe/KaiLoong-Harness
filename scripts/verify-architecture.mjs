@@ -68,7 +68,7 @@ export function verifyArchitecture(root = repositoryRoot) {
     const sourceRoot = kind === 'packages' ? join(directory, 'src') : directory
     for (const file of sourceFiles(sourceRoot)) {
       count++
-      const source = readFileSync(file, 'utf8'), label = relative(root, file)
+      const source = readFileSync(file, 'utf8'), label = relative(root, file).replaceAll('\\', '/')
       if (!['packages/platform/src/profilePaths.ts', 'apps/desktop/main.mjs'].some(allowed => label.replaceAll('\\', '/').endsWith(allowed)) && /homedir\s*\(\s*\)[\s\S]{0,120}['"]\.fluxagent['"]/.test(source)) failures.push(`${label}: resolve user storage through ActiveProfilePaths or ProfileStorageLayout`)
       for (const { specifier, typeOnly } of moduleReferences(file, source)) {
         edges++
