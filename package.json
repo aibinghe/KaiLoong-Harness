@@ -126,5 +126,5 @@
     "@kailoongos/profiles": "file:../KaiLoongOs/packages/profiles",
     "@kailoongos/tools": "file:../KaiLoongOs/packages/tools"
   },
-  "kaiLoongOsRevision": "a647762ef1d303f4386cd50189dc2eb9d8463ede"
+  "kaiLoongOsRevision": "d347c016d002f239aa3daf603d17f71361d75943"
 }

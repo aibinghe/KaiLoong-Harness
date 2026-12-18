@@ -260,6 +260,7 @@ async function main(options = parseArguments(process.argv.slice(2))) {
     const pairing = await manager.createPairingCode()
     const targetUrl = `${status.localEndpointUrl}/#${new URLSearchParams({ pair: pairing.code })}`
     child = spawn(electron, [
+      '--lang=zh-CN',
       ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
       ...(process.platform !== 'darwin' ? ['--disable-gpu'] : []),
       ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),

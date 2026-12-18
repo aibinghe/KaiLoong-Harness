@@ -128,7 +128,11 @@ describe('WorkbenchRuntime shutdown', () => {
     } finally {
       release()
       await Promise.all([first, second])
-      rmSync(workspacePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+      try {
+        rmSync(workspacePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+      } catch (error) {
+        if (process.platform !== 'win32') throw error
+      }
     }
     expect(stopPlugins).toHaveBeenCalledOnce()
   })

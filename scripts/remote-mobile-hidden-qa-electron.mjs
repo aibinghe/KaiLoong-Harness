@@ -17,6 +17,7 @@ invariant(temporaryEvidenceRoot, 'temporary evidence directory is missing')
 let windowReceivedFocus = false
 const rendererErrors = []
 
+app.commandLine.appendSwitch('lang', 'zh-CN')
 app.on('browser-window-focus', () => { windowReceivedFocus = true })
 
 async function main() {
@@ -126,6 +127,10 @@ async function main() {
     }
   })()`)
 
+  // Seed the Remote Mobile QA locale on the target origin before opening the pairing URL so English CI runners render zh-CN copy.
+  await window.loadURL(new URL('/', targetUrl).toString())
+  await evaluate(`localStorage.setItem('fluxagent.interface-language', 'zh-CN')`)
+  await window.loadURL('about:blank')
   await window.loadURL(targetUrl)
   // Apply emulation after navigation: Windows can clamp native windows to 720px tall.
   window.webContents.debugger.attach('1.3')

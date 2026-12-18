@@ -22,7 +22,13 @@ const roots: string[] = []
 const engines: AgentEngine[] = []
 afterEach(() => {
   engines.splice(0).forEach(engine => engine.destroy())
-  roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
+  roots.splice(0).forEach(root => {
+    try {
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    } catch (error) {
+      if (process.platform !== 'win32') throw error
+    }
+  })
   vi.restoreAllMocks()
 })
 

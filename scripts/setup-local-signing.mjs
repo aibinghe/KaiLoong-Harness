@@ -16,9 +16,27 @@ const execute = (command, args) => {
   catch (error) { throw new Error(`${command} failed: ${String(error.stderr || 'command failed').trim()}`, { cause: error }) }
 }
 const openssl = join(execute('brew', ['--prefix', 'openssl@3']).trim(), 'bin', 'openssl')
-const keychain = execute('/usr/bin/security', ['default-keychain', '-d', 'user']).trim().replace(/^"|"$/g, '')
+let keychain
+let ciKeychainPassword
+if (ciMode) {
+  // Use a dedicated unlocked CI keychain with explicit partition ACLs so codesign never blocks on a GUI prompt in macOS 15+.
+  keychain = join(homedir(), 'Library', 'Keychains', 'kailoong-ci-signing.keychain-db')
+  ciKeychainPassword = randomBytes(24).toString('hex')
+  rmSync(keychain, { force: true })
+  execute('/usr/bin/security', ['create-keychain', '-p', ciKeychainPassword, keychain])
+  execute('/usr/bin/security', ['set-keychain-settings', '-lut', '21600', keychain])
+  execute('/usr/bin/security', ['unlock-keychain', '-p', ciKeychainPassword, keychain])
+  const existing = execute('/usr/bin/security', ['list-keychains', '-d', 'user'])
+    .split('\n')
+    .map(line => line.trim().replace(/^"|"$/g, ''))
+    .filter(Boolean)
+  execute('/usr/bin/security', ['list-keychains', '-d', 'user', '-s', keychain, ...existing.filter(item => item !== keychain)])
+  execute('/usr/bin/security', ['default-keychain', '-d', 'user', '-s', keychain])
+} else {
+  keychain = execute('/usr/bin/security', ['default-keychain', '-d', 'user']).trim().replace(/^"|"$/g, '')
+}
 
-if (!existsSync(configuration)) {
+if (ciMode || !existsSync(configuration)) {
   const temporary = mkdtempSync(join(tmpdir(), 'fluxagent-signing-'))
   chmodSync(temporary, 0o700)
   try {
@@ -35,7 +53,10 @@ if (!existsSync(configuration)) {
       input: passphrase + '\n', stdio: ['pipe', 'pipe', 'pipe'],
     })
     chmodSync(bundle, 0o600)
-    execute('/usr/bin/security', ['import', bundle, '-k', keychain, '-f', 'pkcs12', '-P', passphrase, '-x', '-T', '/usr/bin/codesign'])
+    execute('/usr/bin/security', ['import', bundle, '-k', keychain, '-f', 'pkcs12', '-P', passphrase, '-x', '-T', '/usr/bin/codesign', '-T', '/usr/bin/security'])
+    if (ciMode && ciKeychainPassword) {
+      execute('/usr/bin/security', ['set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:', '-s', '-k', ciKeychainPassword, keychain])
+    }
     const der = execFileSync(openssl, ['x509', '-in', cert, '-outform', 'der'])
     const identity = createHash('sha1').update(der).digest('hex').toUpperCase()
     writeFileSync(certificate, readFileSync(cert), { mode: 0o600 })

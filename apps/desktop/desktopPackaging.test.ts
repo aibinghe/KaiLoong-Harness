@@ -624,7 +624,7 @@ describe('Desktop packaging contract', () => {
     expect(rootPackage.scripts['verify:desktop:package']).toBe(
       'node scripts/verify-desktop-package.mjs --report=apps/desktop/generated/package-verification/package-report.json',
     )
-    expect(continuousIntegration).toContain('os: [macos-14, windows-latest, ubuntu-latest]')
+    expect(continuousIntegration).toContain('os: [macos-latest, windows-latest, ubuntu-latest]')
     expect(continuousIntegration).toContain('npm run verify:desktop:package -- --edition=official --report=apps/desktop/generated/package-verification/package-report.json')
     expect(continuousIntegration).toContain('run: npm run package:dir:official --workspace @fluxagent/desktop')
     expect(continuousIntegration).not.toContain('name: desktop-unpacked-')

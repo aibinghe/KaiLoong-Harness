@@ -66,6 +66,8 @@ describe('VPS workspaces', () => {
       'vps__edit_file',
       'vps__search_content',
     ]))
+    // vpsWorkspaceProgram executes on remote POSIX SSH hosts (uses fcntl / O_DIRECTORY).
+    if (process.platform === 'win32') return
     const remoteRoot = realpathSync.native(mkdtempSync(join(tmpdir(), 'fluxagent-vps-remote-')))
     try {
       mkdirSync(join(remoteRoot, 'src'), { recursive: true })
