@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/StarWardAI/FluxAgent.git",
+    "url": "https://github.com/aibinghe/KaiLoong-Harness.git",
     "directory": "packages/workbench"
   },
   "sideEffects": false,
@@ -102,15 +102,15 @@
   },
   "dependencies": {
     "@fluxagent/presentation": "*",
-    "@fluxos/agent-runtime": "*",
-    "@fluxos/contracts": "*",
-    "@fluxos/conversations": "*",
-    "@fluxos/extensions": "*",
-    "@fluxos/models": "*",
-    "@fluxos/platform": "*",
-    "@fluxos/presentation": "*",
-    "@fluxos/profiles": "*",
-    "@fluxos/tools": "*"
+    "@kailoongos/agent-runtime": "*",
+    "@kailoongos/contracts": "*",
+    "@kailoongos/conversations": "*",
+    "@kailoongos/extensions": "*",
+    "@kailoongos/models": "*",
+    "@kailoongos/platform": "*",
+    "@kailoongos/presentation": "*",
+    "@kailoongos/profiles": "*",
+    "@kailoongos/tools": "*"
   },
   "private": true
 }

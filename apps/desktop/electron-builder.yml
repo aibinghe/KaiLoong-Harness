@@ -1,7 +1,7 @@
 asar: true
 asarUnpack:
-  - node_modules/@fluxos/tools/**/*
-  - node_modules/@fluxos/extensions/dist/plugins/pluginHostChild.mjs
+  - node_modules/@kailoongos/tools/**/*
+  - node_modules/@kailoongos/extensions/dist/plugins/pluginHostChild.mjs
   - node_modules/typescript/**/*
   - node_modules/minimatch/**/*
   - node_modules/brace-expansion/**/*
@@ -47,8 +47,8 @@ extraResources:
     to: licenses/NOTICE
   - from: ../../LICENSE.legacy-MIT
     to: licenses/LICENSE.legacy-MIT
-  - from: ../../../FluxOs/LICENSE
-    to: licenses/FluxOs-MIT-LICENSE
+  - from: ../../../KaiLoongOs/LICENSE
+    to: licenses/KaiLoongOs-MIT-LICENSE
   - from: ../../dist-desktop/renderer
     to: renderer
   - from: build/fluxagent-app-icon.png

@@ -1,4 +1,4 @@
-import type { McpClient } from '@fluxos/extensions'
+import type { McpClient } from '@kailoongos/extensions'
 
 interface AgentSystemCapability<TSnapshot> {
   register(client: McpClient): void

@@ -175,8 +175,8 @@ declare global {
     readonly edition: 'community' | 'official'
     setInterfaceLocale(locale: 'zh-CN' | 'en'): Promise<'zh-CN' | 'en'>
     getSnapshot(): Promise<DesktopWorkbenchSnapshot>
-    readChildSession(conversationId: string, agentId: string, cursor?: number): Promise<import('@fluxos/contracts/childAgentTypes').ChildAgentDetail>
-    controlChildSession(input: { conversationId: string; agentId: string; action: 'message' | 'followup' | 'interrupt' | 'close' | 'respond'; message?: string; requestId?: string }): Promise<import('@fluxos/contracts/childAgentTypes').ChildAgentSnapshot>
+    readChildSession(conversationId: string, agentId: string, cursor?: number): Promise<import('@kailoongos/contracts/childAgentTypes').ChildAgentDetail>
+    controlChildSession(input: { conversationId: string; agentId: string; action: 'message' | 'followup' | 'interrupt' | 'close' | 'respond'; message?: string; requestId?: string }): Promise<import('@kailoongos/contracts/childAgentTypes').ChildAgentSnapshot>
     listLocalProfiles(): Promise<DesktopLocalProfilesSnapshot>
     getLocalAccount(): Promise<AccountSnapshot>
     getAccount(): Promise<AccountSnapshot>

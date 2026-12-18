@@ -1,6 +1,6 @@
 import { getLocalePreference, setLocalePreference } from '@fluxagent/i18n'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import type { RuntimeTask } from '@fluxos/contracts'
+import type { RuntimeTask } from '@kailoongos/contracts'
 import { describeRuntimeTask, normalizeRuntimePreviewUrl, runtimeTaskStatusLabel } from './runtimeTaskPresentation'
 
 function task(overrides: Partial<RuntimeTask> = {}): RuntimeTask {

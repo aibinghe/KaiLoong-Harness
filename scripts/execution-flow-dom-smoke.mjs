@@ -132,8 +132,8 @@ app.whenReady().then(async () => {
       samples[scene] = metrics
       replySpacing.push({ scene, theme, width, ...metrics })
       const label = metrics.thoughtLabel
-      if ((scene.includes('thinking') && !label) || (label && (label.svgCount !== 1 || label.chevrons !== 1
-        || Math.abs(label.labelLeft - label.contentLeft) > .1))) result.failures.push('thought label has only one chevron and aligns with the reply content rail: ' + JSON.stringify({ scene, theme, width, label }))
+      if ((scene.includes('thinking') && !label) || (label && (label.svgCount !== 2 || label.chevrons !== 1
+        || Math.abs(label.iconLeft - label.contentLeft) > .1 || Math.abs(label.labelLeft - (label.contentLeft + 24)) > .1))) result.failures.push('thought label has leading icon + chevron aligned to the reply content rail: ' + JSON.stringify({ scene, theme, width, label }))
       if (Math.abs(metrics.inputToReply - 20) > .1 || (label && (Math.abs(metrics.thoughtToContent - 16) > .1 || Math.abs(metrics.triggerHeight - 24) > .1)))
         result.failures.push('first response starts 20 pixels after the input and reasoning keeps its spacing: ' + JSON.stringify({ scene, theme, width, ...metrics }))
       if (metrics.collapsedBodyHeight !== null && metrics.collapsedBodyHeight > .5) result.failures.push('collapsed thought body occupies space: ' + JSON.stringify({ scene, theme, width, ...metrics }))

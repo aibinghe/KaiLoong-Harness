@@ -1,7 +1,7 @@
-import type { AgentCapabilitySelection } from '@fluxos/contracts/agentTypes'
-import type { PluginWorkflow } from '@fluxos/contracts/pluginTypes'
-import type { WorkflowInstanceState, WorkflowProgressUpdate, WorkflowRunContract } from '@fluxos/contracts/workflowSurfaceTypes'
-import type { PluginService } from '@fluxos/extensions/plugins/pluginService'
+import type { AgentCapabilitySelection } from '@kailoongos/contracts/agentTypes'
+import type { PluginWorkflow } from '@kailoongos/contracts/pluginTypes'
+import type { WorkflowInstanceState, WorkflowProgressUpdate, WorkflowRunContract } from '@kailoongos/contracts/workflowSurfaceTypes'
+import type { PluginService } from '@kailoongos/extensions/plugins/pluginService'
 import type { WorkbenchConversationRuntime } from './conversationSlotFactory'
 
 export function workflowContract(

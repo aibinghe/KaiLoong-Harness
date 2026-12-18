@@ -1,5 +1,5 @@
 import type { TaskFlowNode } from '@fluxagent/presentation'
-import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
+import type { WorkRun } from '@kailoongos/contracts/workExecutionTypes'
 import { formatNumber, t } from '@fluxagent/i18n'
 export function formatTaskDuration(durationMs: number): string {
   const seconds = Math.floor(Math.max(0, Number.isFinite(durationMs) ? durationMs : 0) / 1_000)

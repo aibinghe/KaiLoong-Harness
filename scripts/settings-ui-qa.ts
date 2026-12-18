@@ -7,7 +7,7 @@ import { createProfileMenu } from '../apps/desktop/renderer/profileMenu'
 import { createUserProfile } from '../apps/desktop/renderer/userProfile'
 import { initializeTheme, setThemePreference } from '../apps/desktop/renderer/theme'
 import { applyAccentPreference } from '../apps/desktop/renderer/accent'
-import { DEFAULT_SANDBOX_CONFIG, normalizeSandboxConfig } from '@fluxos/contracts'
+import { DEFAULT_SANDBOX_CONFIG, normalizeSandboxConfig } from '@kailoongos/contracts'
 import type { WorkbenchSettingsSnapshot, WorkbenchSettingsUpdate } from '@fluxagent/workbench'
 import type { AccountSnapshot } from '../apps/desktop/accountTypes'
 

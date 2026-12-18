@@ -1,22 +1,22 @@
-import type { MemoryPolicy, MemoryMaintenanceStatus, MemoryHistoryHit } from '@fluxos/contracts/memoryTypes'
-import type { ChildAgentSnapshot } from '@fluxos/contracts/childAgentTypes'
-import type { SubAgentHandoffReceipt } from '@fluxos/contracts/subAgentTypes'
-import type { ModelUsageSummary } from '@fluxos/contracts/modelUsage'
+import type { MemoryPolicy, MemoryMaintenanceStatus, MemoryHistoryHit } from '@kailoongos/contracts/memoryTypes'
+import type { ChildAgentSnapshot } from '@kailoongos/contracts/childAgentTypes'
+import type { SubAgentHandoffReceipt } from '@kailoongos/contracts/subAgentTypes'
+import type { ModelUsageSummary } from '@kailoongos/contracts/modelUsage'
 import type {
   ModelPreset,
   FluxAgentApiConfigProfile,
   FluxAgentConfig,
-} from '@fluxos/models/config'
-import type { ModelReasoningCapabilities } from '@fluxos/models/modelRegistry'
-import type { FluxAgentProfile } from '@fluxos/models/profile'
-import type { GitDiffScope, GitIntegrationState, GitOperationResult } from '@fluxos/tools/gitService'
-import type { ActiveTaskContext, TaskTreeNode } from '@fluxos/agent-runtime/taskManager'
-import type { UntrustedMcpServer } from '@fluxos/extensions/mcp/settings'
-import type { McpServerConfig, McpToolInfo } from '@fluxos/extensions/mcp/types'
-import type { ContextCompactionState, ContextSegment } from '@fluxos/contracts/stateTypes'
-import type { RuntimeTask } from '@fluxos/contracts/runtimeTaskTypes'
-import type { WorkExecutionSnapshot, WorkStepControlAction } from '@fluxos/contracts/workExecutionTypes'
-import type { Memory, MemoryConfidence, MemoryKind, MemoryScope } from '@fluxos/contracts/memoryTypes'
+} from '@kailoongos/models/config'
+import type { ModelReasoningCapabilities } from '@kailoongos/models/modelRegistry'
+import type { FluxAgentProfile } from '@kailoongos/models/profile'
+import type { GitDiffScope, GitIntegrationState, GitOperationResult } from '@kailoongos/tools/gitService'
+import type { ActiveTaskContext, TaskTreeNode } from '@kailoongos/agent-runtime/taskManager'
+import type { UntrustedMcpServer } from '@kailoongos/extensions/mcp/settings'
+import type { McpServerConfig, McpToolInfo } from '@kailoongos/extensions/mcp/types'
+import type { ContextCompactionState, ContextSegment } from '@kailoongos/contracts/stateTypes'
+import type { RuntimeTask } from '@kailoongos/contracts/runtimeTaskTypes'
+import type { WorkExecutionSnapshot, WorkStepControlAction } from '@kailoongos/contracts/workExecutionTypes'
+import type { Memory, MemoryConfidence, MemoryKind, MemoryScope } from '@kailoongos/contracts/memoryTypes'
 import type {
   AgentAttachment,
   AgentCapabilitySelection,
@@ -27,17 +27,17 @@ import type {
   AgentTurn,
   NativeReasoningConfig,
   TokenUsage,
-} from '@fluxos/contracts/agentTypes'
-import type { SandboxConfig, SandboxRuntimeStatus } from '@fluxos/contracts/sandboxTypes'
-import type { ConversationMeta, ConversationPersistenceHealth } from '@fluxos/conversations/conversations/index'
-import type { AnyConversationEvent } from '@fluxos/conversations/events/index'
+} from '@kailoongos/contracts/agentTypes'
+import type { SandboxConfig, SandboxRuntimeStatus } from '@kailoongos/contracts/sandboxTypes'
+import type { ConversationMeta, ConversationPersistenceHealth } from '@kailoongos/conversations/conversations/index'
+import type { AnyConversationEvent } from '@kailoongos/conversations/events/index'
 import type { ProjectSnapshot } from '../projects/projectService'
 
 import type { ArtifactRecord, ArtifactSnapshot } from '../artifacts/artifactService'
-import type { PluginSnapshot } from '@fluxos/extensions/plugins/pluginService'
-import type { WorkPackCatalogSnapshot } from '@fluxos/extensions/workPacks/workPackCatalog'
+import type { PluginSnapshot } from '@kailoongos/extensions/plugins/pluginService'
+import type { WorkPackCatalogSnapshot } from '@kailoongos/extensions/workPacks/workPackCatalog'
 import type { WorkSessionSnapshot } from '../work/index'
-import type { WorkflowSurfaceSpec } from '@fluxos/contracts/workflowSurfaceTypes'
+import type { WorkflowSurfaceSpec } from '@kailoongos/contracts/workflowSurfaceTypes'
 import type { WorkbenchRunCompletionStatus } from './runCompletion'
 
 export interface WorkbenchSkillSummary {

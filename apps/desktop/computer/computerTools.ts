@@ -1,4 +1,4 @@
-import type { HostToolPolicy } from '@fluxos/contracts/toolAccess'
+import type { HostToolPolicy } from '@kailoongos/contracts/toolAccess'
 
 // Trusted host declarations are independent from server-facing MCP hints.
 const readPolicy: HostToolPolicy = { isReadOnly: true, isDestructive: false, isConcurrencySafe: true, resources: [{ kind: 'computer', access: 'read', scope: 'host' }, { kind: 'filesystem', access: 'write', scope: 'host' }] }
@@ -6,7 +6,7 @@ const observePolicy: HostToolPolicy = { ...readPolicy, isConcurrencySafe: false 
 const actionPolicy: HostToolPolicy = { isReadOnly: false, isDestructive: true, isConcurrencySafe: false, resources: [{ kind: 'computer', access: 'write', scope: 'host' }, { kind: 'filesystem', access: 'write', scope: 'host' }, { kind: 'external', access: 'unknown', scope: 'external' }] }
 const localPolicy: HostToolPolicy = { ...actionPolicy, isDestructive: false }
 
-import type { McpLocalToolDefinition } from '@fluxos/extensions'
+import type { McpLocalToolDefinition } from '@kailoongos/extensions'
 
 export const MAX_DRAG_POINTS = 24
 

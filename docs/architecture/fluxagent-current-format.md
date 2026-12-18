@@ -10,7 +10,7 @@
 - 资料仅导入导出当前会话事实事件；凭据单独保存于当前受保护容器。
 - 会话 V2 通过 `turn.context_updated` 保存用户轮次准备后的运行时上下文，重开时从同一轮次恢复。模型请求前先提交该事件，工作台消息展示使用用户正文。
 - 会话 V2 的 `model.surface_updated` 保存动态上下文快照的内容、修订版、插入位置和已准备文件证据的压缩检查点 ID。压缩通过 `context.compaction_committed` 同步写入交接和快照位置，确认后切换活动窗口。改写历史时清除旧快照和准备标记。
-- 代理对外身份为 FluxAgent；FluxOs 仅作为内核名称。
+- 代理对外身份为 FluxAgent；KaiLoongOs 仅作为内核名称。
 - 子代理仅使用命名子代理会话与当前消息收件箱格式，不保留 runSubAgent 旧执行器。
 - 插件宿主版本声明：engines.fluxagent。
 

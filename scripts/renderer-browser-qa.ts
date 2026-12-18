@@ -19,7 +19,7 @@ async function run() {
     'main.mjs (2,440 行，Electron、原生浏览器/电脑/终端驱动)',
     '        → runtimeHost.ts (1,403 行，DesktopRuntimeHost)',
     '        → @fluxagent/workbench WorkbenchRuntime',
-    '        → @fluxos/agent-runtime createAgentRuntime / AgentEngine',
+    '        → @kailoongos/agent-runtime createAgentRuntime / AgentEngine',
   ].join('\n')
   const plainFence = '```\n' + chain + '\n```'
   renderMarkdown(markdown, plainFence, true)

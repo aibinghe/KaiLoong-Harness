@@ -1,7 +1,7 @@
-import type { AgentTurn, ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
-import { toolResultExecutionStatus } from '@fluxos/contracts/toolResultData'
+import type { AgentTurn, ToolCall, ToolResult } from '@kailoongos/contracts/agentTypes'
+import { toolResultExecutionStatus } from '@kailoongos/contracts/toolResultData'
 import { isBuiltInComputerTool } from './computerToolPresentation'
-import type { ContextHandoff, ContextHandoffFacts, ContextReservoirEntry, ContextSegment } from '@fluxos/contracts/stateTypes'
+import type { ContextHandoff, ContextHandoffFacts, ContextReservoirEntry, ContextSegment } from '@kailoongos/contracts/stateTypes'
 
 export const COMPUTER_RESULT_REDACTED = '[Computer operation details are ephemeral and were not persisted. Observe the current application again before continuing.]'
 export const COMPUTER_ERROR_REDACTED = '[Computer operation failed. Details were not persisted; observe the current application again before retrying.]'

@@ -14,10 +14,10 @@ export function readJson(path) { return JSON.parse(readFileSync(path, 'utf8')) }
 export function writeJson(path, value) { writeFileSync(path, JSON.stringify(value, null, 2) + '\n') }
 
 const packageInputs = [
-  ...['agentEngine.js', 'runtime/agentRuntime.js'].map(path => '@fluxos/agent-runtime/dist/' + path),
-  '@fluxos/conversations/dist/conversations/conversationRepositoryV2.js',
-  '@fluxos/models/dist/config.js',
-  '@fluxos/profiles/dist/profileStorageLayout.js',
+  ...['agentEngine.js', 'runtime/agentRuntime.js'].map(path => '@kailoongos/agent-runtime/dist/' + path),
+  '@kailoongos/conversations/dist/conversations/conversationRepositoryV2.js',
+  '@kailoongos/models/dist/config.js',
+  '@kailoongos/profiles/dist/profileStorageLayout.js',
   '@fluxagent/workbench/dist/workbench/workbenchRuntime.js',
 ]
 export function prepareApp(bundle, scratch, cached) {
@@ -67,11 +67,11 @@ export async function openEvaluationWorkbench({ packageRoot, model, output, prof
   const [{ WorkbenchRuntime }, { createProfileStorageLayout, ensureProfileStorageLayout }, { ConversationRepositoryV2 },
     { configureActiveProfilePaths }, { createEmptyConfig, loadConfig }, { summarizeModelRequests }] = await Promise.all([
       load('@fluxagent/workbench/dist/workbench/workbenchRuntime.js'),
-      load('@fluxos/profiles/dist/profileStorageLayout.js'),
-      load('@fluxos/conversations/dist/conversations/conversationRepositoryV2.js'),
-      load('@fluxos/platform/dist/profilePaths.js'),
-      load('@fluxos/models/dist/config.js'),
-      load('@fluxos/contracts/dist/modelUsage.js'),
+      load('@kailoongos/profiles/dist/profileStorageLayout.js'),
+      load('@kailoongos/conversations/dist/conversations/conversationRepositoryV2.js'),
+      load('@kailoongos/platform/dist/profilePaths.js'),
+      load('@kailoongos/models/dist/config.js'),
+      load('@kailoongos/contracts/dist/modelUsage.js'),
     ])
   const profileHome = join(homedir(), '.fluxagent')
   const actualProfileId = readJson(join(profileHome, 'profiles.json')).activeProfileId

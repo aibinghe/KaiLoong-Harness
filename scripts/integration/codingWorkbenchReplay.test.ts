@@ -7,8 +7,8 @@ import { createRequire } from 'node:module'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
-import { createEmptyConfig } from '@fluxos/models/config'
-import { createProfileStorageLayout, ensureProfileStorageLayout } from '@fluxos/profiles/profileStorageLayout'
+import { createEmptyConfig } from '@kailoongos/models/config'
+import { createProfileStorageLayout, ensureProfileStorageLayout } from '@kailoongos/profiles/profileStorageLayout'
 import { WorkbenchRuntime } from '@fluxagent/workbench/workbench/workbenchRuntime'
 
 const require = createRequire(import.meta.url)

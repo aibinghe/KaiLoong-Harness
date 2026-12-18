@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentEventType } from '@fluxos/agent-runtime/agentEngine'
-import type { AgentTurn, ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
-import type { ContextSegment } from '@fluxos/contracts/stateTypes'
-import type { PersistedConversation } from '@fluxos/conversations/conversations/types'
+import type { AgentEventType } from '@kailoongos/agent-runtime/agentEngine'
+import type { AgentTurn, ToolCall, ToolResult } from '@kailoongos/contracts/agentTypes'
+import type { ContextSegment } from '@kailoongos/contracts/stateTypes'
+import type { PersistedConversation } from '@kailoongos/conversations/conversations/types'
 import { turnContainsComputerActivity } from '@fluxagent/presentation/computerPrivacy'
 import {
   COMPUTER_ERROR_REDACTED,

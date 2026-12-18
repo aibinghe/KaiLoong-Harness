@@ -1,24 +1,24 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
-import type { AgentEventType } from '@fluxos/agent-runtime/agentEngine'
-import { createAgentRuntime, type AgentRuntime } from '@fluxos/agent-runtime/runtime/agentRuntime'
-import type { AgentCapabilitySelection, AgentMode, AgentTurn } from '@fluxos/contracts/agentTypes'
-import type { ConversationMemoryHistory } from '@fluxos/conversations/conversations/conversationMemoryHistory'
-import { conversationV2IdFactory } from '@fluxos/conversations/conversations/conversationV2Ids'
+import type { AgentEventType } from '@kailoongos/agent-runtime/agentEngine'
+import { createAgentRuntime, type AgentRuntime } from '@kailoongos/agent-runtime/runtime/agentRuntime'
+import type { AgentCapabilitySelection, AgentMode, AgentTurn } from '@kailoongos/contracts/agentTypes'
+import type { ConversationMemoryHistory } from '@kailoongos/conversations/conversations/conversationMemoryHistory'
+import { conversationV2IdFactory } from '@kailoongos/conversations/conversations/conversationV2Ids'
 import {
   ConversationCatalog,
   ConversationManager,
   ConversationRepositoryV2,
   persistedConversationFromProjectionV2,
   type ConversationMeta,
-} from '@fluxos/conversations/conversations/index'
+} from '@kailoongos/conversations/conversations/index'
 import {
   deleteConversationAsync,
   loadConversationAsync,
   sameWorkspacePath,
   updateConversationMetadata,
-} from '@fluxos/conversations/conversations/store'
+} from '@kailoongos/conversations/conversations/store'
 import {
   redactComputerAgentEvent,
   redactComputerCanonicalEvent,
@@ -26,11 +26,11 @@ import {
   redactComputerConversation,
   redactComputerTurns,
 } from '../privacy/computerPrivacy'
-import type { McpClient } from '@fluxos/extensions/mcp/client'
-import type { PluginService } from '@fluxos/extensions/plugins/pluginService'
-import { getConfigDir, type FluxAgentConfig } from '@fluxos/models/config'
-import { loadProfile } from '@fluxos/models/profile'
-import type { ProfileStorageLayout, WorkspaceBindingRecord, WorkspaceBindingService } from '@fluxos/profiles'
+import type { McpClient } from '@kailoongos/extensions/mcp/client'
+import type { PluginService } from '@kailoongos/extensions/plugins/pluginService'
+import { getConfigDir, type FluxAgentConfig } from '@kailoongos/models/config'
+import { loadProfile } from '@kailoongos/models/profile'
+import type { ProfileStorageLayout, WorkspaceBindingRecord, WorkspaceBindingService } from '@kailoongos/profiles'
 import { WorkSession } from '../work/index'
 import { productPersonalization } from './personalization'
 import { collectShutdownStage, throwIfShutdownFailed, type ShutdownStageResult } from './shutdownReport'

@@ -1,14 +1,14 @@
 import { isDeepStrictEqual } from 'node:util'
-import type { AgentRuntime } from '@fluxos/agent-runtime/runtime/agentRuntime'
+import type { AgentRuntime } from '@kailoongos/agent-runtime/runtime/agentRuntime'
 import {
   REASONING_EFFORTS,
   normalizeApprovalPolicy,
   resolveCapabilityProfileForApproval,
-} from '@fluxos/contracts/agentTypes'
-import { maskedApiKey } from '@fluxos/contracts/apiKeyPresentation'
-import { normalizeSandboxConfig } from '@fluxos/contracts/sandboxTypes'
-import { saveProjectMcpSettings } from '@fluxos/extensions/mcp/settings'
-import type { PluginService } from '@fluxos/extensions/plugins/pluginService'
+} from '@kailoongos/contracts/agentTypes'
+import { maskedApiKey } from '@kailoongos/contracts/apiKeyPresentation'
+import { normalizeSandboxConfig } from '@kailoongos/contracts/sandboxTypes'
+import { saveProjectMcpSettings } from '@kailoongos/extensions/mcp/settings'
+import type { PluginService } from '@kailoongos/extensions/plugins/pluginService'
 import {
   FLUXAGENT_PROVIDERS,
   createApiConfigProfile,
@@ -21,12 +21,12 @@ import {
   type ModelCapabilities,
   type ModelMetadataSource,
   type ModelPreset,
-} from '@fluxos/models/config'
-import { discoverModelPresets } from '@fluxos/models/modelDiscovery'
-import { getModelReasoningCapabilities } from '@fluxos/models/modelRegistry'
-import { inferProviderFromBaseUrl } from '@fluxos/models/normalizeBaseUrl'
-import { loadProfile, saveProfile } from '@fluxos/models/profile'
-import type { ProfileStorageLayout } from '@fluxos/profiles'
+} from '@kailoongos/models/config'
+import { discoverModelPresets } from '@kailoongos/models/modelDiscovery'
+import { getModelReasoningCapabilities } from '@kailoongos/models/modelRegistry'
+import { inferProviderFromBaseUrl } from '@kailoongos/models/normalizeBaseUrl'
+import { loadProfile, saveProfile } from '@kailoongos/models/profile'
+import type { ProfileStorageLayout } from '@kailoongos/profiles'
 import {
   configureConversationSlot,
   conversationConfigurationBusy,

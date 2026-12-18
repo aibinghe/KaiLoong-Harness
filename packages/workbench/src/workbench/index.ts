@@ -4,15 +4,15 @@ export { listWorkbenchCommands, WORKBENCH_COMMANDS } from './commands'
 export { ProjectService } from '../projects/projectService'
 
 export { ArtifactService } from '../artifacts/artifactService'
-export { PluginService } from '@fluxos/extensions/plugins/pluginService'
-export { buildWorkPackCatalog } from '@fluxos/extensions/workPacks/workPackCatalog'
+export { PluginService } from '@kailoongos/extensions/plugins/pluginService'
+export { buildWorkPackCatalog } from '@kailoongos/extensions/workPacks/workPackCatalog'
 export type { ProjectRecord, ProjectSnapshot } from '../projects/projectService'
 
 export type { ArtifactKind, ArtifactRecord, ArtifactSnapshot, ArtifactSource } from '../artifacts/artifactService'
-export type { PluginRecord, PluginSnapshot } from '@fluxos/extensions/plugins/pluginService'
-export type { WorkPackCatalogSnapshot } from '@fluxos/extensions/workPacks/workPackCatalog'
-export type { WorkPackEntry, WorkPackKind, WorkPackInstallState } from '@fluxos/contracts/workPackTypes'
-export type { WorkflowSurfaceCard, WorkflowSurfaceChoice, WorkflowSurfaceInput, WorkflowSurfaceRenderer, WorkflowSurfaceSpec, WorkflowSurfaceStage } from '@fluxos/contracts/workflowSurfaceTypes'
+export type { PluginRecord, PluginSnapshot } from '@kailoongos/extensions/plugins/pluginService'
+export type { WorkPackCatalogSnapshot } from '@kailoongos/extensions/workPacks/workPackCatalog'
+export type { WorkPackEntry, WorkPackKind, WorkPackInstallState } from '@kailoongos/contracts/workPackTypes'
+export type { WorkflowSurfaceCard, WorkflowSurfaceChoice, WorkflowSurfaceInput, WorkflowSurfaceRenderer, WorkflowSurfaceSpec, WorkflowSurfaceStage } from '@kailoongos/contracts/workflowSurfaceTypes'
 export type { CreateWorkbenchRuntimeOptions, WorkbenchEventListener } from './workbenchRuntime'
 export type {
   WorkbenchApiConfigInput,
@@ -55,4 +55,4 @@ export type {
   WorkbenchSubAgentTimelineItem,
   WorkbenchSubmitResult,
 } from './types'
-export type { WorkExecutionSnapshot, WorkRun, WorkStep, WorkActivity, WorkStepControlAction } from '@fluxos/contracts/workExecutionTypes'
+export type { WorkExecutionSnapshot, WorkRun, WorkStep, WorkActivity, WorkStepControlAction } from '@kailoongos/contracts/workExecutionTypes'

@@ -1,5 +1,5 @@
-import type { AgentEventType } from '@fluxos/agent-runtime/agentEngine'
-import type { AgentTurn } from '@fluxos/contracts/agentTypes'
+import type { AgentEventType } from '@kailoongos/agent-runtime/agentEngine'
+import type { AgentTurn } from '@kailoongos/contracts/agentTypes'
 import {
   ConversationEventLog,
   ConversationEventNormalizer,
@@ -8,7 +8,7 @@ import {
   type FinishConversationRunInput,
   type RecordConversationInputState,
   type StartConversationRunInput,
-} from '@fluxos/conversations/events/index'
+} from '@kailoongos/conversations/events/index'
 import { WorkProjectionEngine } from '@fluxagent/presentation'
 
 import type { WorkSessionSnapshot } from '@fluxagent/presentation'

@@ -1,4 +1,4 @@
-import type { ApprovalPolicy } from '@fluxos/contracts'
+import type { ApprovalPolicy } from '@kailoongos/contracts'
 import { brandIcon, brandIconNames, type BrandIconName } from '@fluxagent/renderer/brandIcons'
 
 const roleIcons: Record<string, BrandIconName> = {

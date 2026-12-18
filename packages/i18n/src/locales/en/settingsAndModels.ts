@@ -263,7 +263,7 @@ export const settingsAndModelsEn = {
   'settings.website': 'KaiLoong Harness website',
   'settings.websiteDescription': 'Product information and getting started.',
   'settings.openWebsite': 'Open website',
-  'settings.aboutDescription': 'KaiLoong Harness is a standalone desktop product powered by the open-source FluxOs kernel.',
+  'settings.aboutDescription': 'KaiLoong Harness is a standalone desktop product powered by the open-source KaiLoongOs kernel.',
   'settings.currentSystemUnavailable': 'Computer control is not available on this system.',
   'settings.approvedPairing': 'Pairing approved',
   'settings.rejectedPairing': 'Pairing rejected',

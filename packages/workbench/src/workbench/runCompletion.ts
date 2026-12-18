@@ -1,5 +1,5 @@
-import type { AgentTurn } from '@fluxos/contracts/agentTypes'
-import type { WorkExecutionSnapshot, WorkRunStatus } from '@fluxos/contracts/workExecutionTypes'
+import type { AgentTurn } from '@kailoongos/contracts/agentTypes'
+import type { WorkExecutionSnapshot, WorkRunStatus } from '@kailoongos/contracts/workExecutionTypes'
 
 export type WorkbenchRunCompletionStatus = 'completed' | 'partial' | 'failed' | 'interrupted'
 

@@ -1,9 +1,9 @@
-import { toolResultCallStatus, toolResultExecutionStatus } from '@fluxos/contracts/toolResultData'
-import type { AgentEventType } from '@fluxos/agent-runtime/agentEngine'
+import { toolResultCallStatus, toolResultExecutionStatus } from '@kailoongos/contracts/toolResultData'
+import type { AgentEventType } from '@kailoongos/agent-runtime/agentEngine'
 import { describeBrowserToolActivity } from '@fluxagent/presentation'
 import { describeComputerToolActivity } from '@fluxagent/presentation'
 import { FlowEventFactory, type AnyFlowEvent, type FlowApprovalDecision, type FlowEventType, type FlowPayloadFor } from './flowEvents'
-import type { ConversationQueuedInput } from '@fluxos/conversations/conversations/index'
+import type { ConversationQueuedInput } from '@kailoongos/conversations/conversations/index'
 import { FlowStore } from './flowStore'
 import { selectIsForegroundBusy, selectQueuedInputs, type FlowPromptProjection } from './flowSelectors'
 
@@ -378,7 +378,7 @@ export class AgentFlowController {
       : this.dispatch('journal.flushed', { queued: 0, durationMs: 0 }, {})
   }
 
-  updateUsage(usage: import('@fluxos/contracts/agentTypes').TokenUsage): AnyFlowEvent {
+  updateUsage(usage: import('@kailoongos/contracts/agentTypes').TokenUsage): AnyFlowEvent {
     return this.dispatch('usage.updated', { usage }, { runId: this.activeRunId || undefined })
   }
 

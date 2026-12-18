@@ -12,14 +12,14 @@ describe('core reuse ownership boundary', () => {
     ]
 
     for (const file of files) {
-      const source = readFileSync(`${process.cwd()}/../FluxOs/${file}`, 'utf8')
+      const source = readFileSync(`${process.cwd()}/../KaiLoongOs/${file}`, 'utf8')
       expect(source).not.toMatch(/from ['"][^'"]*\/cli\//)
       expect(source).not.toMatch(/from ['"](?:ink|react|electron|@tauri-apps)/)
     }
   })
 
   it('keeps the execution kernel independent from Desktop platform services', () => {
-    const roots = readdirSync(join(process.cwd(), '../FluxOs/packages'), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name)
+    const roots = readdirSync(join(process.cwd(), '../KaiLoongOs/packages'), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name)
     const sourceFiles: string[] = []
     const collect = (directory: string) => {
       for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -28,7 +28,7 @@ describe('core reuse ownership boundary', () => {
         else if (/\.(?:ts|tsx)$/.test(entry.name) && !entry.name.endsWith('.test.ts') && !entry.name.endsWith('.test.tsx')) sourceFiles.push(path)
       }
     }
-    roots.forEach(root => collect(join(process.cwd(), '../FluxOs/packages', root, 'src')))
+    roots.forEach(root => collect(join(process.cwd(), '../KaiLoongOs/packages', root, 'src')))
 
     for (const file of sourceFiles) {
       const source = readFileSync(file, 'utf8')
@@ -38,7 +38,7 @@ describe('core reuse ownership boundary', () => {
 
     const openSourceConfig = readFileSync(join(process.cwd(), 'tsconfig.open-source.json'), 'utf8')
     expect(openSourceConfig).toContain('"packages/*/src/**/*.ts"')
-    const coreManifest = readFileSync(join(process.cwd(), '..', 'FluxOs', 'package.json'), 'utf8')
+    const coreManifest = readFileSync(join(process.cwd(), '..', 'KaiLoongOs', 'package.json'), 'utf8')
     expect(coreManifest).not.toMatch(/desktop:|control-plane:|website:|electron/)
   })
 

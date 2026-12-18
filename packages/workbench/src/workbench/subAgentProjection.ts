@@ -1,6 +1,6 @@
-import type { AgentRuntime } from '@fluxos/agent-runtime/runtime/agentRuntime'
-import type { SubAgentTaskSnapshot, SubAgentTranscriptRecord } from '@fluxos/agent-runtime/runtime/subAgentTaskManager'
-import type { SubAgentEvent, SubAgentEvidence, SubAgentHandoffReceipt, SubAgentResult } from '@fluxos/contracts/subAgentTypes'
+import type { AgentRuntime } from '@kailoongos/agent-runtime/runtime/agentRuntime'
+import type { SubAgentTaskSnapshot, SubAgentTranscriptRecord } from '@kailoongos/agent-runtime/runtime/subAgentTaskManager'
+import type { SubAgentEvent, SubAgentEvidence, SubAgentHandoffReceipt, SubAgentResult } from '@kailoongos/contracts/subAgentTypes'
 import type { WorkbenchConversationRuntime } from './conversationSlotFactory'
 import type { WorkbenchSubAgentDetail, WorkbenchSubAgentEvidence, WorkbenchSubAgentSummary } from './types'
 

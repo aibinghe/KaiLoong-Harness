@@ -45,7 +45,7 @@ if (!existsSync(viteEntry) || !existsSync(electronBinary)) {
 }
 
 if (!existsSync(join(publicRepositoryRoot, 'packages', 'agent-runtime', 'package.json'))) {
-  throw new Error(`The public FluxAgent checkout was not found at ${publicRepositoryRoot}. Install the sibling FluxOs checkout.`)
+  throw new Error(`The public FluxAgent checkout was not found at ${publicRepositoryRoot}. Install the sibling KaiLoongOs checkout.`)
 }
 
 function processIsRunning(pid) {
@@ -89,7 +89,7 @@ acquireDevLock()
 
 function buildSharedCore() {
   const result = spawnSync(process.execPath, [npmCli, 'run', 'build:packages'], { cwd: repositoryRoot, stdio: 'inherit', env: process.env })
-  if (result.status !== 0) throw new Error('Unable to build FluxOs and FluxAgent product packages')
+  if (result.status !== 0) throw new Error('Unable to build KaiLoongOs and FluxAgent product packages')
 }
 
 function buildRemoteProtocol() {

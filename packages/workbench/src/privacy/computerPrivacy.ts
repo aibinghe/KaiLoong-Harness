@@ -1,6 +1,6 @@
-import type { AgentEventType } from '@fluxos/agent-runtime/agentEngine'
-import type { ActiveTaskContext } from '@fluxos/agent-runtime/taskManager'
-import type { AgentSession, AgentTurn } from '@fluxos/contracts/agentTypes'
+import type { AgentEventType } from '@kailoongos/agent-runtime/agentEngine'
+import type { ActiveTaskContext } from '@kailoongos/agent-runtime/taskManager'
+import type { AgentSession, AgentTurn } from '@kailoongos/contracts/agentTypes'
 import {
   COMPUTER_DETAIL_REDACTED,
   COMPUTER_ERROR_REDACTED,
@@ -15,11 +15,11 @@ import {
   turnContainsComputerActivity,
 } from '@fluxagent/presentation/computerPrivacy'
 import { isBuiltInComputerTool } from '@fluxagent/presentation'
-import type { ContextHandoff, ContextHandoffFacts, ContextReservoirEntry, ContextSegment } from '@fluxos/contracts/stateTypes'
-import type { ConversationJournalEntry, PersistedConversation } from '@fluxos/conversations/conversations/types'
-import type { AnyConversationEvent } from '@fluxos/conversations/events/index'
-import type { ModelSurfaceState } from '@fluxos/contracts/modelSurfaceTypes'
-import type { WorkActivity, WorkExecutionSnapshot, WorkRun } from '@fluxos/contracts/workExecutionTypes'
+import type { ContextHandoff, ContextHandoffFacts, ContextReservoirEntry, ContextSegment } from '@kailoongos/contracts/stateTypes'
+import type { ConversationJournalEntry, PersistedConversation } from '@kailoongos/conversations/conversations/types'
+import type { AnyConversationEvent } from '@kailoongos/conversations/events/index'
+import type { ModelSurfaceState } from '@kailoongos/contracts/modelSurfaceTypes'
+import type { WorkActivity, WorkExecutionSnapshot, WorkRun } from '@kailoongos/contracts/workExecutionTypes'
 
 export {
   COMPUTER_DETAIL_REDACTED,

@@ -52,8 +52,8 @@ copyFileSync(inspector, join(scripts, 'kernel-benchmark.ts'))
 const livePath = join(runner, 'live.ts')
 const live = readFileSync(livePath, 'utf8')
 const packagedLive = live.replaceAll(
-  /\.\.\/FluxOs\/packages\/(agent-runtime|conversations)\/src\/([^']+)\.ts/g,
-  'node_modules/@fluxos/$1/dist/$2.js',
+  /\.\.\/KaiLoongOs\/packages\/(agent-runtime|conversations)\/src\/([^']+)\.ts/g,
+  'node_modules/@kailoongos/$1/dist/$2.js',
 )
 if (packagedLive === live) throw new Error('Expected source fingerprints were not mapped to packaged modules')
 writeFileSync(join(driver, 'live.ts'), packagedLive)

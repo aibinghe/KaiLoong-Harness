@@ -9,4 +9,4 @@ for (const { directory } of readWorkspaces()) {
   }
 }
 if (failures.length) { console.error(`FluxAgent release boundary failed:\n${failures.join('\n')}`); process.exitCode = 1 }
-else console.log('FluxAgent Apache-2.0 product / FluxOs MIT kernel boundary passed.')
+else console.log('FluxAgent Apache-2.0 product / KaiLoongOs MIT kernel boundary passed.')

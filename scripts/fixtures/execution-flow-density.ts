@@ -3,7 +3,7 @@ import { createFileIcon } from '../../apps/desktop/renderer/fileIcons'
 import { createTaskExecutionFlowRenderer } from '../../packages/renderer/src/taskExecutionFlow'
 import { getLocale, setLocalePreference, t, type Locale } from '@fluxagent/i18n'
 import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
-import type { ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
+import type { ToolCall, ToolResult } from '@kailoongos/contracts/agentTypes'
 
 const at = 1_800_000_000_000
 let stage: HTMLElement

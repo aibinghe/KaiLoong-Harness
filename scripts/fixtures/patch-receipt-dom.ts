@@ -1,5 +1,5 @@
-import type { PatchReceipt } from '@fluxos/contracts/toolResultData'
-import type { ToolResult } from '@fluxos/contracts/agentTypes'
+import type { PatchReceipt } from '@kailoongos/contracts/toolResultData'
+import type { ToolResult } from '@kailoongos/contracts/agentTypes'
 import { createToolResultView } from '@fluxagent/renderer/toolResultView'
 
 export function runPatchReceiptChecks() {

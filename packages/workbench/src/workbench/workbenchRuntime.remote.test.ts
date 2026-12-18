@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { FluxAgentConfig } from '@fluxos/models/config'
+import type { FluxAgentConfig } from '@kailoongos/models/config'
 import { WorkbenchRuntime } from './workbenchRuntime'
 
 const runtimes: WorkbenchRuntime[] = []

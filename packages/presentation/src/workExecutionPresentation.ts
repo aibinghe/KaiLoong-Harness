@@ -1,5 +1,5 @@
-import type { WorkExecutionSnapshot, WorkRun, WorkRunStatus, WorkStep } from '@fluxos/contracts/workExecutionTypes'
-import type { ToolResultData } from '@fluxos/contracts/toolResultData'
+import type { WorkExecutionSnapshot, WorkRun, WorkRunStatus, WorkStep } from '@kailoongos/contracts/workExecutionTypes'
+import type { ToolResultData } from '@kailoongos/contracts/toolResultData'
 
 export function patchOutcomePresentation(data: Extract<ToolResultData, { kind: 'patch' }>): { label: string; detail: string; failureStage?: string } {
   const label = { completed: '文件修改已完成', partial: '部分修改已提交', failed: '修改未提交', unknown: '修改结果未确认' }[data.status]

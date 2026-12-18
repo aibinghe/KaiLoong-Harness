@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildProfileSystemPromptSection, normalizeProfile } from '@fluxos/models/profile'
-import { countTextTokens } from '@fluxos/models/tokenCounter'
+import { buildProfileSystemPromptSection, normalizeProfile } from '@kailoongos/models/profile'
+import { countTextTokens } from '@kailoongos/models/tokenCounter'
 import { productPersonalization } from './personalization'
 import { visualizationInstructions } from './visualizationInstructions'
 

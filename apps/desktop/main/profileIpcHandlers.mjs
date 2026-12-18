@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { Worker } from 'node:worker_threads'
-import { readModelConfiguration } from '@fluxos/platform/modelConfigurationStorage'
+import { readModelConfiguration } from '@kailoongos/platform/modelConfigurationStorage'
 import {
   ARCHIVE_COMPONENT_DEFINITIONS,
   configureActiveProfilePaths,

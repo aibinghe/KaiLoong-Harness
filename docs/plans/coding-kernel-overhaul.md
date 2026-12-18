@@ -1,6 +1,6 @@
 # FluxAgent Coding 内核改造开发计划
 
-2026-11-29 · 待实施。覆盖独立 MIT 内核 FluxOs、FluxAgent CLI、桌面 Workbench 以及 Community / Official 两种客户端装配。此计划接续[已有编码路线与实测](../architecture/coding-upgrade-roadmap.md)和[内核性能计划](kernel-optimization.md)。历史数据用于选题，新版本上线判断以同一冻结基线为准。
+2026-11-29 · 待实施。覆盖独立 MIT 内核 KaiLoongOs、FluxAgent CLI、桌面 Workbench 以及 Community / Official 两种客户端装配。此计划接续[已有编码路线与实测](../architecture/coding-upgrade-roadmap.md)和[内核性能计划](kernel-optimization.md)。历史数据用于选题，新版本上线判断以同一冻结基线为准。
 
 ## 目标和取舍
 
@@ -13,28 +13,28 @@
 - 定向读写、基于版本的局部编辑、多文件补丁逐路径回执、TS/JS 编译器导航、Node/Vitest/pytest 验证、持久事件和检查点恢复均有实现。改造从它们的输入、输出和交接入手。
 - 历史对照两组均有 7/10 严格成功。升级组在同一真实缺陷上一次用 230 秒交付，第 186 秒才首次确认修改。八轮仓库题合计 10,333 行带版本读取中，同轮同版本重复只占 16 行；优先减少无效探索与进入多轮请求的无关正文。
 - 当前确定性复现覆盖整写覆盖并发改动、合法字面文本被剥掉、进行有效修复时误停、中文工具发现漏召回、早期约束退出压缩交接、子结果尾部未决项缺失、子代理费用遗漏及 CLI 终态错误。每项进入相应 PR 的独立验证。
-- 基点为 FluxOs 15952e0、FluxAgent ec4b03d，两仓均含未提交改动。开工时另存运行所需工作树差异、构建输入和运行产物指纹。现装桌面主引擎与工作树现有 dist 存在差异，三个入口分别取样。
+- 基点为 KaiLoongOs 15952e0、FluxAgent ec4b03d，两仓均含未提交改动。开工时另存运行所需工作树差异、构建输入和运行产物指纹。现装桌面主引擎与工作树现有 dist 存在差异，三个入口分别取样。
 
 ## 可直接借鉴的设计
 
 | 上游机制 | FluxAgent 的开发决策 | 采用范围 |
 | --- | --- | --- |
-| Claude Code 在压缩后重新载入项目规则、选择近期相关文件，大文件可仅给引用，保留后台命令和代理的运行信息。独立 Explore 会话可以承载大量探索。 | 将“压缩后恢复哪些原始事实”列为明确协议。复用 FluxOs 已有近期文件复核与日志引用，补入仍有效的用户要求、最新验证、待汇合子任务。只读 Explore 作为有总预算的实验组。 | 文件数、token 配额和所用模型由本项目任务实测决定。Claude Code 以官方可观察行为为参照。 |
-| Codex CLI 0.172.0 区分按 token 预算更换活动窗口、显式跨窗口保留工具输出，以及子代理等待。 | 增加可独立测量的低成本压缩路径，显式保留关键回执，宿主可等待子任务事件后唤醒模型。保留 FluxOs 的多协议消息约束、权限与崩溃恢复语义。 | 固定标签逐个文件参考；代码级复用记录来源、许可证和修改范围。 |
+| Claude Code 在压缩后重新载入项目规则、选择近期相关文件，大文件可仅给引用，保留后台命令和代理的运行信息。独立 Explore 会话可以承载大量探索。 | 将“压缩后恢复哪些原始事实”列为明确协议。复用 KaiLoongOs 已有近期文件复核与日志引用，补入仍有效的用户要求、最新验证、待汇合子任务。只读 Explore 作为有总预算的实验组。 | 文件数、token 配额和所用模型由本项目任务实测决定。Claude Code 以官方可观察行为为参照。 |
+| Codex CLI 0.172.0 区分按 token 预算更换活动窗口、显式跨窗口保留工具输出，以及子代理等待。 | 增加可独立测量的低成本压缩路径，显式保留关键回执，宿主可等待子任务事件后唤醒模型。保留 KaiLoongOs 的多协议消息约束、权限与崩溃恢复语义。 | 固定标签逐个文件参考；代码级复用记录来源、许可证和修改范围。 |
 | Codex 的 file-search 提供文件路径候选；Aider 用定义、引用和对话线索给仓库地图排序；Agentless 分阶段缩小文件和符号范围。 | 将路径候选、精确内容匹配、编译器符号导航分开。对只有故障症状的题试有预算的候选图；给定准确路径的请求直接读。 | 路径模糊匹配、正则内容搜索和定义/引用各有独立准确性测试。 |
 | Codex 的补丁匹配分级尝试，Aider 的编辑块可处理格式偏差。 | 精确匹配失败时提供少量候选和当前版本，再请求模型选择。字面修改、唯一性、版本保护是提交条件。 | 先只给建议；宽松匹配能否自动写入，由重复符号、混合行尾和并发样本决定。 |
 
 来源：[Claude Code 上下文窗口](https://code.claude.com/docs/en/context-window) · [Claude Code 子代理](https://code.claude.com/docs/en/sub-agents) · [Codex 压缩](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/compact_token_budget.rs) · [跨窗保留](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/compact_retained_tool_outputs.rs) · [文件搜索](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/file-search/src/lib.rs) · [等待实现](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/tools/handlers/multi_agents_v2/wait.rs) · [补丁序列匹配](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/apply-patch/src/seek_sequence.rs) · [Aider 仓库地图](https://github.com/Aider-AI/aider/blob/v0.86.0/aider/repomap.py) · [Agentless](https://arxiv.org/abs/2407.01489)。
 
-本地 References/ClaudeCode 的 README 将其描述为 2026 年 3 月的第三方 source map 快照（本机提交 702b251）。其中 GrepTool、microCompact、autoCompact 与 compact 模块可用来研究“先筛文件再取正文、先清旧工具输出再做带恢复的压缩”这一分工。当前 Claude Code 对外行为以上述官方文档为准。FluxOs 用自己的 MIT 实现承接这些机制；若直接采用其他项目的源码，逐文件记录原许可证、声明与落点。Claude Code 的“最多恢复五份近期文件”在 FluxOs 已有相近能力，这一轮真正新增的是未决失败、仍有效的要求和改后待验证证据的优先级。
+本地 References/ClaudeCode 的 README 将其描述为 2026 年 3 月的第三方 source map 快照（本机提交 702b251）。其中 GrepTool、microCompact、autoCompact 与 compact 模块可用来研究“先筛文件再取正文、先清旧工具输出再做带恢复的压缩”这一分工。当前 Claude Code 对外行为以上述官方文档为准。KaiLoongOs 用自己的 MIT 实现承接这些机制；若直接采用其他项目的源码，逐文件记录原许可证、声明与落点。Claude Code 的“最多恢复五份近期文件”在 KaiLoongOs 已有相近能力，这一轮真正新增的是未决失败、仍有效的要求和改后待验证证据的优先级。
 
 ## 模块归属与接口
 
 | 归属 | 一份事实由谁负责 | 正常使用入口 |
 | --- | --- | --- |
-| FluxOs contracts / conversations | 运行终态、工具效果、内容版本、模型尝试归属、子执行身份及可重放事件。调整开发数据格式时同步样本、文档和本地开发资料。 | CLI 与 Workbench 按同一 run ID 消费。 |
-| FluxOs tools / agent-runtime | 搜索、文件编辑、验证、预算准入、委派、交接和恢复。尽量从当前 agentEngine 分派处把新增策略交给已有协调器。 | 本机工具和代理调用走同一权限及工作区边界。 |
-| FluxOs models | 实际发送前的请求形态、协议 token 估算、缓存拆分、重试与摘要调用计量。 | Chat Completions、Responses、Anthropic Messages 各自保留线协议测试。 |
+| KaiLoongOs contracts / conversations | 运行终态、工具效果、内容版本、模型尝试归属、子执行身份及可重放事件。调整开发数据格式时同步样本、文档和本地开发资料。 | CLI 与 Workbench 按同一 run ID 消费。 |
+| KaiLoongOs tools / agent-runtime | 搜索、文件编辑、验证、预算准入、委派、交接和恢复。尽量从当前 agentEngine 分派处把新增策略交给已有协调器。 | 本机工具和代理调用走同一权限及工作区边界。 |
+| KaiLoongOs models | 实际发送前的请求形态、协议 token 估算、缓存拆分、重试与摘要调用计量。 | Chat Completions、Responses、Anthropic Messages 各自保留线协议测试。 |
 | FluxAgent CLI / Workbench | 呈现终态、可读证据、预算余量、主子用量及后台状态；CLI 映射退出码。 | 交互 CLI、非交互 JSON、桌面正常任务入口和重开。 |
 | 价格来源 | 开源内核接受可选路由价目和用量限制；客户端可接用户配置或服务报告的费用。 | Official 商业扣款在独立云端核对，community 可仅用 tokens / 请求数 / 时间。 |
 
@@ -47,7 +47,7 @@
 | 包 | 主要源码入口与交付 | 可核验的完成条件 |
 | --- | --- | --- |
 | **00 基线与复现** | 扩展 FluxAgent 的 scripts/kernel-benchmark、scripts/integration 和 CLI 回环夹具。固定模型路由、推理配置、包/CLI 指纹、初始工作树、有效根、工具权限与题面。把写范围验证推广到整个独立夹具；补充签名包与工作树的区分。 | 各重点缺陷先出现预期的红灯。参考补丁通过、坏版本失败；同一回放可定位第一次写、最后一次验证、结算和不明用量。 |
-| **01 运行终态和调试停止** | FluxOs agentEngine、toolExecutionLedger、workExecutionTypes；CLI conversationSession/headless、Workbench runCompletion。将最终状态解释统一；循环检测比较调用参数、相关已提交版本和稳定失败集合，保留总预算与无进展停止。 | 内核、日志、CLI JSON、退出码、桌面在成功、失败、部分、中断和重开上一致。真实 TAP 3→2→1→0 可继续；无改动三次相同错误能停；改无关文件和两态振荡不能无限续命。命令中途失败但最终修好可以正常完成。 |
+| **01 运行终态和调试停止** | KaiLoongOs agentEngine、toolExecutionLedger、workExecutionTypes；CLI conversationSession/headless、Workbench runCompletion。将最终状态解释统一；循环检测比较调用参数、相关已提交版本和稳定失败集合，保留总预算与无进展停止。 | 内核、日志、CLI JSON、退出码、桌面在成功、失败、部分、中断和重开上一致。真实 TAP 3→2→1→0 可继续；无改动三次相同错误能停；改无关文件和两态振荡不能无限续命。命令中途失败但最终修好可以正常完成。 |
 | **02 文件修改和观察版本** | tools/editHelpers、nodeToolExecutor，runtime/patchExecution、agentEngine 文件分派、models/modelMessages。创建采用目标不存在前置条件；覆盖已有文件携带模型所见内容版本。区分局部唯一编辑和基于已读全文的替换。成功写入返回路径、前后版本、操作身份。 | 协作者改另一行时，基于旧全文的替换被拒，原改动保全；字面 1→production 原样落盘；aaa 的重叠 aa 命中被识别为歧义；跨文件错传操作 ID 有可操作的错误。多文件中途失败逐路径说明已提交、未提交和未知效果。 |
 | **03 检索与工具发现** | tools/workspaceSearch、workspaceSearchCapture、searchSnapshotStore、codeNavigationWorker；extensions/mcp/toolSearch。先做目录 glob 安全下推和命中窗口，再做声明到可编辑实现映射；给自然语言发现增加经过盲测的中英文查询。 | 含 8 MiB 无关匹配时，指定目录仍命中；第 1001 列的词能在首屏看到，中文与 emoji 的字节位置能换成正确 UTF-16 列。cursor 翻页只扫一次；根外依赖明确不完整，不能推开授权根。测别名、同名、生成声明和已知准确路径。 |
 | **04 全树使用量事实** | runtime/modelRequestTracker、subAgentTelemetry、subAgentTaskManager、contracts/modelUsage、conversations 事件。按 attempt ID 持久记录父子归属、用途、已派发/准入被拒、已知/未知用量；用量和承诺写入的事实独立于可淘汰正文。 | 父 300/30、子 2,000/100 的回环样本准确得到整树 2,300/130。重复 usage 更新只计一次；填满子日志后重开、重试及协议切换的已知总额一致；未确认扣费不推定为零。 |

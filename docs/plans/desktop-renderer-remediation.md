@@ -1,6 +1,6 @@
 # 桌面渲染层整改计划
 
-状态：待确认。版本：2026-10-27。范围：`apps/desktop/renderer`、`packages/renderer`，不改 FluxOs 内核与主进程协议。
+状态：待确认。版本：2026-10-27。范围：`apps/desktop/renderer`、`packages/renderer`，不改 KaiLoongOs 内核与主进程协议。
 
 ## 起点（2026-10-27 源码核验）
 
@@ -8,7 +8,7 @@
 | --- | --- |
 | 类型检查 | `apps/desktop` 的 `tsc --noEmit` 通过 |
 | 渲染器测试 | 418 个中 417 个通过；`workbenchPanels.test.ts > keeps task surfaces independent from the work drawer` 失败，原因是断言了源码里的一段 JSX 字符串 |
-| 未提交改动 | FluxAgent 有 160 项未提交改动，FluxOs 有 39 项（React 迁移进行中） |
+| 未提交改动 | FluxAgent 有 160 项未提交改动，KaiLoongOs 有 39 项（React 迁移进行中） |
 | 输入区缺陷 | `styles.css` 1132 行：容器宽度 420–560px 时 `.approval-pill` 被限成 62px 宽，但 `#approval-name` 只在 `.inspector-open` 下才不换行，文字被挤成竖排 |
 | 渲染结构 | React `Timeline` → `DomIsland` → `createMessageElement`（命令式拼 DOM）→ 每条正文单独 `createRoot` 并 `flushSync` |
 | `workbench.ts` | 5175 行，`mountWorkbench` 一个闭包里约 100 个可变变量、约 200 个内部函数；事件处理直接修改 `currentSnapshot` |

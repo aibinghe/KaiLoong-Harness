@@ -1,4 +1,4 @@
-import { extractProviderErrorDetail, requestErrorSummary } from '@fluxos/presentation'
+import { extractProviderErrorDetail, requestErrorSummary } from '@kailoongos/presentation'
 import type { AgentTurn, WorkbenchSnapshot } from '@fluxagent/workbench'
 import { getLocale, t } from '@fluxagent/i18n'
 

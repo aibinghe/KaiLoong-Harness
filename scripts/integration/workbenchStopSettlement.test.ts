@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { WorkbenchRuntime } from '@fluxagent/workbench/workbench/workbenchRuntime'
-import { ConversationRepositoryV2 } from '@fluxos/conversations/conversations/conversationRepositoryV2'
-import { createEmptyConfig } from '@fluxos/models/config'
-import { createProfileStorageLayout, ensureProfileStorageLayout } from '@fluxos/profiles/profileStorageLayout'
+import { ConversationRepositoryV2 } from '@kailoongos/conversations/conversations/conversationRepositoryV2'
+import { createEmptyConfig } from '@kailoongos/models/config'
+import { createProfileStorageLayout, ensureProfileStorageLayout } from '@kailoongos/profiles/profileStorageLayout'
 
 it.each(['running', 'launching'] as const)('settles a %s terminal before the stopped parent and its queued prompt', async terminalState => {
   const root = await mkdtemp(join(tmpdir(), 'fluxagent-workbench-stop-'))

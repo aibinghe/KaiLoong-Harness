@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import type { IPty } from 'node-pty'
-import { buildSanitizedChildEnv } from '@fluxos/platform'
-import { createProcessTerminator, type ProcessTerminationReceipt } from '@fluxos/platform/process'
+import { buildSanitizedChildEnv } from '@kailoongos/platform'
+import { createProcessTerminator, type ProcessTerminationReceipt } from '@kailoongos/platform/process'
 import type {
   DesktopTerminalBuffer,
   DesktopTerminalChunk,

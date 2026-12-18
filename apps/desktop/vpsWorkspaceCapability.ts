@@ -1,4 +1,4 @@
-import type { McpClient, McpLocalToolDefinition } from '@fluxos/extensions'
+import type { McpClient, McpLocalToolDefinition } from '@kailoongos/extensions'
 import type { VpsWorkspace, VpsWorkspaceInput } from './vpsWorkspaces'
 
 const SERVER = 'fluxagent_workspace'

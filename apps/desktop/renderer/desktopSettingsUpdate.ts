@@ -1,4 +1,4 @@
-import { normalizeSandboxConfig } from '@fluxos/contracts'
+import { normalizeSandboxConfig } from '@kailoongos/contracts'
 import type { WorkbenchSettingsSnapshot, WorkbenchSettingsUpdate } from '@fluxagent/workbench'
 
 export function createSettingsUpdate(snapshot: WorkbenchSettingsSnapshot): WorkbenchSettingsUpdate {

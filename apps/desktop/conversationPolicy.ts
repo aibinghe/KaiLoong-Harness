@@ -1,4 +1,4 @@
-import { generatedConversationTitle } from '@fluxos/presentation'
+import { generatedConversationTitle } from '@kailoongos/presentation'
 
 export const NEW_TASK_TITLE = '新任务'
 

@@ -37,9 +37,9 @@ export function verifyDesktopAsar(asarPath, expectedEdition) {
   for (const required of ['/package.json', '/generated/packagedBootstrap.mjs', '/generated/packagedBootstrapRuntime.mjs', '/generated/profileRecoveryWorker.mjs', '/generated/main.mjs', '/generated/edition.json', '/preload.cjs']) {
     invariant(entries.includes(required), `missing application entry: ${required}`)
   }
-  const historyWorker = '/node_modules/@fluxos/conversations/dist/conversations/conversationMemoryHistoryWorker.js'
+  const historyWorker = '/node_modules/@kailoongos/conversations/dist/conversations/conversationMemoryHistoryWorker.js'
   invariant(entries.includes(historyWorker), `missing conversation history worker: ${historyWorker}`)
-  const contextBudgetWorker = '/node_modules/@fluxos/models/dist/contextBudgetWorker.js'
+  const contextBudgetWorker = '/node_modules/@kailoongos/models/dist/contextBudgetWorker.js'
   invariant(entries.includes(contextBudgetWorker), `missing context budget worker: ${contextBudgetWorker}`)
   let manifest
   try {

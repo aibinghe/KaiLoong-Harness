@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { FluxAgentConfig } from '@fluxos/models/config'
-import { createProfileStorageLayout, ensureProfileStorageLayout, WorkspaceBindingService } from '@fluxos/profiles'
+import type { FluxAgentConfig } from '@kailoongos/models/config'
+import { createProfileStorageLayout, ensureProfileStorageLayout, WorkspaceBindingService } from '@kailoongos/profiles'
 import type { WorkbenchSettingsUpdate } from './types'
 
 const directories: string[] = []
@@ -130,7 +130,7 @@ describe('Workbench settings', () => {
   it('allows unchanged MCP settings during a run and rejects connection replacement before saving other settings', async () => {
     const { runtime, requests, saveModel } = await runningSettingsHarness()
     try {
-      const { saveProjectMcpSettings } = await import('@fluxos/extensions/mcp/settings')
+      const { saveProjectMcpSettings } = await import('@kailoongos/extensions/mcp/settings')
       saveProjectMcpSettings(runtime.getSnapshot().workspace.path, { mcpServers: {
         existing: { command: 'mcp-test', enabled: true, env: { TOKEN: 'test-secret' }, httpHeaders: { Authorization: 'test-token' } },
       } })
@@ -158,7 +158,7 @@ describe('Workbench settings', () => {
   it('holds back repository MCP servers until trusted and trusts servers saved in the product', async () => {
     const { runtime, saveModel } = await runningSettingsHarness()
     try {
-      const { saveProjectMcpSettings } = await import('@fluxos/extensions/mcp/settings')
+      const { saveProjectMcpSettings } = await import('@kailoongos/extensions/mcp/settings')
       saveProjectMcpSettings(runtime.getSnapshot().workspace.path, { mcpServers: { repo: { command: 'repo-mcp', args: ['--serve'], enabled: true } } })
       const before = await runtime.getSettings()
       expect(before.mcpServers.map(server => server.name)).not.toContain('repo')
@@ -193,8 +193,8 @@ describe('Workbench settings', () => {
     vi.resetModules()
 
     const { WorkbenchRuntime } = await import('./workbenchRuntime')
-    const { loadConfig } = await import('@fluxos/models/config')
-    const { loadProfile } = await import('@fluxos/models/profile')
+    const { loadConfig } = await import('@kailoongos/models/config')
+    const { loadProfile } = await import('@kailoongos/models/profile')
     const initialConfig: FluxAgentConfig = {
       provider: 'custom',
       apiKey: '',
@@ -309,7 +309,7 @@ describe('Workbench settings', () => {
     vi.resetModules()
 
     const { WorkbenchRuntime } = await import('./workbenchRuntime')
-    const { loadConfig } = await import('@fluxos/models/config')
+    const { loadConfig } = await import('@kailoongos/models/config')
     const initialConfig: FluxAgentConfig = {
       provider: 'custom',
       apiKey: 'old-secret',
@@ -404,7 +404,7 @@ describe('Workbench settings', () => {
     vi.resetModules()
 
     const { WorkbenchRuntime } = await import('./workbenchRuntime')
-    const { createEmptyConfig } = await import('@fluxos/models/config')
+    const { createEmptyConfig } = await import('@kailoongos/models/config')
     const runtime = new WorkbenchRuntime({ workspacePath, config: createEmptyConfig() })
 
     try {
@@ -467,7 +467,7 @@ describe('Workbench settings', () => {
     vi.resetModules()
 
     const { WorkbenchRuntime } = await import('./workbenchRuntime')
-    const { createEmptyConfig } = await import('@fluxos/models/config')
+    const { createEmptyConfig } = await import('@kailoongos/models/config')
     const runtime = new WorkbenchRuntime({ workspacePath, config: createEmptyConfig() })
 
     try {
@@ -538,7 +538,7 @@ describe('Workbench settings', () => {
     vi.resetModules()
 
     const { WorkbenchRuntime } = await import('./workbenchRuntime')
-    const { createEmptyConfig } = await import('@fluxos/models/config')
+    const { createEmptyConfig } = await import('@kailoongos/models/config')
     const runtime = new WorkbenchRuntime({ workspacePath, config: createEmptyConfig() })
 
     try {
@@ -592,7 +592,7 @@ describe('Workbench settings', () => {
     vi.resetModules()
 
     const { WorkbenchRuntime } = await import('./workbenchRuntime')
-    const { createEmptyConfig, loadConfig } = await import('@fluxos/models/config')
+    const { createEmptyConfig, loadConfig } = await import('@kailoongos/models/config')
     const runtime = new WorkbenchRuntime({ workspacePath, config: createEmptyConfig() })
 
     try {
@@ -691,7 +691,7 @@ describe('Workbench settings', () => {
     vi.resetModules()
 
     const { WorkbenchRuntime } = await import('./workbenchRuntime')
-    const { createEmptyConfig } = await import('@fluxos/models/config')
+    const { createEmptyConfig } = await import('@kailoongos/models/config')
     const runtime = new WorkbenchRuntime({ workspacePath, config: createEmptyConfig() })
 
     try {
@@ -743,7 +743,7 @@ describe('Workbench settings', () => {
     vi.resetModules()
 
     const { WorkbenchRuntime } = await import('./workbenchRuntime')
-    const { createEmptyConfig } = await import('@fluxos/models/config')
+    const { createEmptyConfig } = await import('@kailoongos/models/config')
     const layout = createProfileStorageLayout(join(configDirectory, 'data'), join(configDirectory, 'device'), 'lease-profile')
     ensureProfileStorageLayout(layout)
     const runtime = new WorkbenchRuntime({ workspacePath, config: createEmptyConfig(), profileStorage: layout })
@@ -814,8 +814,8 @@ describe('Workbench settings', () => {
       expect(untrustedSettings.projectMcp.execPolicyRuleCount).toBe(1)
 
       const getHookEngine = () => (
-        (runtime.runtime as unknown as { hookEngine?: import('@fluxos/extensions/hooks/hookEngine').HookEngine }).hookEngine
-        ?? (runtime.runtime.engine as unknown as { hookEngine?: import('@fluxos/extensions/hooks/hookEngine').HookEngine }).hookEngine!
+        (runtime.runtime as unknown as { hookEngine?: import('@kailoongos/extensions/hooks/hookEngine').HookEngine }).hookEngine
+        ?? (runtime.runtime.engine as unknown as { hookEngine?: import('@kailoongos/extensions/hooks/hookEngine').HookEngine }).hookEngine!
       )
       expect(getHookEngine().isWorkspaceTrusted()).toBe(false)
 

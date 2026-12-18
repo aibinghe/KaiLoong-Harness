@@ -1,16 +1,16 @@
 import { brandIcon, type BrandIconName } from './brandIcons'
-import type { RetrievalResult } from '@fluxos/contracts/retrievalTypes'
+import type { RetrievalResult } from '@kailoongos/contracts/retrievalTypes'
 import type { TaskFlowNode } from '@fluxagent/presentation'
-import type { ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
-import type { ToolResultData } from '@fluxos/contracts/toolResultData'
-import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
-import { toolResultExecutionStatus } from '@fluxos/contracts/toolResultData'
+import type { ToolCall, ToolResult } from '@kailoongos/contracts/agentTypes'
+import type { ToolResultData } from '@kailoongos/contracts/toolResultData'
+import type { WorkRun } from '@kailoongos/contracts/workExecutionTypes'
+import { toolResultExecutionStatus } from '@kailoongos/contracts/toolResultData'
 import { t, type MessageKey } from '@fluxagent/i18n'
 
 export type ToolActivityIconKind = 'file' | 'folder' | 'search' | 'file-search' | 'edit' | 'git' | 'terminal' | 'tasks' | 'question' | 'bell' | 'memory' | 'plugin' | 'agent' | 'web' | 'computer' | 'tool'
 
 const ICONS: Record<ToolActivityIconKind, BrandIconName> = {
-  file: 'file', folder: 'folderOpen', search: 'search', 'file-search': 'fileSearch', edit: 'edit',
+  file: 'file', folder: 'folderOpen', search: 'search', 'file-search': 'fileSearch', edit: 'pencil',
   git: 'git', terminal: 'terminal', tasks: 'list', question: 'question', bell: 'bell',
   memory: 'memory', plugin: 'plugin', agent: 'agent', web: 'globe', computer: 'computer', tool: 'tool',
 }

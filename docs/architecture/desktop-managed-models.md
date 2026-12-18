@@ -4,11 +4,11 @@
 
 自定义连接复用内核现有提供商协议，填写连接名称、提供商、API 地址、API Key 与模型 ID。模型列表可通过当前连接获取，也可手动配置模型与容量。连接预览通过 `WorkbenchRuntime.previewSettingsModels` 获取模型，不落盘、不切换当前连接。已保存的 Key 只向界面返回是否存在与掩码；编辑时保留空白 Key 代表沿用，传入新 Key 才替换。
 
-模型连接在 Apache-2.0 产品层实现。FluxOs 的配置接口、模型提供商协议适配及执行逻辑保持不变。产品 workbench 增加配置持久化注入点，供桌面端保存模型选择与权限，避免持久化运行时传输地址和临时凭证。
+模型连接在 Apache-2.0 产品层实现。KaiLoongOs 的配置接口、模型提供商协议适配及执行逻辑保持不变。产品 workbench 增加配置持久化注入点，供桌面端保存模型选择与权限，避免持久化运行时传输地址和临时凭证。
 
 ## 个性化与产品身份
 
-设置中心只提供回复语言与全局指令，通过本地 profile 数据传入运行时；不提供内置人设、默认人设或自定义角色名称与提示词。产品 workbench 层通过 `productPersonalization` 固定产品身份，在新建会话、更新模型配置和保存设置时应用，设置快照不下发人设目录。FluxOs 的 profile 协议中 custom 槽位只承载 FluxAgent 产品身份，`enabledPersonaIds` 仅为协议允许的最小占位，桌面不执行其提示词。
+设置中心只提供回复语言与全局指令，通过本地 profile 数据传入运行时；不提供内置人设、默认人设或自定义角色名称与提示词。产品 workbench 层通过 `productPersonalization` 固定产品身份，在新建会话、更新模型配置和保存设置时应用，设置快照不下发人设目录。KaiLoongOs 的 profile 协议中 custom 槽位只承载 FluxAgent 产品身份，`enabledPersonaIds` 仅为协议允许的最小占位，桌面不执行其提示词。
 
 ## 后台接口契约
 
@@ -61,7 +61,7 @@
 - 展示：个人资料「套餐与积分」行显示余额、套餐、到期日、即将到期积分与 5 小时窗口用量，「管理套餐」打开网页账号中心订阅页；个人菜单和侧栏显示「套餐 · 余额」；模型选择器为托管模型显示倍率与闲时倍率（倍率 0 显示为免费）。网页账号中心页面经主进程 IPC `desktop:account-page` 打开，只接受 `subscription`、`credits`、`usage`、`rates`。
 - 刷新：托管任务结束后服务端结算，renderer 在任务从运行态转为结束态后刷新账号快照，最短间隔 15 秒。
 - 拒绝转发：loopback 对后台的非成功响应保留状态码与 `Retry-After`，并把后台的 `error.message`（最多 300 字）原样交给内核。402，以及带 `Retry-After` 的 429（5 小时窗口），标记为 `type: fluxagent_billing`；其他拒绝（未开放计费的模型 403、无 `Retry-After` 的并发 429 等）标记为 `fluxagent_service`。401 显示登录过期，无法解析的响应显示通用的服务不可用。任务失败卡片显示该消息，计费拒绝额外提供「查看套餐与积分」按钮。
-- 重试：内核对 429 / 5xx 的瞬时重试在 `Retry-After` 不小于剩余重试预算时立即报告失败，不等待到预算耗尽（`FluxOs/packages/agent-runtime/src/agentEngine.ts` 的 `shouldRetryModelTransient`）。这条规则对所有提供商生效，不依赖托管连接。
+- 重试：内核对 429 / 5xx 的瞬时重试在 `Retry-After` 不小于剩余重试预算时立即报告失败，不等待到预算耗尽（`KaiLoongOs/packages/agent-runtime/src/agentEngine.ts` 的 `shouldRetryModelTransient`）。这条规则对所有提供商生效，不依赖托管连接。
 
 ## 后台实现
 

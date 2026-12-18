@@ -65,20 +65,20 @@ async function createDesktopPackageFixture(platform: 'darwin' | 'linux' | 'win32
   writeFixtureFile(source, 'generated/edition.json', { value: options.editionValue ?? '{"edition":"community"}' })
   writeFixtureFile(source, 'generated/packagedBootstrap.mjs', { value: "runPackagedDesktopBootstrap(() => import('./main.mjs'))" })
   writeFixtureFile(source, 'generated/profileRecoveryWorker.mjs', { value: 'export {}' })
-  writeFixtureFile(source, 'node_modules/@fluxos/conversations/dist/conversations/conversationMemoryHistoryWorker.js', { value: 'export {}' })
-  writeFixtureFile(source, 'node_modules/@fluxos/models/dist/contextBudgetWorker.js', { value: 'export {}' })
+  writeFixtureFile(source, 'node_modules/@kailoongos/conversations/dist/conversations/conversationMemoryHistoryWorker.js', { value: 'export {}' })
+  writeFixtureFile(source, 'node_modules/@kailoongos/models/dist/contextBudgetWorker.js', { value: 'export {}' })
   writeFixtureFile(source, 'generated/packagedBootstrapRuntime.mjs', { value: 'FLUXAGENT_DESKTOP_QA_HIDDEN uncaughtException unhandledRejection FluxAgent hidden QA bootstrap failure' })
   for (const path of [
     'node_modules/@fluxagent/workbench/package.json',
-    'node_modules/@fluxos/agent-runtime/package.json',
-    'node_modules/@fluxos/contracts/package.json',
-    'node_modules/@fluxos/models/package.json',
-    'node_modules/@fluxos/platform/package.json',
-    'node_modules/@fluxos/tools/package.json',
-    'node_modules/@fluxos/extensions/package.json',
-    'node_modules/@fluxos/conversations/package.json',
-    'node_modules/@fluxos/profiles/package.json',
-    'node_modules/@fluxos/presentation/package.json',
+    'node_modules/@kailoongos/agent-runtime/package.json',
+    'node_modules/@kailoongos/contracts/package.json',
+    'node_modules/@kailoongos/models/package.json',
+    'node_modules/@kailoongos/platform/package.json',
+    'node_modules/@kailoongos/tools/package.json',
+    'node_modules/@kailoongos/extensions/package.json',
+    'node_modules/@kailoongos/conversations/package.json',
+    'node_modules/@kailoongos/profiles/package.json',
+    'node_modules/@kailoongos/presentation/package.json',
     'node_modules/@fluxagent/renderer/package.json',
     'node_modules/@fluxagent/remote-protocol/package.json',
     `node_modules/@esbuild/${esbuildPackage}/package.json`,
@@ -97,7 +97,7 @@ async function createDesktopPackageFixture(platform: 'darwin' | 'linux' | 'win32
     ['LICENSE', '../../LICENSE'],
     ['NOTICE', '../../NOTICE'],
     ['LICENSE.legacy-MIT', '../../LICENSE.legacy-MIT'],
-    ['FluxOs-MIT-LICENSE', '../../../FluxOs/LICENSE'],
+    ['KaiLoongOs-MIT-LICENSE', '../../../KaiLoongOs/LICENSE'],
   ]) writeFixtureFile(resources, `licenses/${name}`, { value: readFileSync(new URL(source, import.meta.url)) })
   const ptyDirectory = `app.asar.unpacked/node_modules/node-pty/prebuilds/${platform}-${arch}`
   const ptyFiles = platform === 'win32'
@@ -237,7 +237,7 @@ describe('Desktop packaging contract', () => {
     }
   })
 
-  it.each(['LICENSE', 'NOTICE', 'LICENSE.legacy-MIT', 'FluxOs-MIT-LICENSE'])('rejects a missing or altered packaged %s notice', async name => {
+  it.each(['LICENSE', 'NOTICE', 'LICENSE.legacy-MIT', 'KaiLoongOs-MIT-LICENSE'])('rejects a missing or altered packaged %s notice', async name => {
     const fixture = await createDesktopPackageFixture('linux')
     try {
       const path = join(fixture.resources, 'licenses', name)
@@ -644,7 +644,7 @@ describe('Desktop packaging contract', () => {
       packageEvidenceJob.indexOf('- name: Verify macOS, Windows, and Linux package evidence'),
     )
     expect(packageDownload).toContain('pattern: desktop-package-report-*')
-    expect(packageDownload).toContain('path: FluxAgent/apps/desktop/generated/package-evidence')
+    expect(packageDownload).toContain('path: KaiLoong-Harness/apps/desktop/generated/package-evidence')
     expect(packageDownload).not.toContain('merge-multiple: true')
   })
 

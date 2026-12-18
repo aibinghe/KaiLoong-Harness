@@ -31,7 +31,7 @@ describe('hidden profile switch performance benchmark', () => {
     expect(conversations).toContain("'profile-benchmarks', `conversation-v2-stable-${process.platform}-${process.arch}.json`")
     expect(conversations).not.toContain('generated/profile-qa/conversation-v2-benchmark.json')
     expect(conversations).toContain("process.stderr.write('Conversation V2 benchmark failed\\n')")
-    expect(workflow).toContain('path: FluxAgent/apps/desktop/generated/profile-benchmarks/*.json')
+    expect(workflow).toContain('path: KaiLoong-Harness/apps/desktop/generated/profile-benchmarks/*.json')
     expect(entry).toContain("process.stderr.write('[profile-switch-benchmark] failed\\n')")
     expect(archive).toContain('Profile archive benchmark failed (${code})')
     expect(archive).toContain('clearInterval(sampler)')

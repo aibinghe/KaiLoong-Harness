@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { WorkbenchRuntime, type FluxAgentConfig, type WorkbenchSettingsSnapshot, type WorkbenchSettingsUpdate } from '@fluxagent/workbench'
-import { getConfigFile, loadConfig } from '@fluxos/models/config'
+import { getConfigFile, loadConfig } from '@kailoongos/models/config'
 vi.mock('electron', () => ({ nativeImage: {} }))
 import { DesktopRuntimeHost } from './runtimeHost'
 import { DesktopProductModels } from './productModels'

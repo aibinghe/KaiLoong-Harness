@@ -54,7 +54,7 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate('document.documentElement.dataset.cornerStyle'), 'rounded')
     await change('[data-setting="textSize"]', 'large')
     assert.equal(await evaluate(`getComputedStyle(document.documentElement).getPropertyValue('--type-content').trim()`), '16px')
-    for (const [font, family] of [['system', 'Inter'], ['serif', 'Iowan Old Style'], ['mono', 'JetBrains Mono']]) {
+    for (const [font, family] of [['system', 'SF Pro Text'], ['serif', 'Iowan Old Style'], ['mono', 'SF Mono']]) {
       await change('[data-setting="font"]', font)
       assert.equal(await evaluate('document.documentElement.dataset.uiFont'), font)
       assert.equal(await evaluate(`JSON.parse(localStorage.getItem('fluxagent.desktop.ui')).font`), font)

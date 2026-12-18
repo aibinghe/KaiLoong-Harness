@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs'
-import { AtomicJsonStore } from '@fluxos/platform/atomicJsonStore'
+import { AtomicJsonStore } from '@kailoongos/platform/atomicJsonStore'
 
 export class StatVersionedStore<T> {
   private readonly store: AtomicJsonStore<T>

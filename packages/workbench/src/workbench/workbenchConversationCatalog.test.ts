@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { FluxAgentConfig } from '@fluxos/models/config'
-import type { AgentEventType } from '@fluxos/agent-runtime/agentEngine'
-import type { ConversationCatalog, ConversationCatalogDiagnostics, PersistedConversation } from '@fluxos/conversations/conversations/index'
+import type { FluxAgentConfig } from '@kailoongos/models/config'
+import type { AgentEventType } from '@kailoongos/agent-runtime/agentEngine'
+import type { ConversationCatalog, ConversationCatalogDiagnostics, PersistedConversation } from '@kailoongos/conversations/conversations/index'
 import { WorkbenchRuntime } from './workbenchRuntime'
 
 function createConfig(): FluxAgentConfig {

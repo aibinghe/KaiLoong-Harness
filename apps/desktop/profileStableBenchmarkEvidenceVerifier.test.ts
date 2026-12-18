@@ -156,7 +156,7 @@ describe('Profile Stable benchmark evidence verifier', () => {
     const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8')
     const packageFile = readFileSync(new URL('../../package.json', import.meta.url), 'utf8')
     expect(workflow).toContain('npm run verify:profiles:stable-benchmarks')
-    expect(workflow).toContain('path: FluxAgent/apps/desktop/generated/profile-benchmarks/*.json')
+    expect(workflow).toContain('path: KaiLoong-Harness/apps/desktop/generated/profile-benchmarks/*.json')
     expect(packageFile).toContain('verify-profile-stable-benchmark-evidence.mjs')
   })
 })

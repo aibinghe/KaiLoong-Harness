@@ -7,8 +7,8 @@ import { setLocalePreference } from '@fluxagent/i18n'
 // inheriting whatever navigator.language the review browser reports.
 setLocalePreference('zh-CN')
 import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
-import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
-import type { ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
+import type { WorkRun } from '@kailoongos/contracts/workExecutionTypes'
+import type { ToolCall, ToolResult } from '@kailoongos/contracts/agentTypes'
 
 document.documentElement.dataset.theme = new URLSearchParams(location.search).get('theme') || 'dark'
 document.documentElement.dataset.cornerStyle = 'rounded'

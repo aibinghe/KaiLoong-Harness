@@ -27,7 +27,7 @@ export function captureRepository(root) {
   }
 }
 
-export function captureSources(roots = { FluxAgent: productRoot, FluxOs: resolve(productRoot, '../FluxOs') }) {
+export function captureSources(roots = { FluxAgent: productRoot, KaiLoongOs: resolve(productRoot, '../KaiLoongOs') }) {
   return Object.fromEntries(Object.entries(roots).map(([name, root]) => [name, captureRepository(root)]))
 }
 

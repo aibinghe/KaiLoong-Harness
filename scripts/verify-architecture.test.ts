@@ -21,7 +21,7 @@ function fixture() {
   }
   writeWorkspace('packages/i18n', '@fluxagent/i18n', 'export const t = (key: string): string => key')
   writeWorkspace('packages/renderer', '@fluxagent/renderer', "export { t } from '@fluxagent/i18n'", { '@fluxagent/i18n': '*' })
-  writeWorkspace('packages/platform', '@fluxos/platform', 'export const host = true')
+  writeWorkspace('packages/platform', '@kailoongos/platform', 'export const host = true')
   writeWorkspace('apps/desktop', '@fluxagent/desktop', 'export const app = true', { '@fluxagent/i18n': '*' })
   mkdirSync(join(root, 'apps/desktop/renderer'))
   writeFileSync(join(root, 'apps/desktop/renderer/view.ts'), "import { t } from '@fluxagent/i18n'; export const title = t('title')")
@@ -41,13 +41,13 @@ describe('browser-safe product localization boundary', () => {
 
   it('keeps host domain packages out of localization dependencies', () => {
     const { root, writeWorkspace } = fixture()
-    writeWorkspace('packages/i18n', '@fluxagent/i18n', "export { host } from '@fluxos/platform'", { '@fluxos/platform': '*' })
-    expect(verifyArchitecture(root).failures).toContain('@fluxagent/i18n: forbidden dependency @fluxos/platform')
+    writeWorkspace('packages/i18n', '@fluxagent/i18n', "export { host } from '@kailoongos/platform'", { '@kailoongos/platform': '*' })
+    expect(verifyArchitecture(root).failures).toContain('@fluxagent/i18n: forbidden dependency @kailoongos/platform')
   })
 
   it('continues rejecting direct desktop renderer host imports', () => {
     const { root } = fixture()
-    writeFileSync(join(root, 'apps/desktop/renderer/view.ts'), "const host = import('@fluxos/platform')")
-    expect(verifyArchitecture(root).failures).toContain('apps/desktop/renderer/view.ts: renderer runtime imports host module @fluxos/platform')
+    writeFileSync(join(root, 'apps/desktop/renderer/view.ts'), "const host = import('@kailoongos/platform')")
+    expect(verifyArchitecture(root).failures).toContain('apps/desktop/renderer/view.ts: renderer runtime imports host module @kailoongos/platform')
   })
 })

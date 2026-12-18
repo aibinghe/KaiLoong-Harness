@@ -1,7 +1,7 @@
 import type { FluxAgentConfig } from '@fluxagent/workbench'
-import { getModelProviderAdapter } from '@fluxos/models/modelProvider'
-import { buildModelProtocolUrl, ModelProtocolRequestError, planModelProtocols } from '@fluxos/models/modelProtocol'
-import { runModelRequest } from '@fluxos/models/modelRequestOrchestrator'
+import { getModelProviderAdapter } from '@kailoongos/models/modelProvider'
+import { buildModelProtocolUrl, ModelProtocolRequestError, planModelProtocols } from '@kailoongos/models/modelProtocol'
+import { runModelRequest } from '@kailoongos/models/modelRequestOrchestrator'
 import { fallbackTaskTitle, isPlaceholderTaskTitle } from './conversationPolicy'
 
 export interface TaskTitleGenerationInput {

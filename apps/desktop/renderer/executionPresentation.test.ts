@@ -1,6 +1,6 @@
 import { getLocalePreference, setLocalePreference } from '@fluxagent/i18n'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import type { AgentTurn, ToolCall, ToolResult } from '@fluxos/contracts'
+import type { AgentTurn, ToolCall, ToolResult } from '@kailoongos/contracts'
 import {
   classifyExecutionStep,
   executionOutcomeFromWorkRunStatus,

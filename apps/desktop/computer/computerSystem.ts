@@ -15,8 +15,8 @@ import {
   computerActionRequiresHandoff,
   inferComputerActionSafetyClass,
 } from '@fluxagent/presentation'
-import { type AgentAttachment } from '@fluxos/contracts'
-import { type McpClient, type McpLocalToolResult } from '@fluxos/extensions'
+import { type AgentAttachment } from '@kailoongos/contracts'
+import { type McpClient, type McpLocalToolResult } from '@kailoongos/extensions'
 import type {
   ComputerActivitySnapshot,
   ComputerAppSnapshot,

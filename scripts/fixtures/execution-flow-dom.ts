@@ -1,9 +1,9 @@
 import { createFallbackLinearMessage, createTaskExecutionFlowRenderer } from '@fluxagent/renderer/taskExecutionFlow'
 import { setLocalePreference, t } from '@fluxagent/i18n'
-import type { ChangeSummary } from '@fluxos/contracts/agentTypes'
+import type { ChangeSummary } from '@kailoongos/contracts/agentTypes'
 import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
-import type { ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
-import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
+import type { ToolCall, ToolResult } from '@kailoongos/contracts/agentTypes'
+import type { WorkRun } from '@kailoongos/contracts/workExecutionTypes'
 
 type Tool = { call: ToolCall; result?: ToolResult }
 const clock = 1_800_000_000_000
@@ -335,6 +335,40 @@ export async function runExecutionFlowChecks() {
   focusedReceipt.focus()
   render(projection.order.map(id => id === 'final' ? { ...projection.nodes[id], content: '完成说明已补充。', updatedAt: clock + 10000 } : projection.nodes[id]), false)
   assert(focusedReceipt.isConnected && document.activeElement === focusedReceipt, 'unrelated answer delta preserves a focused file link')
+  assert(key('work:read').querySelector('[data-flux-icon="file"]') && key('work:read').querySelector('.execution-stage-kind')?.textContent === '读取',
+    'pure file-read exploration stages use file icon and read verb instead of generic search')
+  assert(key('node:thought').querySelector('[data-flux-icon="lightbulb"]') && Boolean(key('node:thought').querySelector('.execution-step-duration')?.textContent),
+    'settled thinking rows render lightbulb icon and mono step duration')
+  assert(key('node:edit').querySelector('[data-flux-icon="pencil"]')
+    && key('node:edit').querySelector('.execution-action-title')?.textContent === '编辑'
+    && key('node:edit').querySelector('.execution-file-base')?.textContent === 'pricing.tsx'
+    && !key('node:edit').querySelector('.execution-action-trigger .execution-chevron')
+    && Boolean(key('node:edit').querySelector('.execution-action-expand .execution-chevron')),
+  'file edit rows use pencil icon, concise verb, highlighted basename and trailing chevron without splitting verb and filename')
+
+  // Live task plan checklist coalesces create_tasks + update_task mutations into one card.
+  run = { ...run, status: 'running', completedAt: undefined }
+  tools.planCreate = {
+    call: { id: 'planCreate', name: 'create_tasks', arguments: { tasks: [
+      { id: 'step-1', title: '检视鉴权刷新链路与并发调用点', status: 'completed' },
+      { id: 'step-2', title: '合并并发 refresh 请求并加锁防重入', status: 'pending' },
+      { id: 'step-3', title: '补充并发单测并运行回归验证', status: 'pending' },
+    ] } },
+    result: { toolCallId: 'planCreate', name: 'create_tasks', output: 'ok', isError: false },
+  }
+  tools.planUpdate = {
+    call: { id: 'planUpdate', name: 'update_task', arguments: { taskId: 'step-2', status: 'in_progress' } },
+    result: { toolCallId: 'planUpdate', name: 'update_task', output: 'ok', isError: false },
+  }
+  render([toolNode('planCreate', 'create_tasks'), toolNode('read', 'read_file'), toolNode('planUpdate', 'update_task')])
+  const planCard = key('node:planCreate')
+  const planSteps = [...planCard.querySelectorAll<HTMLElement>('.execution-plan-step')]
+  assert(planSteps.length === 3
+    && planSteps[0].dataset.status === 'completed' && Boolean(planSteps[0].querySelector('[data-flux-icon="check"]'))
+    && planSteps[1].dataset.status === 'in_progress' && Boolean(planSteps[1].querySelector('.execution-plan-dots'))
+    && planSteps[2].dataset.status === 'pending' && Boolean(planSteps[2].querySelector('.execution-plan-ring'))
+    && key('node:planUpdate').hidden,
+  'create_tasks and update_task coalesce into one live checklist card without spamming update rows')
 
   // Final delivery immediately folds the current process and resets all nested details.
   const completionInput = node('completion-input', 'input', '核对工作区结构，完成后给出总结。')
@@ -611,7 +645,9 @@ export function measureAssistantReplySpacing() {
     collapsedBodyHeight: thought?.querySelector('.execution-disclosure-content')?.getBoundingClientRect().height ?? null,
     thoughtExpanded: trigger?.getAttribute('aria-expanded') === 'true',
     thoughtLabel: trigger ? { svgCount: trigger.querySelectorAll('svg').length,
-      chevrons: trigger.querySelectorAll('svg.execution-chevron').length, labelLeft: trigger.querySelector('.execution-thought-label')!.getBoundingClientRect().left,
+      chevrons: trigger.querySelectorAll('svg.execution-chevron').length,
+      iconLeft: trigger.querySelector('svg:first-child')?.getBoundingClientRect().left ?? null,
+      labelLeft: trigger.querySelector('.execution-thought-label')!.getBoundingClientRect().left,
       contentLeft: bodyRect.left } : null,
     content: { top: bodyRect.top, bottom: bodyRect.bottom },
   }

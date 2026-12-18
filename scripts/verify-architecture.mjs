@@ -63,7 +63,7 @@ export function verifyArchitecture(root = repositoryRoot) {
     const packageId = manifest.name.split('/')[1]
     if (kind === 'packages' && !packageDependencies[packageId]) failures.push(`Unclassified package: ${manifest.name}`)
     for (const dependency of Object.keys(manifest.dependencies || {})) {
-      if (kind === 'packages' && /^@(?:fluxagent|fluxos)\//.test(dependency) && !packageDependencies[packageId]?.includes(dependency.split('/')[1])) failures.push(`${manifest.name}: forbidden dependency ${dependency}`)
+      if (kind === 'packages' && /^@(?:fluxagent|kailoongos)\//.test(dependency) && !packageDependencies[packageId]?.includes(dependency.split('/')[1])) failures.push(`${manifest.name}: forbidden dependency ${dependency}`)
     }
     const sourceRoot = kind === 'packages' ? join(directory, 'src') : directory
     for (const file of sourceFiles(sourceRoot)) {
@@ -80,10 +80,10 @@ export function verifyArchitecture(root = repositoryRoot) {
         const name = specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0]
         const isNode = specifier.startsWith('node:') || builtin.has(name)
         if (browserPackages.has(packageId) && (isNode || name === 'electron')) failures.push(`${label}: browser package imports ${specifier}`)
-        if (label.replaceAll('\\', '/').startsWith('apps/desktop/renderer/') && !typeOnly && (isNode || /^@(?:fluxagent|fluxos)\//.test(name) && !browserPackages.has(name.split('/')[1]))) failures.push(`${label}: renderer runtime imports host module ${specifier}`)
+        if (label.replaceAll('\\', '/').startsWith('apps/desktop/renderer/') && !typeOnly && (isNode || /^@(?:fluxagent|kailoongos)\//.test(name) && !browserPackages.has(name.split('/')[1]))) failures.push(`${label}: renderer runtime imports host module ${specifier}`)
         if (isNode) continue
         if (name !== manifest.name && !manifest.dependencies?.[name] && !manifest.devDependencies?.[name] && !manifest.optionalDependencies?.[name]) failures.push(`${label}: undeclared dependency ${name}`)
-        if (!/^@(?:fluxagent|fluxos)\//.test(name)) continue
+        if (!/^@(?:fluxagent|kailoongos)\//.test(name)) continue
         const target = byName.get(name)
         if (!target) { failures.push(`${label}: unknown workspace ${name}`); continue }
         if (target.kind === 'apps' && target !== workspace) failures.push(`${label}: imports application ${name}`)

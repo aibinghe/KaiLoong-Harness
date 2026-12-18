@@ -1,4 +1,4 @@
-import type { NativeReasoningConfig, ReasoningEffort } from '@fluxos/contracts'
+import type { NativeReasoningConfig, ReasoningEffort } from '@kailoongos/contracts'
 import type { WorkbenchModelOption } from '@fluxagent/workbench'
 import { formatNumber, t } from '@fluxagent/i18n'
 

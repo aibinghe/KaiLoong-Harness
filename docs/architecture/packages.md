@@ -1,6 +1,6 @@
 # FluxAgent 包架构
 
-当前工作区容器下有两个独立 Git/npm 根目录：`FluxAgent/` 是 Apache-2.0 开源桌面产品，`FluxOs/` 是 MIT 开源内核。内核九个领域包使用 `@fluxos/*`；产品的 workbench、renderer、remote-protocol、i18n 四个包和四个 apps 使用 `@fluxagent/*`。工作区容器不是安装根目录。当前拓扑没有 agent-core 门面或 desktop 兼容符号链接，内核源码只有一份。
+当前工作区容器下有两个独立 Git/npm 根目录：`FluxAgent/` 是 Apache-2.0 开源桌面产品，`KaiLoongOs/` 是 MIT 开源内核。内核九个领域包使用 `@kailoongos/*`；产品的 workbench、renderer、remote-protocol、i18n 四个包和四个 apps 使用 `@fluxagent/*`。工作区容器不是安装根目录。当前拓扑没有 agent-core 门面或 desktop 兼容符号链接，内核源码只有一份。
 
 ## 职责与数据所有权
 
@@ -28,20 +28,20 @@
 
 | 包 | 直接领域包依赖 |
 | --- | --- |
-| `@fluxos/contracts` | 无 |
-| `@fluxos/platform` | 无 |
-| `@fluxos/models` | `@fluxos/contracts`, `@fluxos/platform` |
-| `@fluxos/tools` | `@fluxos/contracts`, `@fluxos/platform` |
-| `@fluxos/extensions` | `@fluxos/contracts`, `@fluxos/platform` |
-| `@fluxos/presentation` | `@fluxos/contracts` |
-| `@fluxos/agent-runtime` | `@fluxos/contracts`, `@fluxos/extensions`, `@fluxos/models`, `@fluxos/platform`, `@fluxos/presentation`, `@fluxos/tools` |
-| `@fluxos/conversations` | `@fluxos/agent-runtime`, `@fluxos/contracts`, `@fluxos/models`, `@fluxos/platform`, `@fluxos/presentation` |
-| `@fluxos/profiles` | `@fluxos/conversations`, `@fluxos/platform` |
+| `@kailoongos/contracts` | 无 |
+| `@kailoongos/platform` | 无 |
+| `@kailoongos/models` | `@kailoongos/contracts`, `@kailoongos/platform` |
+| `@kailoongos/tools` | `@kailoongos/contracts`, `@kailoongos/platform` |
+| `@kailoongos/extensions` | `@kailoongos/contracts`, `@kailoongos/platform` |
+| `@kailoongos/presentation` | `@kailoongos/contracts` |
+| `@kailoongos/agent-runtime` | `@kailoongos/contracts`, `@kailoongos/extensions`, `@kailoongos/models`, `@kailoongos/platform`, `@kailoongos/presentation`, `@kailoongos/tools` |
+| `@kailoongos/conversations` | `@kailoongos/agent-runtime`, `@kailoongos/contracts`, `@kailoongos/models`, `@kailoongos/platform`, `@kailoongos/presentation` |
+| `@kailoongos/profiles` | `@kailoongos/conversations`, `@kailoongos/platform` |
 | `@fluxagent/i18n` | 无 |
-| `@fluxagent/renderer` | `@fluxos/presentation`, `@fluxagent/i18n` |
+| `@fluxagent/renderer` | `@kailoongos/presentation`, `@fluxagent/i18n` |
 | `@fluxagent/remote-protocol` | 无 |
 
-所有跨包引用使用声明过的包入口，禁止 `../另一个包/src`、`dist` 深导入和循环依赖，包括类型依赖。内核自己的 [独立架构说明](../../../FluxOs/docs/architecture/packages.md) 可在公开仓库单独阅读。
+所有跨包引用使用声明过的包入口，禁止 `../另一个包/src`、`dist` 深导入和循环依赖，包括类型依赖。内核自己的 [独立架构说明](../../../KaiLoongOs/docs/architecture/packages.md) 可在公开仓库单独阅读。
 
 `scripts/verify-architecture.mjs` 明确列出允许依赖并解析 TypeScript import/export/dynamic import。它检查跨目录访问、未声明依赖、未公开入口、循环依赖和浏览器代码引入 Node/Electron。修改依赖图必须同时更新架构决策与检查。
 
@@ -63,11 +63,11 @@
 
 ## 构建与验证
 
-从产品仓库根目录运行 `npm ci`。产品根 manifest 声明开发工具及九个内核 file 依赖，各 workspace 声明实际运行依赖；产品和内核各自维护锁文件。CI checkout 必须与根 manifest 的 `fluxOsRevision` 一致；`fluxOsVersion` 与九个内核包版本一致。产品 workspace 可以使用各自的开发版本，不把全部包强行统一成相同版本。`private: true` 用于防止 npm 误发布，源码仍按 Apache-2.0 开源。
+从产品仓库根目录运行 `npm ci`。产品根 manifest 声明开发工具及九个内核 file 依赖，各 workspace 声明实际运行依赖；产品和内核各自维护锁文件。CI checkout 必须与根 manifest 的 `kaiLoongOsRevision` 一致；`kaiLoongOsVersion` 与九个内核包版本一致。产品 workspace 可以使用各自的开发版本，不把全部包强行统一成相同版本。`private: true` 用于防止 npm 误发布，源码仍按 Apache-2.0 开源。
 
 本地构建消费当前两仓工作树。HEAD 相同也可能包含 dirty 改动；构建和验收记录须保留两仓 HEAD、dirty 状态与文件摘要，不能以版本号或固定 revision 替代产物来源证据。源码测试、编译产物、隔离 Electron、实际安装包和真实服务分别报告。
 
-- `npm run build:packages`：先构建独立 FluxOs，再解析产品 manifest 的依赖图，按拓扑顺序构建产品包，生成 JS、声明和插件子进程资源。`build:core` 只构建独立内核。
+- `npm run build:packages`：先构建独立 KaiLoongOs，再解析产品 manifest 的依赖图，按拓扑顺序构建产品包，生成 JS、声明和插件子进程资源。`build:core` 只构建独立内核。
 - `npm run type-check:all`：检查包和应用。各包也可独立检查；上游声明需要先构建。
 - `npm test`：先构建包，再运行当前源码测试；多进程测试使用本次构建产物。
 - `npm run test:desktop`、`npm run test:remote`：桌面与远控回归。

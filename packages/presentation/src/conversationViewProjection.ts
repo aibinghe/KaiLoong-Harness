@@ -1,6 +1,6 @@
-import type { AgentRunState } from '@fluxos/contracts/agentTypes'
-import type { WorkActivity, WorkExecutionSnapshot, WorkRun } from '@fluxos/contracts/workExecutionTypes'
-import type { AnyConversationEvent } from '@fluxos/contracts/conversationEvent'
+import type { AgentRunState } from '@kailoongos/contracts/agentTypes'
+import type { WorkActivity, WorkExecutionSnapshot, WorkRun } from '@kailoongos/contracts/workExecutionTypes'
+import type { AnyConversationEvent } from '@kailoongos/contracts/conversationEvent'
 import { applyTaskFlowEvent, withTaskFlowDraft, type TaskFlowProjectionState } from './taskFlowProjection'
 
 export type ConversationRuntimeStatus = 'ready' | 'running' | 'paused' | 'awaiting-action' | 'error'

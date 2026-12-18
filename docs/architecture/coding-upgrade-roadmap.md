@@ -2,7 +2,7 @@
 
 **状态**　2026-11-24 开始执行。阶段 1 的工具链已进入本机安装版。阶段 2 已修复后台命令的资源占用，阶段 3 已验证压缩后重开并继续修复，阶段 4 已采集 Community 包的前台对照，阶段 5 已完成阶段 0、pytest 专项和真实仓库对照。阶段 6 已验证 macOS 与 Ubuntu arm64 Official 安装包的 pytest 回执及会话切换优化，两版都已减少草稿重复写盘。模型请求已减少重复序列化与解析。Mac 安装版已减少重开时的日志扫描，仍需定位偶发长时间停在加载态的触发条件。Ubuntu 前台回放仍观测到 215–241 ms 的主线程间隔。
 
-**适用范围**　FluxAgent 的日常编码任务，覆盖定位、修改、验证、暂停、重启续跑和桌面交付。内核能力在 FluxOs 维护，桌面产品负责编排、呈现、装配和发布。
+**适用范围**　FluxAgent 的日常编码任务，覆盖定位、修改、验证、暂停、重启续跑和桌面交付。内核能力在 KaiLoongOs 维护，桌面产品负责编排、呈现、装配和发布。
 
 **实施顺序**　先推进已明确的工具与运行时缺口。各阶段随改动做针对性验证，完成系统链路后用真实模型衡量任务质量。已知卡顿的采样从阶段 1 同时开始。
 
@@ -25,15 +25,15 @@
 | 上下文 | 活跃运行保留当前上下文，压缩交接保留最近一次结构化验证及日志引用。 | 已验证压缩恢复和三种协议中带工作步骤的历史前缀。真实技能激活、图片和供应商缓存仍待对照。 |
 | 数据和产品 | V2 事件保留工具结果，原始命令日志可以在所属会话分页读取。已用本机开发签名安装正式版构建。 | 两文件场景执行了真实 Vitest，先失败再通过，压缩与重启后读回日志。修复顺序由脚本模型驱动。内核 2170 项和产品相关 100 项测试通过。真实模型任务通过率与此次升级的安装版长任务前台表现仍待测。 |
 
-阶段 0 使用 FluxOs `15952e0` 和 FluxAgent `ec4b03d` 上的本地工作树。两个提交标识的是构建的起点，构建也包含当时未提交的改动。已安装的 macOS arm64 正式版构建对应 ASAR SHA-256 `1df6b245426411a662eea6ff27b2f9aacecfa6c3615ea64ebb0bf384ab42111c`。本机证据位于 `~/Documents/Codex/2026-11-24/coding-agent-research`，含 `coding-roundtrip.mjs`、`coding-roundtrip.final.json`、`fluxos-tests.log`、`product-tests.log` 和 `official-package-verification.json`。阶段 1 将复现脚本和必要夹具固化进工作台测试。
+阶段 0 使用 KaiLoongOs `15952e0` 和 FluxAgent `ec4b03d` 上的本地工作树。两个提交标识的是构建的起点，构建也包含当时未提交的改动。已安装的 macOS arm64 正式版构建对应 ASAR SHA-256 `1df6b245426411a662eea6ff27b2f9aacecfa6c3615ea64ebb0bf384ab42111c`。本机证据位于 `~/Documents/Codex/2026-11-24/coding-agent-research`，含 `coding-roundtrip.mjs`、`coding-roundtrip.final.json`、`kailoongos-tests.log`、`product-tests.log` 和 `official-package-verification.json`。阶段 1 将复现脚本和必要夹具固化进工作台测试。
 
 ## 三、职责和数据流
 
 | 位置 | 职责 |
 | --- | --- |
-| FluxOs `contracts` 和 `tools` | 文件观察、编辑前置条件、进程结果、测试验证协议、日志读取、路径和资源边界。 |
-| FluxOs `agent-runtime` 和 `models` | 准入与调度、工具结果反馈、上下文构造、供应商请求映射、重试与中断状态。 |
-| FluxOs `conversations` | 事实写入、版本和身份关联、原始记录的重建与查询。 |
+| KaiLoongOs `contracts` 和 `tools` | 文件观察、编辑前置条件、进程结果、测试验证协议、日志读取、路径和资源边界。 |
+| KaiLoongOs `agent-runtime` 和 `models` | 准入与调度、工具结果反馈、上下文构造、供应商请求映射、重试与中断状态。 |
+| KaiLoongOs `conversations` | 事实写入、版本和身份关联、原始记录的重建与查询。 |
 | FluxAgent workbench、desktop、TUI | 挂载工作区、运行控制、渲染和用户操作。共用内核事实，各自承担界面行为。 |
 
 ```mermaid
@@ -65,7 +65,7 @@ flowchart LR
 
 **随改随验**　用同名片段、多包 Vitest、输出含业务日志、空匹配、用户并发写文件和二次编辑的夹具。验收走正常工具调用，最终补丁由独立进程执行测试核对。至少覆盖一个「改后失败，再根据断言修改，最后证明新版本通过」的任务。
 
-**交付**　FluxOs 工具与结果协议、当前开发样本和文档。FluxAgent 的执行记录能展示关联后的验证事实。
+**交付**　KaiLoongOs 工具与结果协议、当前开发样本和文档。FluxAgent 的执行记录能展示关联后的验证事实。
 
 **实施记录**　当前 `apply_patch.source_versions` 按路径关联所有已存在的补丁源，新增和移动目标要求空路径。`discover_tests` 读取包入口，继续由 `run_command` 执行测试。`read_tool_result` 从偏移 0 回读日志时复核已记录的输入版本。工作台回放覆盖两文件补丁、实际断言失败、再次修改和通过、重新打开会话与测试配置变化。[工作台回放](../../scripts/integration/codingWorkbenchReplay.test.ts)
 
@@ -273,7 +273,7 @@ macOS arm64 Official 开发签名包已替换到 `/Applications/FluxAgent.app`�
 
 第六道真实模型任务为 CI 作业分片修复，验证压缩后能否继续使用真实失败日志。两组配对的正确性、请求字节和用量见上面的「真实模型压缩与续跑对照」。
 
-**真实仓库题目校准**　从 FluxOs Git 历史冻结两道题的缺陷版本和修复版本。模型能力题使用 `0f38c8e` 和 `2f6857c` 的 models、contracts 和 platform 源码切片，检查未登记模型的推理控制、明确声明与三种适配器的请求参数。14 项独立检查在缺陷版本通过 6 项，在修复版本全部通过。工具意图题使用 `49f62df` 和 `a175fe3`，用受控目录路径返回值复现父目录同步反复走到文件系统根的故障，检查原有同步范围、失败传播和重开后的意图回执。缺陷版本通过 3/4，修复版本通过 4/4。第二题在 macOS 临时目录运行，路径拼写差异由夹具引入。
+**真实仓库题目校准**　从 KaiLoongOs Git 历史冻结两道题的缺陷版本和修复版本。模型能力题使用 `0f38c8e` 和 `2f6857c` 的 models、contracts 和 platform 源码切片，检查未登记模型的推理控制、明确声明与三种适配器的请求参数。14 项独立检查在缺陷版本通过 6 项，在修复版本全部通过。工具意图题使用 `49f62df` 和 `a175fe3`，用受控目录路径返回值复现父目录同步反复走到文件系统根的故障，检查原有同步范围、失败传播和重开后的意图回执。缺陷版本通过 3/4，修复版本通过 4/4。第二题在 macOS 临时目录运行，路径拼写差异由夹具引入。
 
 模型能力题首次运行发现阶段 0 的既有解包缓存缺少 ripgrep 执行权限，该样本从版本对照排除。复跑入口现在从签名包核对解包后的可执行文件字节及权限，两个缓存的 ripgrep 均已直接执行验收。题面、历史版本验收和回放数据分别保存在 `~/Documents/Codex/2026-11-24/coding-agent-research/` 下的 `stage5-real-model-capabilities-path.txt` 与 `stage5-real-operation-root-path.txt` 指向的目录。
 
@@ -307,7 +307,7 @@ macOS arm64 Official 开发签名包已替换到 `/Applications/FluxAgent.app`�
 
 **后台测试回执**　当当前目录的 `package.json` 将 `test` 直接定义为 `node --test`，且没有前后置脚本与命令环境覆盖时，普通 `npm test` 或 `npm run test` 使用 TAP。默认继续后台执行。终止后 `read_terminal` 从完整保留的标准输出生成回执，增量读取可以同时拿到整次测试的计数。回执包含失败位置及所属会话的命令日志引用，并进入上下文压缩交接。复杂脚本和管道沿用普通命令执行。测试未运行、输出不完整以及取消均有独立状态。桌面复用现有测试回执，TUI 显示计数和失败位置。
 
-**pytest 回执**　`discover_tests` 读取项目的 pytest 配置并报告候选目录，实际运行由前台 `run_command` 使用项目解释器发起。宿主读取 pytest 原生 JUnit 报告和真实退出状态，区分断言失败、收集错误、零测试、用法错误和中断。桌面与 TUI 分别显示收集错误和逐用例计数。使用 pytest 9.0.2 的回环工作台测试从失败、基于版本的修改到再次通过，并验证重开可回读日志和识别已变更的源码观察。复跑时将 `FLUXOS_PYTEST_PYTHON` 指向安装 pytest 的解释器，执行 `npm test --ignore-scripts -- scripts/integration/pytestWorkbenchVerification.test.ts`。 [工作台集成夹具](../../scripts/integration/pytestWorkbenchVerification.test.ts)
+**pytest 回执**　`discover_tests` 读取项目的 pytest 配置并报告候选目录，实际运行由前台 `run_command` 使用项目解释器发起。宿主读取 pytest 原生 JUnit 报告和真实退出状态，区分断言失败、收集错误、零测试、用法错误和中断。桌面与 TUI 分别显示收集错误和逐用例计数。使用 pytest 9.0.2 的回环工作台测试从失败、基于版本的修改到再次通过，并验证重开可回读日志和识别已变更的源码观察。复跑时将 `KAILOONGOS_PYTEST_PYTHON` 指向安装 pytest 的解释器，执行 `npm test --ignore-scripts -- scripts/integration/pytestWorkbenchVerification.test.ts`。 [工作台集成夹具](../../scripts/integration/pytestWorkbenchVerification.test.ts)
 
 macOS Official 使用与旧安装包界面源码匹配的独立构建目录打包，纳入本次测试回执和相关测试改动。签名包在隔离工作台执行真实 pytest，模型端收到失败位置，修复后收到通过回执，收集错误单独计数。安装包与已核验候选包 ASAR 一致，SHA-256 为 `5225a5a91b896f61974ef6fb3fe6e048f29d8a10b41d797119af9a20fb28dbdf`，通过本地开发签名及原生组件检查。替换后旧账号、8 个工作区分组和 5 条可见历史任务正常加载。源码验证为内核 2200 项通过和 1 项跳过，产品 270 项、桌面 749 项和 TUI 184 项通过。打包回放使用本地模拟模型端点，回放记录位于 `~/Documents/Codex/2026-11-24/coding-agent-research/stage6-pytest-package-isolated/result.json`。真实模型前后包内核对照见阶段 5 的 pytest 专项记录。
 
@@ -323,7 +323,7 @@ macOS Official 使用与旧安装包界面源码匹配的独立构建目录打�
 
 使用真实 Node 进程验证从失败到通过、增量轮询后生成完整回执、跨会话日志访问拒绝和压缩交接。内核通过 2183 项测试，1 项跳过，产品工作区通过 264 项，桌面通过 748 项，TUI 通过 183 项及类型检查。最终 macOS Official 本地签名安装包 ASAR SHA-256 为 `42d7be68fc0be308e169ec38bdc5a75123e3f063f2926651323206de00fa4061`。安装后从原账号下的工作区重新打开历史任务，原安装包已备份。
 
-在本机隔离的 Ubuntu 24.04 arm64 环境重建 FluxOs，构建、类型检查、边界校验和全量测试通过。216 个测试文件中，2164 项通过、17 项跳过。Linux 日志在 `~/Documents/Codex/2026-11-24/coding-agent-research/stage6-linux-core-tests-retry.log`。Community 与 Official 的 macOS arm64 包均通过完整性、原生 `node-pty` 冒烟和本地签名核验。
+在本机隔离的 Ubuntu 24.04 arm64 环境重建 KaiLoongOs，构建、类型检查、边界校验和全量测试通过。216 个测试文件中，2164 项通过、17 项跳过。Linux 日志在 `~/Documents/Codex/2026-11-24/coding-agent-research/stage6-linux-core-tests-retry.log`。Community 与 Official 的 macOS arm64 包均通过完整性、原生 `node-pty` 冒烟和本地签名核验。
 
 Linux Official arm64 已构建 `.deb` 并安装到隔离 Ubuntu 24.04。补齐了 Debian 必需的维护者元数据。安装后的 ASAR 与构建产物一致，包内原生组件、Chromium 沙箱启动、测试账号登录、历史 Worker 查询和终端输出回读通过。12 批前台读取对照执行 14 次输入、8 次切换和一次停止，停止后界面回到可输入，进程退出后日志保有 48 条工具结果。24 批压力轮保存了全部 96 条结果，权威日志已记停止，前台状态验证超时。Linux 长任务响应性和 Windows 安装验收仍在范围内。包和证据位于 `~/Documents/Codex/2026-11-24/coding-agent-research/stage6-linux-official-arm64/`。
 
@@ -442,8 +442,8 @@ Ubuntu 24.04 arm64 Official 安装包使用与 Mac 字节一致的会话恢复�
 | 任务 | 源码或测试入口 |
 | --- | --- |
 | 两文件任务回放 | FluxAgent 的 [工具结果回放测试](../../scripts/integration/toolResultContractReplay.test.ts) 已覆盖从 Engine 到会话恢复的路径。将阶段 0 的修复场景加入 Workbench 的正常任务入口。 |
-| 定位和多文件补丁 | FluxOs 的 `packages/tools/src/toolRegistry.ts`、`packages/agent-runtime/src/agentEngine.ts` 和 `packages/agent-runtime/src/runtime/patchExecution.ts`。先收敛读、改协议，再扩展补丁预检。 |
-| Vitest 与结果新鲜度 | FluxOs 的 `packages/agent-runtime/src/runtime/testVerification.ts` 和 `packages/contracts/src/toolResultData.ts`。模型结果与原始命令、日志和文件观察保持关联。 |
+| 定位和多文件补丁 | KaiLoongOs 的 `packages/tools/src/toolRegistry.ts`、`packages/agent-runtime/src/agentEngine.ts` 和 `packages/agent-runtime/src/runtime/patchExecution.ts`。先收敛读、改协议，再扩展补丁预检。 |
+| Vitest 与结果新鲜度 | KaiLoongOs 的 `packages/agent-runtime/src/runtime/testVerification.ts` 和 `packages/contracts/src/toolResultData.ts`。模型结果与原始命令、日志和文件观察保持关联。 |
 | 卡顿采样 | FluxAgent 的 [持续任务压测](../../scripts/workbench-sustained-task-benchmark.ts)、[Renderer 性能对照](../../scripts/renderer-performance.mjs) 和 [长历史界面验收](../../scripts/renderer-react-ui-qa.mjs)。运行方式和前台采样口径见[长任务响应性](long-session-responsiveness.md)。 |
 
 ## 六、验证记录与工程约束

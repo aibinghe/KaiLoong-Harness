@@ -1,4 +1,4 @@
-import type { AgentAttachment, AgentCapabilitySelection, AgentMode, AgentRunState, ApprovalPolicy, TokenUsage } from '@fluxos/contracts/agentTypes'
+import type { AgentAttachment, AgentCapabilitySelection, AgentMode, AgentRunState, ApprovalPolicy, TokenUsage } from '@kailoongos/contracts/agentTypes'
 import type {
   AnyFlowEvent,
   FlowApprovalDecision,

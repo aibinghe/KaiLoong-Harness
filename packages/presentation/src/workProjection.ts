@@ -1,6 +1,6 @@
-import { toolInvocationKey, toolResultCallStatus } from '@fluxos/contracts/toolResultData'
-import type { ThinkingTrace, ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
-import type { AnyConversationEvent, ConversationRunOutcome, ConversationStepOutcome } from '@fluxos/contracts/conversationEvent'
+import { toolInvocationKey, toolResultCallStatus } from '@kailoongos/contracts/toolResultData'
+import type { ThinkingTrace, ToolCall, ToolResult } from '@kailoongos/contracts/agentTypes'
+import type { AnyConversationEvent, ConversationRunOutcome, ConversationStepOutcome } from '@kailoongos/contracts/conversationEvent'
 import { ToolProjectionIndex, newToolProjectionKey } from './toolProjectionIdentity'
 
 export type WorkNodeKind = 'input' | 'reasoning' | 'answer' | 'tool' | 'runtime' | 'approval' | 'phase'

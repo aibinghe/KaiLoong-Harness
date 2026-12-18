@@ -2,10 +2,10 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { parseArgs } from 'node:util'
-import { summarizeAgentRun, summarizeModelRequests } from '@fluxos/contracts/modelUsage'
-import { parseConversationEventV2 } from '@fluxos/conversations/conversations/conversationEventStoreV2'
-import { projectConversationEvents } from '@fluxos/conversations'
-import { persistedConversationFromProjectionV2 } from '@fluxos/conversations/conversations/conversationRuntimeRepositoryV2'
+import { summarizeAgentRun, summarizeModelRequests } from '@kailoongos/contracts/modelUsage'
+import { parseConversationEventV2 } from '@kailoongos/conversations/conversations/conversationEventStoreV2'
+import { projectConversationEvents } from '@kailoongos/conversations'
+import { persistedConversationFromProjectionV2 } from '@kailoongos/conversations/conversations/conversationRuntimeRepositoryV2'
 
 const { values } = parseArgs({ options: {
   journal: { type: 'string' }, output: { type: 'string' }, manifest: { type: 'string' }, help: { type: 'boolean' },

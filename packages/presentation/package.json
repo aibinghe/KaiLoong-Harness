@@ -28,6 +28,6 @@
     "node": ">=22.12.0"
   },
   "dependencies": {
-    "@fluxos/contracts": "*"
+    "@kailoongos/contracts": "*"
   }
 }

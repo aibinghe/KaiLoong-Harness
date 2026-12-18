@@ -2,19 +2,19 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AgentEventType } from '@fluxos/agent-runtime/agentEngine'
-import type { FluxAgentConfig } from '@fluxos/models/config'
+import type { AgentEventType } from '@kailoongos/agent-runtime/agentEngine'
+import type { FluxAgentConfig } from '@kailoongos/models/config'
 import type {  WorkbenchEvent } from './types'
-import { saveProjectMcpSettings } from '@fluxos/extensions/mcp/settings'
+import { saveProjectMcpSettings } from '@kailoongos/extensions/mcp/settings'
 import { WorkbenchRuntime } from './workbenchRuntime'
-import { createProfileStorageLayout, ensureProfileStorageLayout } from '@fluxos/profiles/profileStorageLayout'
+import { createProfileStorageLayout, ensureProfileStorageLayout } from '@kailoongos/profiles/profileStorageLayout'
 
-import { ConversationRuntimeRepositoryV2 } from '@fluxos/conversations/conversations/conversationRuntimeRepositoryV2'
-import { ConversationRepositoryV2 } from '@fluxos/conversations/conversations/conversationRepositoryV2'
-import { saveConversation } from '@fluxos/conversations/conversations/store'
-import { ConversationManager } from '@fluxos/conversations/conversations/manager'
-import { WorkspaceBindingService } from '@fluxos/profiles/workspaceBindingService'
-import type { PersistedConversation } from '@fluxos/conversations/conversations/types'
+import { ConversationRuntimeRepositoryV2 } from '@kailoongos/conversations/conversations/conversationRuntimeRepositoryV2'
+import { ConversationRepositoryV2 } from '@kailoongos/conversations/conversations/conversationRepositoryV2'
+import { saveConversation } from '@kailoongos/conversations/conversations/store'
+import { ConversationManager } from '@kailoongos/conversations/conversations/manager'
+import { WorkspaceBindingService } from '@kailoongos/profiles/workspaceBindingService'
+import type { PersistedConversation } from '@kailoongos/conversations/conversations/types'
 
 const directories: string[] = []
 
@@ -413,7 +413,7 @@ describe('WorkbenchRuntime', () => {
     seed.conversations.flushJournal()
     await seed.destroy()
     const runtime = new WorkbenchRuntime({ workspacePath, config })
-    type Slot = { runtime: { engine: import('@fluxos/agent-runtime/agentEngine').AgentEngine } }
+    type Slot = { runtime: { engine: import('@kailoongos/agent-runtime/agentEngine').AgentEngine } }
     const internals = runtime as unknown as {
       platformInitialized: boolean
       conversationRuntimes: Map<string, Slot>
@@ -880,7 +880,7 @@ describe('WorkbenchRuntime', () => {
     await runtime.initializePlatform()
     await runtime.installPlugin(pluginSource, [])
     await runtime.setPluginEnabled('fluxagent.design-atlas', true)
-    const workflows: Array<import('@fluxos/contracts/workflowSurfaceTypes').WorkflowRunContract | undefined> = []
+    const workflows: Array<import('@kailoongos/contracts/workflowSurfaceTypes').WorkflowRunContract | undefined> = []
     const run = vi.spyOn(runtime.runtime.engine, 'run').mockImplementation(async (_prompt, options) => {
       workflows.push(options?.workflow)
       if (workflows.length === 2) {

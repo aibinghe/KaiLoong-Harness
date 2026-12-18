@@ -1,6 +1,6 @@
-import { toolInvocationKey, toolResultExecutionStatus } from '@fluxos/contracts/toolResultData'
-import type { AgentTurn, ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
-import type { ChildTranscriptItem } from '@fluxos/contracts/childAgentTypes'
+import { toolInvocationKey, toolResultExecutionStatus } from '@kailoongos/contracts/toolResultData'
+import type { AgentTurn, ToolCall, ToolResult } from '@kailoongos/contracts/agentTypes'
+import type { ChildTranscriptItem } from '@kailoongos/contracts/childAgentTypes'
 
 export interface ChildToolActivity {
   call: ToolCall

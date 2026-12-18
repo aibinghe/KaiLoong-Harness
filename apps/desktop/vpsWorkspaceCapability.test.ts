@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { McpClient } from '@fluxos/extensions'
+import { McpClient } from '@kailoongos/extensions'
 import { registerVpsWorkspaceCapability, VPS_MANAGEMENT_TOOLS, type VpsWorkspaceCapabilityActions } from './vpsWorkspaceCapability'
 
 const connection = { id: 'vps-test', name: 'Staging', host: 'staging.example.invalid', user: 'deploy', port: 22, path: '/srv/project' }

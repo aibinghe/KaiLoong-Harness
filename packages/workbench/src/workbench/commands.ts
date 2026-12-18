@@ -1,4 +1,4 @@
-import type { PluginService } from '@fluxos/extensions/plugins/pluginService'
+import type { PluginService } from '@kailoongos/extensions/plugins/pluginService'
 import { getSharedCommand, type SharedCommandName } from '../commands/catalog'
 import type {
   WorkbenchCommandDefinition,

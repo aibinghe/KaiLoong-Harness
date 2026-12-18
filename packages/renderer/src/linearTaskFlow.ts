@@ -5,12 +5,12 @@ import {
   linearTaskFlowItems,
   phaseTitle,
 } from '@fluxagent/presentation'
-import { type ChangeSummary } from '@fluxos/contracts/agentTypes'
+import { type ChangeSummary } from '@kailoongos/contracts/agentTypes'
 import {
   type AgentAttachment,
   type ToolCall,
   type ToolResult,
-} from '@fluxos/contracts/agentTypes'
+} from '@kailoongos/contracts/agentTypes'
 import {
   browserToolActionTitle,
   browserToolResultDetail,

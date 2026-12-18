@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { NodeToolExecutor } from '@fluxos/tools/nodeToolExecutor'
+import { NodeToolExecutor } from '@kailoongos/tools/nodeToolExecutor'
 import { WorkbenchRuntime } from './workbenchRuntime'
 
 it('runs independent roots concurrently and switching the visible task does not stop or mix either run', async () => {

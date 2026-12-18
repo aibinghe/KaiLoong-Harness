@@ -1,17 +1,17 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
-import type { AgentEventType } from '@fluxos/agent-runtime/agentEngine'
+import type { AgentEventType } from '@kailoongos/agent-runtime/agentEngine'
 import type {
   AgentAttachment,
   AgentCapabilitySelection,
   ApprovalPolicy,
-} from '@fluxos/contracts/agentTypes'
-import type { ConversationQueuedInput } from '@fluxos/conversations/conversations/index'
-import type { AnyConversationEvent } from '@fluxos/conversations/events/index'
+} from '@kailoongos/contracts/agentTypes'
+import type { ConversationQueuedInput } from '@kailoongos/conversations/conversations/index'
+import type { AnyConversationEvent } from '@kailoongos/conversations/events/index'
 import { redactComputerAgentEvent } from '../privacy/computerPrivacy'
-import type { PluginService } from '@fluxos/extensions/plugins/pluginService'
-import type { FluxAgentConfig } from '@fluxos/models/config'
-import { emitStreamTimingTrace, streamTimingTraceEnabled, summarizeTimings } from '@fluxos/platform/streamTimingTrace'
+import type { PluginService } from '@kailoongos/extensions/plugins/pluginService'
+import type { FluxAgentConfig } from '@kailoongos/models/config'
+import { emitStreamTimingTrace, streamTimingTraceEnabled, summarizeTimings } from '@kailoongos/platform/streamTimingTrace'
 import type { ArtifactService, ArtifactSource } from '../artifacts/artifactService'
 import {
   applyPendingConfigurationToSlot,

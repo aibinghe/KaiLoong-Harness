@@ -2,7 +2,7 @@ import { createFallbackLinearMessage, createTaskExecutionFlowRenderer } from '@f
 import { renderMarkdown } from '../../packages/renderer/src/richContent'
 import { workbenchShellMarkup } from '../../apps/desktop/renderer/workbenchShell'
 import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
-import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
+import type { WorkRun } from '@kailoongos/contracts/workExecutionTypes'
 
 export function createWelcomeReview() {
   document.body.innerHTML = workbenchShellMarkup([], [])
@@ -11,20 +11,20 @@ export function createWelcomeReview() {
 // Fixed content separates layout changes from differences in generated answers.
 export const denseReadingSample = `### 核心项目关系
 
-- **FluxOs** 提供可复用的代理执行内核，主要分为 \`agent-runtime\`、\`tools\`、\`models\`、\`platform\`、\`conversations\`、\`contracts\`、\`profiles\` 等包。
+- **KaiLoongOs** 提供可复用的代理执行内核，主要分为 \`agent-runtime\`、\`tools\`、\`models\`、\`platform\`、\`conversations\`、\`contracts\`、\`profiles\` 等包。
 - **FluxAgent** 是桌面产品，按职责分层：
   - \`apps/desktop\`：桌面应用
   - \`packages/workbench\`、\`packages/renderer\`：工作台与渲染
   - \`apps/remote-mobile\`、\`packages/remote-protocol\`：远程移动功能与协议
   - \`apps/model-proxy\`：模型代理服务
-  - 通过 \`file:../FluxOs/packages/*\` 引用同级内核包。
+  - 通过 \`file:../KaiLoongOs/packages/*\` 引用同级内核包。
 - **mobile** 是 Expo / React Native 应用；从目录可见 UI 源码在 \`src/\`，服务端在 \`server/\`，另有 \`tests/\`、\`plugins/\`。
 - **mobile-native-android** 是独立 Kotlin / Compose 客户端，复用 Eonarc 云端服务；不是 React Native 工程，README 将其描述为迁移中的原生预览版。
 
 ### 常用入口
 
 - 桌面开发和构建：在 \`FluxAgent/\` 执行 \`npm run dev:desktop\`、\`npm run build:packages\`。
-- 内核构建与检查：在 \`FluxOs/\` 执行 \`npm run build\`、\`npm run type-check\`、\`npm test\`。
+- 内核构建与检查：在 \`KaiLoongOs/\` 执行 \`npm run build\`、\`npm run type-check\`、\`npm test\`。
 - Expo 移动端：在 \`mobile/\` 执行 \`npm start\`、\`npm run check\` 覆盖格式、类型与测试。
 - 原生 Android：在 \`mobile-native-android/\` 使用 Gradle Wrapper 构建与测试，具体命令见该项目 README。
 
@@ -34,7 +34,7 @@ export const structuredReadingSample = `工作区由独立内核、桌面产品�
 
 \`\`\`text
 TurboFlux/
-├── FluxOs/                  可复用的代理执行内核
+├── KaiLoongOs/                  可复用的代理执行内核
 ├── FluxAgent/               Apache-2.0 开源桌面产品
 ├── mobile/                  Expo 移动端与云端服务
 └── mobile-native-android/    原生 Android 预览版
@@ -42,7 +42,7 @@ TurboFlux/
 
 ### 内核与桌面产品
 
-FluxOs 维护执行能力，FluxAgent 通过 \`file:../FluxOs/packages/*\` 引用同级内核包。
+KaiLoongOs 维护执行能力，FluxAgent 通过 \`file:../KaiLoongOs/packages/*\` 引用同级内核包。
 
 | 模块 | 职责 |
 | --- | --- |
@@ -63,7 +63,7 @@ mobile 使用 Expo / React Native，包含客户端 src、云端 server，以及
 | 目录 | 命令或说明 |
 | --- | --- |
 | \`FluxAgent/\` | \`npm run dev:desktop\`、\`npm run build:packages\` |
-| \`FluxOs/\` | \`npm run build\`、\`npm run type-check\`、\`npm test\` |
+| \`KaiLoongOs/\` | \`npm run build\`、\`npm run type-check\`、\`npm test\` |
 | \`mobile/\` | \`npm start\`、\`npm run check\` |
 | \`mobile-native-android/\` | 使用 Gradle Wrapper，详见项目 README |
 

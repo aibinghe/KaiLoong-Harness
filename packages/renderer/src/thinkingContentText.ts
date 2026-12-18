@@ -1,4 +1,4 @@
-import { stripTextToolCallMarkup } from '@fluxos/contracts/toolCallMarkup'
+import { stripTextToolCallMarkup } from '@kailoongos/contracts/toolCallMarkup'
 
 export function normalizeThinkingContent(source: string): string {
   return stripTextToolCallMarkup(source, { stripIncomplete: true })

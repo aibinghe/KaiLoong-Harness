@@ -14,7 +14,7 @@ import {
   type ConversationViewState,
   type TranscriptIndex,
 } from '@fluxagent/presentation'
-import { stripTextToolCallMarkup } from '@fluxos/contracts/toolCallMarkup'
+import { stripTextToolCallMarkup } from '@kailoongos/contracts/toolCallMarkup'
 import type {
   AgentAttachment,
   AgentCapabilitySelection,
@@ -841,24 +841,48 @@ export function createWorkbenchTranscriptController(options: WorkbenchTranscript
     const card = document.createElement('section')
     card.className = 'request-card'
     card.dataset.requestId = event.requestId || ''
-    if (event.toolName && isBuiltInBrowserTool(event.toolName)) {
-      card.classList.add('browser-request')
-      const context = document.createElement('span')
-      context.className = 'request-context'
-      context.innerHTML = `${icon('globe')}<span>${t('workbench.request.webApproval')}</span>`
-      card.append(context)
-    } else if (event.toolName && isBuiltInComputerTool(event.toolName)) {
-      card.classList.add('computer-request')
-      const context = document.createElement('span')
-      context.className = 'request-context'
-      context.innerHTML = `${icon('computer')}<span>${t('workbench.request.computerApproval')}</span>`
-      card.append(context)
-    }
+    card.setAttribute('aria-label', event.question)
+    const isBrowser = Boolean(event.toolName && isBuiltInBrowserTool(event.toolName))
+    const isComputer = Boolean(!isBrowser && event.toolName && isBuiltInComputerTool(event.toolName))
+    if (isBrowser) card.classList.add('browser-request')
+    else if (isComputer) card.classList.add('computer-request')
+
+    const pendingCall = [...liveToolCalls.values()].reverse().find(call => !liveToolResults.has(call.id) && (!event.toolName || call.name === event.toolName))
+    const callCommand = typeof pendingCall?.arguments.command === 'string' ? pendingCall.arguments.command.trim() : ''
+    const questionMatch = event.question.trim().match(/^(?:允许运行|请求运行|是否运行)\s*[`"'“”]?(.+?)[`"'“”]?\s*(?:吗[？?]?|[？?])$/u)
+      || event.question.trim().match(/^(?:Allow running|Run command:?)\s*[`"']?(.+?)[`"']?\??$/iu)
+    const commandSnippet = callCommand || (questionMatch?.[1]?.trim() ?? '') || (event.path?.trim() ?? '')
+    const zh = getLocale().startsWith('zh')
+    const headingText = (callCommand || questionMatch) && (event.toolName === 'run_command' || questionMatch)
+      ? (zh ? '请求运行工作区命令' : 'Request to run workspace command')
+      : event.question
+
+    const header = document.createElement('div')
+    header.className = 'request-header'
     const question = document.createElement('strong')
-    question.textContent = event.question
-    card.append(question)
+    question.textContent = headingText
+    header.append(question)
+    const workspaceName = getCurrentSnapshot()?.workspace?.name?.trim()
+    const scopeText = isBrowser ? t('workbench.request.webApproval')
+      : isComputer ? t('workbench.request.computerApproval')
+        : workspaceName || 'workspace'
+    const scope = document.createElement('span')
+    scope.className = 'request-scope'
+    scope.textContent = scopeText
+    header.append(scope)
+    card.append(header)
+
+    if (commandSnippet) {
+      const well = document.createElement('pre')
+      well.className = 'request-command-well'
+      const code = document.createElement('code')
+      code.textContent = commandSnippet
+      well.append(code)
+      card.append(well)
+    }
     if (event.reason) {
       const reason = document.createElement('p')
+      reason.className = 'request-reason'
       reason.textContent = event.reason
       card.append(reason)
     }
@@ -866,9 +890,13 @@ export function createWorkbenchTranscriptController(options: WorkbenchTranscript
     actions.className = 'request-actions'
     const requestOptions = event.options?.length ? event.options : [t('workbench.request.submit')]
     if (event.options?.length) {
+      let primaryAssigned = false
       for (const option of requestOptions) {
         const button = document.createElement('button')
-        button.className = 'request-button'
+        button.type = 'button'
+        const isPrimary = !primaryAssigned && (option === 'allow-once' || option !== 'deny')
+        if (isPrimary) primaryAssigned = true
+        button.className = `request-button${isPrimary ? ' is-primary' : ''}${option === 'deny' ? ' is-deny' : ''}`
         button.textContent = ({ 'allow-once': t('workbench.request.allowOnce'), 'allow-run': t('workbench.request.allowRun'), 'allow-session': t('workbench.request.allowSession'), deny: t('workbench.request.deny') } as Record<string, string>)[option] || option
         button.addEventListener('click', () => void resolveRequest(event.requestId || '', option, card))
         actions.append(button)
@@ -878,9 +906,16 @@ export function createWorkbenchTranscriptController(options: WorkbenchTranscript
       input.className = 'request-input'
       input.placeholder = t('workbench.request.replyPlaceholder')
       const button = document.createElement('button')
-      button.className = 'request-button'
+      button.type = 'button'
+      button.className = 'request-button is-primary'
       button.textContent = t('workbench.request.submit')
       button.addEventListener('click', () => void resolveRequest(event.requestId || '', input.value, card))
+      input.addEventListener('keydown', keyEvent => {
+        if (keyEvent.key === 'Enter' && !keyEvent.isComposing) {
+          keyEvent.preventDefault()
+          void resolveRequest(event.requestId || '', input.value, card)
+        }
+      })
       actions.append(input, button)
     }
     card.append(actions)

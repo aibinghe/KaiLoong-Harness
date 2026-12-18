@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { getLocalePreference, setLocalePreference } from '@fluxagent/i18n'
 import type { TaskFlowNode } from '@fluxagent/presentation'
-import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
+import type { WorkRun } from '@kailoongos/contracts/workExecutionTypes'
 import { formatTaskDuration, phaseStatusLabel, taskRunElapsedMs, taskRunSegmentIndex, taskRunStatusLabel } from '../../../packages/renderer/src/taskRunPresentation'
 
 const previousLocale = getLocalePreference()

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { McpClient } from '@fluxos/extensions/mcp/client'
-import { getMcpAgentTools } from '@fluxos/extensions/mcp/toolBridge'
+import { McpClient } from '@kailoongos/extensions/mcp/client'
+import { getMcpAgentTools } from '@kailoongos/extensions/mcp/toolBridge'
 import { computerTools } from './computerTools'
 
 describe('computer host tool policy', () => {

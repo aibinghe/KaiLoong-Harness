@@ -20,21 +20,21 @@ async function packageRoot(name, from) {
 }
 try {
   const stage = join(root, 'stage'); await mkdir(stage)
-  const toolsRoot = resolve(repository, '../FluxOs/packages/tools')
+  const toolsRoot = resolve(repository, '../KaiLoongOs/packages/tools')
   const toolsRequire = createRequire(join(toolsRoot, 'package.json'))
-  const destination = join(stage, 'node_modules/@fluxos/tools'); await mkdir(destination, { recursive: true })
+  const destination = join(stage, 'node_modules/@kailoongos/tools'); await mkdir(destination, { recursive: true })
   await cp(join(toolsRoot, 'package.json'), join(destination, 'package.json'))
   await cp(join(toolsRoot, 'dist'), join(destination, 'dist'), { recursive: true })
   const packages = ['typescript', 'minimatch', 'brace-expansion', 'balanced-match']
   for (const name of packages) await cp(await packageRoot(name, toolsRequire), join(stage, 'node_modules', name), { recursive: true, dereference: true })
   const layout = await readFile(join(repository, 'apps/desktop/electron-builder.yml'), 'utf8')
   const patterns = layout.split('asarUnpack:\n')[1].split(/^\S/m)[0].split('\n').map(line => line.trim()).filter(line => line.startsWith('- ')).map(line => line.slice(2))
-  for (const name of ['@fluxos/tools', ...packages]) {
+  for (const name of ['@kailoongos/tools', ...packages]) {
     if (!patterns.includes(`node_modules/${name}/**/*`)) throw new Error(`Missing worker unpack rule: ${name}`)
   }
   const archive = join(root, 'app.asar')
   await createPackageWithOptions(stage, archive, { unpack: `**/{${patterns.join(',')}}` })
-  if (!statFile(archive, 'node_modules/@fluxos/tools/dist/codeNavigationWorker.js').unpacked) throw new Error('Worker was not unpacked by product patterns')
+  if (!statFile(archive, 'node_modules/@kailoongos/tools/dist/codeNavigationWorker.js').unpacked) throw new Error('Worker was not unpacked by product patterns')
   const workspace = join(root, 'workspace'); await mkdir(workspace)
   await writeFile(join(workspace, 'module.ts'), 'export const value: string = 123\n')
   const entry = join(root, 'main.cjs')
@@ -47,7 +47,7 @@ app.setName('FluxAgent')
 app.setPath('userData', ${JSON.stringify(join(root, 'profile'))})
 app.whenReady().then(async () => {
   app.dock?.hide()
-  const { CodeNavigationService } = await import(pathToFileURL(${JSON.stringify(join(archive, 'node_modules/@fluxos/tools/dist/codeNavigation.js'))}).href)
+  const { CodeNavigationService } = await import(pathToFileURL(${JSON.stringify(join(archive, 'node_modules/@kailoongos/tools/dist/codeNavigation.js'))}).href)
   const service = new CodeNavigationService()
   const query = { operation: 'diagnostics', path: ${JSON.stringify(join(workspace, 'module.ts'))} }
   const first = await service.run(${JSON.stringify(workspace)}, query)

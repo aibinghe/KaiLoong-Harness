@@ -5,8 +5,8 @@ import { createRoot } from 'react-dom/client'
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
 import { brandIconNodes, type BrandIconName } from './brandIcons'
 import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
-import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
-import { formatNumber, t, type MessageKey } from '@fluxagent/i18n'
+import type { WorkRun } from '@kailoongos/contracts/workExecutionTypes'
+import { formatNumber, getLocale, t, type MessageKey } from '@fluxagent/i18n'
 import { disposeRichContent, ReactThinkingContent, withDeferredRichContentMounts } from './richContent'
 import { sameExecutionSnapshot, executionStagePage, EXECUTION_STAGE_PAGE_SIZE } from './executionFlowModel'
 import { createExecutionToolContent, executionFileFacts, toolLabel, type ExecutionFileFacts } from './executionToolContent'
@@ -22,6 +22,117 @@ type Choices = Record<string, Choice>
 type Environment = { options: TaskExecutionFlowOptions; projection: TaskExecutionProjection; initialPaint: boolean; renderEpoch: number }
 const EnvironmentContext = createContext<Environment>(null!)
 const DisclosureContext = createContext<{ choices: Choices; change(key: string, next: Choice): void; collapse(items: ExecutionViewItem[]): void }>(null!)
+type PlanStep = { id: string; title: string; status: 'pending' | 'in_progress' | 'completed' | 'failed' }
+type PlanProjection = { anchors: Map<string, { steps: PlanStep[]; failures: string[]; runActive: boolean }>; hiddenMutations: Set<string> }
+const PlanContext = createContext<PlanProjection>({ anchors: new Map(), hiddenMutations: new Set() })
+
+function formatStepSeconds(durationMs: number | undefined): string | undefined {
+  if (durationMs === undefined || !Number.isFinite(durationMs) || durationMs < 0) return undefined
+  if (durationMs < 10_000) return `${Number(Math.max(0.1, durationMs / 1_000).toFixed(1))}s`
+  const totalSeconds = Math.round(durationMs / 1_000)
+  if (totalSeconds < 60) return `${totalSeconds}s`
+  const minutes = Math.floor(totalSeconds / 60), seconds = totalSeconds % 60
+  return seconds ? `${minutes}m ${seconds}s` : `${minutes}m`
+}
+
+function compactFileActionLabel(tool: LinearTaskFlowTool): string {
+  if (typeof tool.call.arguments.display_title === 'string' && tool.call.arguments.display_title.trim()) return toolLabel(tool)
+  const zh = getLocale().startsWith('zh')
+  if (tool.call.name === 'write_file') return zh ? '写入' : 'Write'
+  if (tool.call.name === 'delete_file') return zh ? '删除' : 'Delete'
+  if (['edit_file', 'replace_file', 'multi_edit', 'apply_patch'].includes(tool.call.name)) return zh ? '编辑' : 'Edit'
+  return toolLabel(tool)
+}
+
+function normalizePlanStatus(raw: unknown): PlanStep['status'] {
+  const value = String(raw || '').toLowerCase()
+  if (value === 'completed' || value === 'done') return 'completed'
+  if (value === 'in_progress' || value === 'running' || value === 'active' || value === 'started') return 'in_progress'
+  if (value === 'failed' || value === 'error') return 'failed'
+  return 'pending'
+}
+
+function buildPlanProjection(items: readonly ExecutionViewItem[], environment: Environment): PlanProjection {
+  const anchors = new Map<string, { steps: PlanStep[]; failures: string[]; runActive: boolean }>()
+  const hiddenMutations = new Set<string>()
+  const byRun = new Map<string, { anchorKey: string; steps: PlanStep[]; failures: string[]; runActive: boolean }>()
+  const visit = (item: ExecutionViewItem) => {
+    if (item.kind === 'process') { item.children.forEach(visit); return }
+    if (item.kind !== 'node' || item.node.kind !== 'tool') return
+    const tool = environment.projection.tool(item.node)
+    const name = tool.call.name
+    if (name !== 'create_tasks' && name !== 'update_task') return
+    const runKey = item.node.runId || 'default'
+    const run = item.node.runId ? environment.options.resolveRun?.(item.node.runId) : undefined
+    const runActive = run ? ['pending', 'running', 'waiting'].includes(run.status) : active(item.node)
+    const receipt = tool.result?.data?.kind === 'tasks' ? tool.result.data : undefined
+    if (name === 'create_tasks') {
+      const rawTasks = receipt?.tasks?.length ? receipt.tasks
+        : Array.isArray(tool.call.arguments.tasks) ? tool.call.arguments.tasks.filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object') : []
+      const parsed: PlanStep[] = rawTasks.map((entry, idx) => ({
+        id: String((entry as Record<string, unknown>).id || `step-${idx}`),
+        title: String((entry as Record<string, unknown>).title || '').trim(),
+        status: normalizePlanStatus((entry as Record<string, unknown>).status),
+      })).filter(step => step.title.length > 0)
+      if (!parsed.length) return
+      const failures = (receipt?.failures || []).map(failure => failure.message).filter(Boolean)
+      let plan = byRun.get(runKey)
+      if (!plan) {
+        plan = { anchorKey: item.key, steps: parsed, failures, runActive }
+        byRun.set(runKey, plan)
+        anchors.set(item.key, plan)
+      } else {
+        for (const step of parsed) {
+          const existing = plan.steps.find(candidate => candidate.id === step.id || candidate.title === step.title)
+          if (existing) existing.status = step.status
+          else plan.steps.push(step)
+        }
+        plan.failures.push(...failures)
+        plan.runActive = plan.runActive || runActive
+        if (!failures.length && !tool.result?.isError) hiddenMutations.add(item.key)
+      }
+      return
+    }
+    const plan = byRun.get(runKey)
+    if (!plan) return
+    if (receipt?.tasks?.length) {
+      for (const updated of receipt.tasks) {
+        const match = plan.steps.find(step => step.id === updated.id || step.title === updated.title)
+        if (match) match.status = normalizePlanStatus(updated.status)
+      }
+    } else {
+      const targetId = String(tool.call.arguments.taskId || tool.call.arguments.id || '')
+      const targetTitle = String(tool.call.arguments.title || '').trim()
+      const match = plan.steps.find(step => (targetId && step.id === targetId) || (targetTitle && step.title === targetTitle))
+      if (match && tool.call.arguments.status) match.status = normalizePlanStatus(tool.call.arguments.status)
+    }
+    if (!tool.result?.isError && item.node.status !== 'failed') hiddenMutations.add(item.key)
+  }
+  items.forEach(visit)
+  for (const plan of byRun.values()) {
+    if (plan.runActive && !plan.steps.some(step => step.status === 'in_progress')) {
+      const nextPending = plan.steps.find(step => step.status === 'pending')
+      if (nextPending) nextPending.status = 'in_progress'
+    } else if (!plan.runActive && runSettledCompleted(plan, items, environment)) {
+      for (const step of plan.steps) if (step.status === 'in_progress') step.status = 'completed'
+    }
+  }
+  return { anchors, hiddenMutations }
+}
+
+function runSettledCompleted(plan: { anchorKey: string }, items: readonly ExecutionViewItem[], environment: Environment): boolean {
+  for (const item of items) {
+    if (item.kind === 'process' && item.children.some(child => child.key === plan.anchorKey)) {
+      const run = environment.options.resolveRun?.(item.runId)
+      return run?.status === 'completed'
+    }
+    if (item.key === plan.anchorKey && item.kind === 'node' && item.node.runId) {
+      return environment.options.resolveRun?.(item.node.runId)?.status === 'completed'
+    }
+  }
+  return false
+}
+
 function Icon({ name, chevron = false }: { name: BrandIconName; chevron?: boolean }) {
   return <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" data-flux-icon={name} className={chevron ? 'flux-icon execution-chevron' : 'flux-icon'}>
     {brandIconNodes(name).map(([tag, attributes], index) => createElement(tag, { ...attributes, key: index }))}
@@ -140,14 +251,15 @@ function attributes({ item, index, gap, measure }: RowProps, className = '') {
 
 const Header = memo(function Header(props: RowProps & { item: Extract<ExecutionViewItem, { kind: 'header' }> }) {
   const { run } = props.item
+  const isLive = ['pending', 'running', 'waiting'].includes(run.status)
   const [, tick] = useState(0)
   useEffect(() => {
-    if (!['pending', 'running', 'waiting'].includes(run.status)) return
+    if (!isLive) return
     const timer = window.setInterval(() => tick(value => value + 1), 1000)
     return () => window.clearInterval(timer)
-  }, [run])
+  }, [run, isLive])
   return <div {...attributes(props, 'execution-run-header')} data-status={run.status}>
-    <span className="execution-run-duration">{taskRunStatusLabel(run)}</span>
+    <span className={`execution-run-duration${isLive ? ' execution-active-text' : ''}`}>{taskRunStatusLabel(run)}</span>
   </div>
 })
 
@@ -168,13 +280,14 @@ const MessageRow = memo(function MessageRow(props: RowProps & { item: Extract<Ex
 
 const Thought = memo(function Thought(props: RowProps & { item: Extract<ExecutionViewItem, { kind: 'node' }> }) {
   const { node, thinkingDurationMs } = props.item, detail = useDisclosure(props.item.key)
-  const isRunning = active(node), duration = thinkingDurationMs === undefined ? undefined : Math.max(1, Math.round(thinkingDurationMs / 1000))
+  const isRunning = active(node)
+  const durationLabel = !isRunning && node.status !== 'paused' ? formatStepSeconds(thinkingDurationMs) : undefined
   const label = isRunning ? t('taskRun.phase.thinking') : node.status === 'paused' ? t('executionFlow.thinking.paused')
-    : duration === undefined ? t('taskFlow.thinkingComplete') : t('taskFlow.thinkingSeconds', { seconds: formatNumber(duration) })
+    : durationLabel === undefined ? t('taskFlow.thinkingComplete') : (getLocale().startsWith('zh') ? '思考' : 'Thought')
   useScrollFade(detail.body, detail.open, node.content, true, 32)
   return <section {...attributes(props, `execution-thought linear-flow-thinking${detail.open ? ' is-open' : ''}`)}>
     <button type="button" className="execution-thought-trigger" ref={detail.trigger} aria-controls={detail.id} aria-expanded={detail.open} onClick={() => detail.toggle()}>
-      <span className={`execution-thought-label${isRunning ? ' execution-active-text' : ''}`}>{label}</span><Icon name="chevron" chevron />
+      <Icon name="lightbulb" /><span className={`execution-thought-label${isRunning ? ' execution-active-text' : ''}`}>{label}</span>{durationLabel ? <span className="execution-step-duration">{durationLabel}</span> : null}<Icon name="chevron" chevron />
     </button>
     {detail.content(detail.mounted ? <ReactThinkingContent source={node.content} streaming={isRunning} expanded={detail.open} /> : null, 'execution-thought-body thinking-content')}
   </section>
@@ -220,13 +333,20 @@ const Stage = memo(function Stage(props: RowProps & { item: Extract<ExecutionVie
   let latest = item.nodes.at(-1)!
   for (let i = item.nodes.length - 1; i >= 0; i--) if (active(item.nodes[i])) { latest = item.nodes[i]; break }
   const running = item.tail && item.nodes.some(active), total = stageCounts(item.nodes, item.family)
+  const names = item.nodes.map(candidate => candidate.toolName || candidate.content)
+  const pureRead = !terminal && names.every(name => name.startsWith('read_file') || name === 'read_tool_result' || name === 'list_directory')
+  const pureWeb = !terminal && names.every(name => name === 'web_search' || name === 'web_fetch' || name === 'read_web_source')
+  const stageIcon: BrandIconName = terminal ? 'terminal' : pureRead ? 'file' : pureWeb ? 'globe' : 'search'
   const summary = item.family === 'explore' ? total : item.nodes.length === 1 || running ? toolLabel(projection.tool(latest)) : total
-  const label = t(item.family === 'explore' ? 'executionFlow.stage.explore' : 'executionFlow.stage.execute')
+  const label = terminal ? t('executionFlow.stage.execute') : pureRead ? t('taskFlow.read.active') : t('executionFlow.stage.explore')
+  const minStart = Math.min(...item.nodes.map(candidate => candidate.createdAt))
+  const maxEnd = Math.max(...item.nodes.map(candidate => candidate.updatedAt))
+  const stageDuration = !running && Number.isFinite(minStart) && Number.isFinite(maxEnd) && maxEnd > minStart ? formatStepSeconds(maxEnd - minStart) : undefined
   const status = running ? 'running' : item.nodes.some(node => ['failed', 'paused', 'interrupted', 'cancelled'].includes(node.status)) ? 'attention' : 'completed'
   const changePage = (start: number | undefined) => detail.perform(() => detail.change({ page: start }))
   return <section {...attributes(props, `execution-stage${detail.open ? ' is-open' : ''}`)} data-family={item.family} data-status={status} data-tool-count={item.nodes.length}>
     <button type="button" className="execution-stage-trigger" ref={detail.trigger} aria-label={t('executionFlow.stage.aria', { kind: label, summary }).trim()} aria-controls={detail.id} aria-expanded={detail.open} onClick={() => detail.toggle()}>
-      <Icon name={terminal ? 'terminal' : 'search'} /><span className={`execution-stage-kind${running ? ' execution-active-text' : ''}`}>{label}</span><span className="execution-stage-summary">{summary}</span><Icon name="chevron" chevron />
+      <Icon name={stageIcon} /><span className={`execution-stage-kind${running ? ' execution-active-text' : ''}`}>{label}</span><span className="execution-stage-summary">{summary}</span>{stageDuration ? <span className="execution-step-duration">{stageDuration}</span> : null}<Icon name="chevron" chevron />
     </button>
     {detail.content(detail.mounted ? <>
       <nav className="execution-stage-pages" aria-label={t('executionFlow.pagination.label')} hidden={page.previous === undefined && page.next === undefined}>
@@ -244,8 +364,11 @@ const FileLine = memo(function FileLine({ tool, facts }: { tool: LinearTaskFlowT
   const { path, count, added, removed, stateKey } = facts
   // The name opens the file in the drawer editor; it falls back to the captured diff when no editor is wired.
   const open = tool.onOpenResource ? () => tool.onOpenResource!({ path: path! }) : tool.result?.changeSummary && tool.onPreviewDiff ? () => tool.onPreviewDiff!(tool.result!.changeSummary!) : undefined
+  const lastSep = path ? Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) : -1
+  const dirPrefix = path && lastSep >= 0 ? path.slice(0, lastSep + 1) : ''
+  const fileBase = path && lastSep >= 0 ? path.slice(lastSep + 1) : path || ''
   return <>
-    {path ? <button type="button" className="execution-action-file" title={path} disabled={!open} onClick={open}>{path}</button>
+    {path ? <button type="button" className="execution-action-file" title={path} disabled={!open} onClick={open}>{dirPrefix ? <span className="execution-file-dir">{dirPrefix}</span> : null}<span className="execution-file-base">{fileBase}</span></button>
       : count ? <span className="execution-action-file" data-static="true">{t(count === 1 ? 'executionFlow.count.file' : 'executionFlow.count.files', { count: formatNumber(count) })}</span> : null}
     {added !== undefined ? <span className="execution-file-added">+{formatNumber(added)}</span> : null}
     {removed !== undefined ? <span className="execution-file-removed">−{formatNumber(removed)}</span> : null}
@@ -253,15 +376,42 @@ const FileLine = memo(function FileLine({ tool, facts }: { tool: LinearTaskFlowT
   </>
 })
 
+const PlanCard = memo(function PlanCard(props: RowProps & { plan: { steps: PlanStep[]; failures: string[]; runActive: boolean } }) {
+  const { steps, failures, runActive } = props.plan
+  return <section {...attributes(props, 'execution-plan linear-flow-tool')}>
+    <div className="execution-plan-card" role="list">
+      {steps.map(step => {
+        const live = step.status === 'in_progress' && runActive
+        return <div key={step.id} className="execution-plan-step" data-status={live ? 'in_progress' : step.status} role="listitem">
+          <span className="execution-plan-mark" aria-hidden="true">
+            {step.status === 'completed' ? <Icon name="check" />
+              : live ? <span className="execution-plan-dots"><i /><i /><i /><i /></span>
+                : step.status === 'failed' ? <Icon name="close" />
+                  : <span className="execution-plan-ring" />}
+          </span>
+          <span className="execution-plan-title">{step.title}</span>
+        </div>
+      })}
+      {failures.map((message, index) => <p key={index} className="execution-tool-notice is-error">{message}</p>)}
+    </div>
+  </section>
+})
+
 const Action = memo(function Action(props: RowProps & { item: Extract<ExecutionViewItem, { kind: 'node' }> }) {
-  const { projection } = useContext(EnvironmentContext), { node } = props.item, tool = projection.tool(node), detail = useDisclosure(props.item.key)
+  const { projection } = useContext(EnvironmentContext), plans = useContext(PlanContext)
+  const { node } = props.item, tool = projection.tool(node), detail = useDisclosure(props.item.key)
+  const plan = plans.anchors.get(props.item.key)
+  if (plan) return <PlanCard {...props} plan={plan} />
+  if (plans.hiddenMutations.has(props.item.key)) return <div {...attributes(props, 'execution-plan-mutation')} hidden aria-hidden="true" />
   const facts = executionFileFacts(tool, node)
+  const title = facts ? compactFileActionLabel(tool) : toolLabel(tool)
   return <section {...attributes(props, `execution-action linear-flow-tool${detail.open ? ' is-open' : ''}${facts ? ' execution-file-change' : ''}`)}>
     <div className="execution-action-row">
       <button type="button" className="execution-action-trigger" ref={detail.trigger} aria-controls={detail.id} aria-expanded={detail.open} onClick={() => detail.toggle()}>
-        <span className="execution-action-icon" dangerouslySetInnerHTML={{ __html: toolActivityIcon(tool.call.name) }} /><span className={`execution-action-title${active(node) ? ' execution-active-text' : ''}`}>{toolLabel(tool)}</span><Icon name="chevron" chevron />
+        <span className="execution-action-icon" dangerouslySetInnerHTML={{ __html: toolActivityIcon(tool.call.name) }} /><span className={`execution-action-title${active(node) ? ' execution-active-text' : ''}`}>{title}</span>{facts ? null : <Icon name="chevron" chevron />}
       </button>
       {facts ? <FileLine tool={tool} facts={facts} /> : null}
+      {facts ? <button type="button" className="execution-action-expand" tabIndex={-1} aria-hidden="true" onClick={() => detail.toggle()}><Icon name="chevron" chevron /></button> : null}
     </div>
     {detail.content(detail.mounted ? <DomIsland key={detail.choice.epoch || 0} version={[tool.call, tool.result, node]} preserveFocus create={() => createExecutionToolContent(tool, node)} /> : null)}
   </section>
@@ -269,9 +419,11 @@ const Action = memo(function Action(props: RowProps & { item: Extract<ExecutionV
 
 const Process = memo(function Process(props: RowProps & { item: Extract<ExecutionViewItem, { kind: 'process' }> }) {
   const detail = useDisclosure(props.item.key, true), disclosures = useContext(DisclosureContext)
+  const stepCount = props.item.children.reduce((total, child) => total + (child.kind === 'work' ? child.nodes.length : child.kind === 'node' && (child.node.kind === 'thinking' || child.node.kind === 'tool') ? 1 : 0), 0)
+  const countLabel = stepCount > 0 ? (getLocale().startsWith('zh') ? `${formatNumber(stepCount)} 步` : `${formatNumber(stepCount)} steps`) : undefined
   return <section {...attributes(props, `execution-process${detail.open ? ' is-open' : ''}`)}>
     <button type="button" className="execution-stage-trigger execution-process-trigger" ref={detail.trigger} aria-controls={detail.id} aria-expanded={detail.open} onClick={() => detail.toggle(() => disclosures.collapse(props.item.children))}>
-      <span className="execution-stage-kind">{t('executionFlow.process.label')}</span><Icon name="chevron" chevron />
+      <Icon name="layers" /><span className="execution-stage-kind">{t('executionFlow.process.label')}</span>{countLabel ? <span className="execution-step-duration">{countLabel}</span> : null}<Icon name="chevron" chevron />
     </button>
     {detail.content(props.item.children.map(item => <ViewRow key={`${item.key}:${disclosures.choices[item.key]?.epoch || 0}`} item={item} />), 'execution-process-body')}
   </section>
@@ -283,7 +435,7 @@ const ViewRow = memo(function ViewRow(props: RowProps) {
   if (item.kind === 'process') return <Process {...props} item={item} />
   if (item.kind === 'work') return <Stage {...props} item={item} />
   if (item.kind === 'waiting') { const label = phaseStatusLabel(item.node); return <div {...attributes(props, 'execution-wait')} role="status">
-    <div className="execution-thought-trigger execution-wait-trigger"><span className={`execution-thought-label${item.node.status === 'running' ? ' execution-active-text' : ''}`}>{label === t('taskRun.phase.requesting') ? t('taskRun.phase.thinking') : label}</span></div>
+    <div className="execution-thought-trigger execution-wait-trigger"><Icon name="lightbulb" /><span className={`execution-thought-label${item.node.status === 'running' ? ' execution-active-text' : ''}`}>{label === t('taskRun.phase.requesting') ? t('taskRun.phase.thinking') : label}</span></div>
   </div> }
   if (item.node.kind === 'thinking') return <Thought {...props} item={item} />
   if (item.node.kind === 'tool') return <Action {...props} item={item} />
@@ -308,6 +460,11 @@ function rowGap(item: ExecutionViewItem, previous?: ExecutionViewItem): number {
   if (item.kind === 'node' && item.node.kind === 'input') return 32
   if (item.kind === 'header' || previous?.kind === 'node' && previous.node.kind === 'input') return 20
   if (item.kind === 'node' && item.node.kind === 'answer') return previous?.kind === 'header' || previous?.kind === 'node' && previous.node.kind === 'thinking' ? 16 : 20
+  if (previous?.kind === 'header') return 6
+  if (previous && (item.kind === 'work' || item.kind === 'process' || item.kind === 'waiting' || (item.kind === 'node' && (item.node.kind === 'thinking' || item.node.kind === 'tool')))) {
+    const prevTrace = previous.kind === 'work' || previous.kind === 'process' || (previous.kind === 'node' && (previous.node.kind === 'thinking' || previous.node.kind === 'tool'))
+    if (prevTrace) return 5
+  }
   return previous ? 12 : 0
 }
 function findScrollElement(host: HTMLElement, options: TaskExecutionFlowOptions): HTMLElement {
@@ -442,13 +599,14 @@ const Timeline = forwardRef(function Timeline({ host, snapshot, environment }: {
       <ViewRow key={history[row.index].key} item={history[row.index]} index={row.index} gap={rowGap(history[row.index], snapshot.items[row.index - 1])} measure={virtualizer.measureElement} />]
   }) : visible.map(({ item, index }) => <ViewRow key={item.key} item={item} gap={rowGap(item, snapshot.items[index - 1])} />)
   const remaining = virtualized ? Math.max(0, virtualizer.getTotalSize() - previousEnd) : 0
+  const planState = useMemo(() => buildPlanProjection(snapshot.items, environment), [snapshot.items, snapshot.revision, environment])
   const disclosureState = useMemo(() => ({ choices, change, collapse }), [choices, change, collapse])
   const children = [...historicalContent,
     remaining > 0 ? <div key="history-after" data-execution-owned="true" data-execution-spacer="after" style={{ height: remaining, flex: '0 0 auto', pointerEvents: 'none' }} aria-hidden="true" /> : null,
     ...live.map((item, index) => <ViewRow key={item.key} item={item} gap={rowGap(item, snapshot.items[snapshot.liveStart + index - 1])} />)]
-  return <EnvironmentContext.Provider value={environment}><DisclosureContext.Provider value={disclosureState}>
+  return <EnvironmentContext.Provider value={environment}><PlanContext.Provider value={planState}><DisclosureContext.Provider value={disclosureState}>
     {children}
-  </DisclosureContext.Provider></EnvironmentContext.Provider>
+  </DisclosureContext.Provider></PlanContext.Provider></EnvironmentContext.Provider>
 })
 
 export function createTaskExecutionFlowRenderer(host: HTMLElement, options: TaskExecutionFlowOptions) {

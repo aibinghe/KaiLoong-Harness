@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/StarWardAI/FluxAgent.git",
+    "url": "https://github.com/aibinghe/KaiLoong-Harness.git",
     "directory": "packages/i18n"
   },
   "files": ["dist/", "README.md"],

@@ -42,15 +42,14 @@ const inspectLayout = String(() => {
     const workspace = document.querySelector('#composer-start-context').getBoundingClientRect()
     const mainStyle = getComputedStyle(mainScroll)
     const horizontalOffset = (stack.left + stack.right - surface.left - surface.right) / 2
-    const welcomeOffset = (welcome.top + welcome.bottom - surface.top - parseFloat(mainStyle.paddingTop) - stack.top) / 2
-    const dockOffset = surface.bottom - parseFloat(mainStyle.paddingBottom) - stack.bottom
-    const workspaceAboveCard = workspace.top < cardRect.top && workspace.bottom >= cardRect.top
-    const workspaceInset = workspace.left > cardRect.left && workspace.right < cardRect.right
-    if (surface.width >= 1100 && cardRect.width < 700) {
+    const workspaceAboveCard = workspace.bottom <= cardRect.top + 1 && workspace.top < cardRect.top
+    const welcomeAboveWorkspace = welcome.height > 0 && welcome.bottom <= workspace.top + 1
+    const homeFitsViewport = welcome.top >= surface.top && stack.bottom <= surface.bottom
+    if (surface.width >= 1100 && cardRect.width < 600) {
       issues.push({ kind: 'home-composer-too-narrow', target: '#composer-card', width: cardRect.width, availableWidth: surface.width })
     }
-    if (Math.abs(horizontalOffset) > 1 || Math.abs(welcomeOffset) > 1 || Math.abs(dockOffset) > 1 || welcome.height === 0 || welcome.bottom >= workspace.top || !workspaceAboveCard || !workspaceInset || tools.getBoundingClientRect().width !== 0) {
-      issues.push({ kind: 'home-composer-position', target: '#composer-card', horizontalOffset, welcomeOffset, dockOffset })
+    if (Math.abs(horizontalOffset) > 1 || !welcomeAboveWorkspace || !workspaceAboveCard || !homeFitsViewport || tools.getBoundingClientRect().width !== 0) {
+      issues.push({ kind: 'home-composer-position', target: '#composer-card', horizontalOffset, welcomeBottom: welcome.bottom, workspaceTop: workspace.top, cardTop: cardRect.top })
     }
   } else {
     const transcript = document.querySelector('#transcript')

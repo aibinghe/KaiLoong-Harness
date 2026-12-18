@@ -8,7 +8,7 @@ import type {
   ComputerAppSnapshot,
   ComputerWindowSnapshot,
 } from '@fluxagent/presentation'
-import type { McpClient, McpLocalServerDefinition, McpLocalToolResult } from '@fluxos/extensions'
+import type { McpClient, McpLocalServerDefinition, McpLocalToolResult } from '@kailoongos/extensions'
 import type {
   ComputerDriver,
   ComputerExpectedTarget,

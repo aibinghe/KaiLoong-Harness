@@ -1,4 +1,4 @@
-import type { RuntimeTask, RuntimeTaskPresentationKind, RuntimeTaskStatus } from '@fluxos/contracts'
+import type { RuntimeTask, RuntimeTaskPresentationKind, RuntimeTaskStatus } from '@kailoongos/contracts'
 import { t, type MessageKey } from '@fluxagent/i18n'
 
 export interface RuntimeTaskViewModel {

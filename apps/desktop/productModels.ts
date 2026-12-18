@@ -3,9 +3,9 @@ import { createServer, type Server } from 'node:http'
 import { once } from 'node:events'
 import { Readable } from 'node:stream'
 import type { FluxAgentConfig, WorkbenchSettingsSnapshot, WorkbenchSettingsUpdate } from '@fluxagent/workbench'
-import { getModelReasoningCapabilities, normalizeNativeReasoningConfig } from '@fluxos/models/modelRegistry'
-import type { ModelCapabilities } from '@fluxos/models/config'
-import { saveConfig, switchActiveApiConfig } from '@fluxos/models/config'
+import { getModelReasoningCapabilities, normalizeNativeReasoningConfig } from '@kailoongos/models/modelRegistry'
+import type { ModelCapabilities } from '@kailoongos/models/config'
+import { saveConfig, switchActiveApiConfig } from '@kailoongos/models/config'
 
 type ModelRequest = (path: '/models' | '/chat/completions' | '/responses', options?: RequestInit) => Promise<Response>
 interface ProductModel { id: string; name: string; contextWindow: number; maxTokens: number; description: string; capabilities: ModelCapabilities }

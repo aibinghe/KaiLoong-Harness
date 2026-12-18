@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentTurn } from '@fluxos/contracts/agentTypes'
-import type { WorkExecutionSnapshot, WorkRun, WorkRunStatus } from '@fluxos/contracts/workExecutionTypes'
+import type { AgentTurn } from '@kailoongos/contracts/agentTypes'
+import type { WorkExecutionSnapshot, WorkRun, WorkRunStatus } from '@kailoongos/contracts/workExecutionTypes'
 import { resolveWorkbenchRunCompletion } from './runCompletion'
 
 function execution(status?: WorkRunStatus): WorkExecutionSnapshot {

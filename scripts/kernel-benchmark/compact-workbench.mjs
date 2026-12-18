@@ -232,7 +232,7 @@ async function execute(phase) {
         compaction = readJson(join(output, 'compact.json'))
         assert.notEqual(process.pid, compaction.pid)
         assert.notEqual(process.pid, checkpoint.pid)
-        const idsPath = join(manifest.packaged.root, 'node_modules/@fluxos/conversations/dist/conversations/conversationV2Ids.js')
+        const idsPath = join(manifest.packaged.root, 'node_modules/@kailoongos/conversations/dist/conversations/conversationV2Ids.js')
         const { normalizeConversationV2Id } = await import(pathToFileURL(idsPath).href)
         const committedId = normalizeConversationV2Id('compaction', compaction.compactionId)
         const stored = repository.projection(checkpoint.conversationId)

@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { WorkbenchRuntime, type FluxAgentConfig, type WorkbenchEvent } from '@fluxagent/workbench'
-import { createProfileStorageLayout, ensureProfileStorageLayout } from '@fluxos/profiles/profileStorageLayout'
+import { createProfileStorageLayout, ensureProfileStorageLayout } from '@kailoongos/profiles/profileStorageLayout'
 vi.mock('electron', () => ({ nativeImage: {} }))
 import { DesktopRuntimeHost } from './runtimeHost'
-import type { AgentEventType } from '@fluxos/agent-runtime/agentEngine'
+import type { AgentEventType } from '@kailoongos/agent-runtime/agentEngine'
 
 function emitUserTurn(runtime: WorkbenchRuntime, prompt: string, inputId?: string) {
   const internal = runtime as unknown as { handleAgentEvent(event: AgentEventType): void }

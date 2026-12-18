@@ -35,6 +35,6 @@
 
 ## 职责与验证
 
-产品输出策略位于 workbench 的 `visualizationInstructions.ts`，渲染边界位于 renderer 的 `visualization.ts`，桌面主进程负责导航隔离。FluxOs 不依赖 UI。
+产品输出策略位于 workbench 的 `visualizationInstructions.ts`，渲染边界位于 renderer 的 `visualization.ts`，桌面主进程负责导航隔离。KaiLoongOs 不依赖 UI。
 
 运行 `node scripts/visualization-ui-qa.mjs` 构建真实渲染 fixture，再用 Electron 运行 `scripts/visualization-electron-qa.mjs` 验证交互、隔离、流式完成、源码切换与尺寸并生成截图。放大回归使用真实工作台层级（含 transformed 折叠区与 transcript 遮罩），检查滚动后连续开合、预览内 Escape、HTML/SVG 尺寸、窄窗口、移除消息后的弹窗清理及截图。源码、安装包与真实模型端到端验证分别报告。

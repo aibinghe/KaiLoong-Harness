@@ -10,7 +10,7 @@ import {
   resolveHighlightLanguage,
 } from './richContentReact'
 import { translateForLocale } from '@fluxagent/i18n'
-import type { ChangeSummary } from '@fluxos/contracts/agentTypes'
+import type { ChangeSummary } from '@kailoongos/contracts/agentTypes'
 
 function change(before: string, after: string): ChangeSummary {
   return { path: 'a.ts', before, after } as ChangeSummary

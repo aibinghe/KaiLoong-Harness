@@ -1,5 +1,5 @@
-import type { AgentAttachment, AgentCapabilitySelection, AgentMode, AgentRunState, ApprovalPolicy, TaskPriority, TokenUsage } from '@fluxos/contracts/agentTypes'
-import type { WorkflowSurfaceSpec } from '@fluxos/contracts/workflowSurfaceTypes'
+import type { AgentAttachment, AgentCapabilitySelection, AgentMode, AgentRunState, ApprovalPolicy, TaskPriority, TokenUsage } from '@kailoongos/contracts/agentTypes'
+import type { WorkflowSurfaceSpec } from '@kailoongos/contracts/workflowSurfaceTypes'
 
 export const FLOW_EVENT_SCHEMA_VERSION = 2 as const
 

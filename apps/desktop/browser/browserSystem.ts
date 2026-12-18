@@ -26,7 +26,7 @@ import type {
   BrowserTabSnapshot,
   BrowserViewportMode,
 } from '@fluxagent/presentation'
-import type { McpClient, McpLocalToolResult, McpToolCallOptions } from '@fluxos/extensions'
+import type { McpClient, McpLocalToolResult, McpToolCallOptions } from '@kailoongos/extensions'
 import { validateBrowserDestination, validateBrowserNavigation } from './browserPolicy'
 import {
   normalizeBrowserKey,

@@ -2,8 +2,8 @@ import type {
   AgentAttachment,
   AgentCapabilitySelection,
   AgentTurn,
-} from '@fluxos/contracts/agentTypes'
-import type { FluxAgentConfig } from '@fluxos/models/config'
+} from '@kailoongos/contracts/agentTypes'
+import type { FluxAgentConfig } from '@kailoongos/models/config'
 import {
   HISTORY_REWRITE_STOP_TIMEOUT_MS,
   waitForSettlement,

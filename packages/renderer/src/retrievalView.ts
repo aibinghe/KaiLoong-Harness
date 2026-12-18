@@ -1,5 +1,5 @@
 import { createBrandIcon } from './brandIcons'
-import type { RetrievalResult, RetrievedResource } from '@fluxos/contracts/retrievalTypes'
+import type { RetrievalResult, RetrievedResource } from '@kailoongos/contracts/retrievalTypes'
 import { formatDateTime, formatNumber, getLocale, t } from '@fluxagent/i18n'
 import { copyContentButton } from './sourceView'
 import { restoreToolResultDisclosures } from './toolResultDisclosure'

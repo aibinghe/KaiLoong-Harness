@@ -2,24 +2,24 @@
 
 [English](README.md)
 
-KaiLoong Harness 是采用 [Apache-2.0](LICENSE) 协议的开源桌面生产力产品，基于独立维护、采用 MIT 协议的 [FluxOs](https://github.com/StarWardAI/FluxOs) 内核，提供项目、会话、工具执行、审批、浏览器/电脑/终端适配和插件能力。
+KaiLoong Harness 是采用 [Apache-2.0](LICENSE) 协议的开源桌面生产力产品，基于独立维护、采用 MIT 协议的 [KaiLoongOs](https://github.com/aibinghe/KaiLoongOs) 内核，提供项目、会话、工具执行、审批、浏览器/电脑/终端适配和插件能力。
 
 ## 开发启动
 
 需要 Node.js 22.13+、npm 和 ripgrep。两个仓库以同级目录保存，并使用 FluxAgent 声明的内核提交：
 
 ```sh
-git clone https://github.com/StarWardAI/FluxOs.git
-git clone https://github.com/StarWardAI/FluxAgent.git
+git clone https://github.com/aibinghe/KaiLoongOs.git
+git clone https://github.com/aibinghe/KaiLoong-Harness.git
 cd FluxAgent
-git -C ../FluxOs checkout "$(node -p 'require("./package.json").fluxOsRevision')"
+git -C ../KaiLoongOs checkout "$(node -p 'require("./package.json").kaiLoongOsRevision')"
 npm ci
 npm run dev:desktop
 ```
 
-`npm ci` 会安装独立内核的依赖；内核源码只维护在 FluxOs 中，产品通过 `@fluxos/*` 的声明入口消费它。产品包使用 `@fluxagent/*`；manifest 中的 `private: true` 仅用于防止意外发布到 npm，不限制 Apache-2.0 赋予的源码使用权。
+`npm ci` 会安装独立内核的依赖；内核源码只维护在 KaiLoongOs 中，产品通过 `@kailoongos/*` 的声明入口消费它。产品包使用 `@fluxagent/*`；manifest 中的 `private: true` 仅用于防止意外发布到 npm，不限制 Apache-2.0 赋予的源码使用权。
 
-上面的 checkout 用于全新克隆；已有工作区先检查并保留未提交改动。`package.json` 的 `fluxOsRevision` 是 CI 固定提交，`fluxOsVersion` 是包版本，两者职责不同。本地 file 依赖会构建相邻内核当前工作树，包括 dirty 改动，不能把本地通过写成固定提交的干净构建通过。验收记录须区分两仓 HEAD、dirty 状态和源码/构建摘要。
+上面的 checkout 用于全新克隆；已有工作区先检查并保留未提交改动。`package.json` 的 `kaiLoongOsRevision` 是 CI 固定提交，`kaiLoongOsVersion` 是包版本，两者职责不同。本地 file 依赖会构建相邻内核当前工作树，包括 dirty 改动，不能把本地通过写成固定提交的干净构建通过。验收记录须区分两仓 HEAD、dirty 状态和源码/构建摘要。
 
 ## 桌面版本
 
@@ -82,7 +82,7 @@ npm run verify:workspace
 
 界面、菜单、应用制品及原生辅助程序使用 KaiLoong Harness 名称。产品尚未正式上线，接口、配置、数据结构和本地开发样本直接更新，不维护旧名别名、回退读取、双写、兼容门面或运行时迁移器。模型提供商协议适配、当前崩溃恢复、事务完整性和安全校验仍按真实职责维护。详见[当前开发格式](docs/architecture/fluxagent-current-format.md)。
 
-KaiLoong Harness 使用 [Apache License 2.0](LICENSE)；FluxOs 保留独立 MIT 开源许可。历史 MIT 源码的许可声明保留在 [LICENSE.legacy-MIT](LICENSE.legacy-MIT)，第三方组件继续遵守各自的许可与署名要求，详见 [NOTICE](NOTICE)。
+KaiLoong Harness 使用 [Apache License 2.0](LICENSE)；KaiLoongOs 保留独立 MIT 开源许可。历史 MIT 源码的许可声明保留在 [LICENSE.legacy-MIT](LICENSE.legacy-MIT)，第三方组件继续遵守各自的许可与署名要求，详见 [NOTICE](NOTICE)。
 
 欢迎提交问题与 Pull Request，参与开发前请阅读[贡献指南](CONTRIBUTING.zh.md)。安全漏洞请按[安全政策](SECURITY.md)私下报告。
 

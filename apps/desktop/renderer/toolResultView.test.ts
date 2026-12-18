@@ -1,6 +1,6 @@
 import { getLocalePreference, setLocalePreference } from '@fluxagent/i18n'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
+import type { ToolCall, ToolResult } from '@kailoongos/contracts/agentTypes'
 import { cleanResultText, createToolResultView, type ToolResultViewOptions } from '../../../packages/renderer/src/toolResultView'
 
 // A small DOM records exactly what a result renders before any disclosure opens.

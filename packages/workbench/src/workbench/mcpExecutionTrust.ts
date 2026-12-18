@@ -1,14 +1,14 @@
-import type { AgentRuntime } from '@fluxos/agent-runtime/runtime/agentRuntime'
-import type { AgentCapabilitySelection } from '@fluxos/contracts/agentTypes'
-import type { HookEngine } from '@fluxos/extensions/hooks/hookEngine'
+import type { AgentRuntime } from '@kailoongos/agent-runtime/runtime/agentRuntime'
+import type { AgentCapabilitySelection } from '@kailoongos/contracts/agentTypes'
+import type { HookEngine } from '@kailoongos/extensions/hooks/hookEngine'
 import {
   computeProjectExecutionTrustDigest,
   isProjectExecutionTrusted,
   loadMcpSettings,
-} from '@fluxos/extensions/mcp/settings'
-import type { McpServerConfig, McpSettings } from '@fluxos/extensions/mcp/types'
-import type { PluginService } from '@fluxos/extensions/plugins/pluginService'
-import type { WorkspaceBindingRecord, WorkspaceBindingService } from '@fluxos/profiles'
+} from '@kailoongos/extensions/mcp/settings'
+import type { McpServerConfig, McpSettings } from '@kailoongos/extensions/mcp/types'
+import type { PluginService } from '@kailoongos/extensions/plugins/pluginService'
+import type { WorkspaceBindingRecord, WorkspaceBindingService } from '@kailoongos/profiles'
 import { conversationConfigurationBusy, type WorkbenchConversationRuntime } from './conversationSlotFactory'
 import type {
   WorkbenchMcpServerSummary,

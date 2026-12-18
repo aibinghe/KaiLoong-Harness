@@ -10,7 +10,7 @@ official 版本的云身份由独立的私有 FluxAgent Cloud 账号服务维护
 | `apps/desktop/accountClient.ts` | HTTPS、刷新轮换、本地权限受限文件保存、桌面浏览器登录证明与 GitHub 关联证明 |
 | Electron main / preload | 受信任 IPC、系统浏览器授权、头像选择和裁剪 |
 | `renderer/userProfile.ts` | 欢迎页、账号资料、错误提示、浏览器授权等待和取消；不接触密码或会话密钥 |
-| FluxOs profiles / desktop activity | 本地资料隔离与本机活动记录，不作为云身份或计费依据 |
+| KaiLoongOs profiles / desktop activity | 本地资料隔离与本机活动记录，不作为云身份或计费依据 |
 
 登录不会上传项目、会话、附件或模型提供商密钥。切换账号不会删除本地工作资料。本机工作足迹按云用户 UUID 保存；未登录的本机足迹独立保存，不作为服务端积分账本。
 

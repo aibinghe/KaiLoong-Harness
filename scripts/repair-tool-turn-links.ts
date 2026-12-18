@@ -1,9 +1,9 @@
 /** One-time repair for local development records; never loaded by the product. */
 import { copyFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { ConversationRepositoryV2 } from '@fluxos/conversations/conversations/conversationRepositoryV2'
-import { parseConversationEventV2 } from '@fluxos/conversations/conversations/conversationEventStoreV2'
-import { conversationV2IdFactory } from '@fluxos/conversations/conversations/conversationV2Ids'
+import { ConversationRepositoryV2 } from '@kailoongos/conversations/conversations/conversationRepositoryV2'
+import { parseConversationEventV2 } from '@kailoongos/conversations/conversations/conversationEventStoreV2'
+import { conversationV2IdFactory } from '@kailoongos/conversations/conversations/conversationV2Ids'
 
 const args = process.argv.slice(2)
 const rootArgument = args.find(value => value.startsWith('--root='))?.slice(7)

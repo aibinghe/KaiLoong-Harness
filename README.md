@@ -2,24 +2,24 @@
 
 [中文](README.zh.md)
 
-KaiLoong Harness is an open-source desktop productivity application licensed under [Apache-2.0](LICENSE), powered by the independently maintained [FluxOs](https://github.com/StarWardAI/FluxOs) MIT-licensed kernel. It provides local projects, conversations, tools, approvals, browser/computer/terminal adapters, and plugins through an Electron workbench.
+KaiLoong Harness is an open-source desktop productivity application licensed under [Apache-2.0](LICENSE), powered by the independently maintained [KaiLoongOs](https://github.com/aibinghe/KaiLoongOs) MIT-licensed kernel. It provides local projects, conversations, tools, approvals, browser/computer/terminal adapters, and plugins through an Electron workbench.
 
 ## Developer setup
 
 Use Node.js 22.13+, npm and ripgrep. Clone both repositories as siblings and check out the kernel revision declared by FluxAgent:
 
 ```sh
-git clone https://github.com/StarWardAI/FluxOs.git
-git clone https://github.com/StarWardAI/FluxAgent.git
+git clone https://github.com/aibinghe/KaiLoongOs.git
+git clone https://github.com/aibinghe/KaiLoong-Harness.git
 cd FluxAgent
-git -C ../FluxOs checkout "$(node -p 'require("./package.json").fluxOsRevision')"
+git -C ../KaiLoongOs checkout "$(node -p 'require("./package.json").kaiLoongOsRevision')"
 npm ci
 npm run dev:desktop
 ```
 
-`npm ci` also installs the sibling kernel dependencies. The kernel source is maintained only in FluxOs; product packages consume declared `@fluxos/*` exports. Product packages use `@fluxagent/*`. Their `private: true` npm flag prevents accidental registry publication; it does not restrict the Apache-2.0 source license.
+`npm ci` also installs the sibling kernel dependencies. The kernel source is maintained only in KaiLoongOs; product packages consume declared `@kailoongos/*` exports. Product packages use `@fluxagent/*`. Their `private: true` npm flag prevents accidental registry publication; it does not restrict the Apache-2.0 source license.
 
-The checkout command is for a fresh sibling clone. Preserve existing working changes before changing revisions. `package.json` declares `fluxOsRevision` (the immutable CI baseline) and `fluxOsVersion` (the package version); they serve different purposes. Local file dependencies build the current sibling working tree, including dirty changes, so a local build is not proof of a clean pinned build. Record both repository HEADs, dirty state and source/build digests with acceptance evidence.
+The checkout command is for a fresh sibling clone. Preserve existing working changes before changing revisions. `package.json` declares `kaiLoongOsRevision` (the immutable CI baseline) and `kaiLoongOsVersion` (the package version); they serve different purposes. Local file dependencies build the current sibling working tree, including dirty changes, so a local build is not proof of a clean pinned build. Record both repository HEADs, dirty state and source/build digests with acceptance evidence.
 
 ## Desktop editions
 
@@ -78,7 +78,7 @@ The open-source license covers the repository's source code. Hosted services, mo
 
 KaiLoong Harness uses the current app identity, data directory, API, environment variables and media protocol. During development, schemas and local data are updated directly; old aliases, fallback readers and runtime migrations are not maintained. See [current development format](docs/architecture/fluxagent-current-format.md).
 
-KaiLoong Harness is licensed under [Apache License 2.0](LICENSE). FluxOs remains independently MIT licensed. Historical MIT source retains its notice in [LICENSE.legacy-MIT](LICENSE.legacy-MIT), and third-party components retain their own licenses and attribution notices. See [NOTICE](NOTICE) for attribution.
+KaiLoong Harness is licensed under [Apache License 2.0](LICENSE). KaiLoongOs remains independently MIT licensed. Historical MIT source retains its notice in [LICENSE.legacy-MIT](LICENSE.legacy-MIT), and third-party components retain their own licenses and attribution notices. See [NOTICE](NOTICE) for attribution.
 
 Bug reports and pull requests are welcome. Read [Contributing](CONTRIBUTING.md) before submitting changes, and use the private reporting instructions in [Security](SECURITY.md) for vulnerabilities.
 

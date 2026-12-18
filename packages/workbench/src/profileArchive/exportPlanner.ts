@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
-import type { LocalProfileRecord, ProfileStorageLayout } from '@fluxos/profiles/types'
+import type { LocalProfileRecord, ProfileStorageLayout } from '@kailoongos/profiles/types'
 import { canonicalJsonBytes, canonicalJsonDigest } from './canonicalJson'
 import { ArchiveBlobStore } from './blobStore'
 import {

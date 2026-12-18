@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentTurn, ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
-import { ConversationEventLog, DEFAULT_CONVERSATION_EVENT_WINDOW_LIMIT } from '@fluxos/conversations/events/index'
+import type { AgentTurn, ToolCall, ToolResult } from '@kailoongos/contracts/agentTypes'
+import { ConversationEventLog, DEFAULT_CONVERSATION_EVENT_WINDOW_LIMIT } from '@kailoongos/conversations/events/index'
 import { WorkSession } from './workSession'
 import { applyTaskFlowEvent, projectWorkProjection } from '@fluxagent/presentation'
 

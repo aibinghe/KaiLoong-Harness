@@ -3,9 +3,9 @@ import { disposeRichContent, renderMarkdown } from '../packages/renderer/src/ric
 import { runRichContentChecks } from './fixtures/renderer-rich-content-checks'
 import { runRendererShellChecks } from './fixtures/renderer-shell-react-checks'
 import { applyTaskFlowEvents, type TaskFlowNode, type TaskFlowProjectionState } from '@fluxagent/presentation'
-import { type AnyConversationEvent } from '@fluxos/contracts/conversationEvent'
-import { type ToolCall, type ToolResult } from '@fluxos/contracts/agentTypes'
-import { type WorkRun } from '@fluxos/contracts/workExecutionTypes'
+import { type AnyConversationEvent } from '@kailoongos/contracts/conversationEvent'
+import { type ToolCall, type ToolResult } from '@kailoongos/contracts/agentTypes'
+import { type WorkRun } from '@kailoongos/contracts/workExecutionTypes'
 
 const frame = () => new Promise<number>(resolve => requestAnimationFrame(resolve))
 const pause = (duration: number) => new Promise(resolve => setTimeout(resolve, duration))

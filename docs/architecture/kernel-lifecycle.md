@@ -11,7 +11,7 @@
 | `AgentRuntime` | 引擎、后台任务、终端、MCP 和会话订阅的整体关闭 |
 | `WorkbenchRuntime` | 会话加载、前台任务持久化、插件与所有会话的关闭 |
 
-源码分别位于 FluxOs 的 `packages/agent-runtime/src/`（引擎与运行协调）、`packages/tools/src/runtimeTaskManager.ts`（后台任务），以及本仓库的 `packages/workbench/src/workbench/`（工作台）。
+源码分别位于 KaiLoongOs 的 `packages/agent-runtime/src/`（引擎与运行协调）、`packages/tools/src/runtimeTaskManager.ts`（后台任务），以及本仓库的 `packages/workbench/src/workbench/`（工作台）。
 
 ## 运行约束
 
@@ -35,4 +35,4 @@
 
 ## 验证
 
-相关回归覆盖启动事件重入、取消监听者异常、停止后恢复、取消后等待、并发销毁、断开失败、慢任务批量停止和子任务终态恢复。主要测试位于 FluxOs 的 `packages/agent-runtime/src/agentEngine.lifecycle.test.ts`、该包的 `runtime/` 测试、`packages/tools/src/runtimeTaskManager.test.ts`，以及本仓库的 `packages/workbench/src/workbench/workbenchRuntime.lifecycle.test.ts`。
+相关回归覆盖启动事件重入、取消监听者异常、停止后恢复、取消后等待、并发销毁、断开失败、慢任务批量停止和子任务终态恢复。主要测试位于 KaiLoongOs 的 `packages/agent-runtime/src/agentEngine.lifecycle.test.ts`、该包的 `runtime/` 测试、`packages/tools/src/runtimeTaskManager.test.ts`，以及本仓库的 `packages/workbench/src/workbench/workbenchRuntime.lifecycle.test.ts`。

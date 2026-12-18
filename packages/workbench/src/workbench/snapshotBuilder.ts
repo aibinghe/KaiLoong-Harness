@@ -1,16 +1,16 @@
 import { basename, join } from 'node:path'
-import type { AgentRuntime } from '@fluxos/agent-runtime/runtime/agentRuntime'
-import { ConversationMemoryHistory } from '@fluxos/conversations/conversations/conversationMemoryHistory'
-import { ConversationCatalog, ConversationRepositoryV2, type ConversationMeta } from '@fluxos/conversations/conversations/index'
-import { getConversationsDir, sameWorkspacePath } from '@fluxos/conversations/conversations/store'
+import type { AgentRuntime } from '@kailoongos/agent-runtime/runtime/agentRuntime'
+import { ConversationMemoryHistory } from '@kailoongos/conversations/conversations/conversationMemoryHistory'
+import { ConversationCatalog, ConversationRepositoryV2, type ConversationMeta } from '@kailoongos/conversations/conversations/index'
+import { getConversationsDir, sameWorkspacePath } from '@kailoongos/conversations/conversations/store'
 import {
   redactComputerActiveTask,
   redactComputerContextSegments,
   redactComputerTurn,
 } from '../privacy/computerPrivacy'
-import { PluginService } from '@fluxos/extensions/plugins/pluginService'
-import type { FluxAgentConfig } from '@fluxos/models/config'
-import { WorkspaceBindingService, type ProfileStorageLayout, type WorkspaceBindingRecord } from '@fluxos/profiles'
+import { PluginService } from '@kailoongos/extensions/plugins/pluginService'
+import type { FluxAgentConfig } from '@kailoongos/models/config'
+import { WorkspaceBindingService, type ProfileStorageLayout, type WorkspaceBindingRecord } from '@kailoongos/profiles'
 import { ArtifactService } from '../artifacts/artifactService'
 import { ProjectService } from '../projects/projectService'
 import { conversationConfigurationBusy, sharedConversationCatalog, syncSkillsToEngine, withoutRuntimeContext, type WorkbenchConversationRuntime } from './conversationSlotFactory'

@@ -1,4 +1,4 @@
-import type { HostToolPolicy } from '@fluxos/contracts/toolAccess'
+import type { HostToolPolicy } from '@kailoongos/contracts/toolAccess'
 
 // Trusted host declarations are independent from server-facing MCP hints.
 const readPolicy: HostToolPolicy = { isReadOnly: true, isDestructive: false, isConcurrencySafe: false, resources: [{ kind: 'browser', access: 'read', scope: 'host' }, { kind: 'network', access: 'read', scope: 'external' }] }
@@ -7,7 +7,7 @@ const localPolicy: HostToolPolicy = { ...actionPolicy, isDestructive: false, res
 const capturePolicy: HostToolPolicy = { ...readPolicy, resources: [...readPolicy.resources, { kind: 'filesystem', access: 'write', scope: 'host' }] }
 const uploadPolicy: HostToolPolicy = { ...actionPolicy, resources: [...actionPolicy.resources, { kind: 'filesystem', access: 'read', scope: 'workspace', argument: 'path' }] }
 
-import type { McpLocalToolDefinition } from '@fluxos/extensions'
+import type { McpLocalToolDefinition } from '@kailoongos/extensions'
 
 export const MAX_OBSERVED_ELEMENTS = 160
 

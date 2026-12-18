@@ -4,8 +4,8 @@ import { createToolResultView, restoreToolResultViewState } from '@fluxagent/ren
 import { createTaskExecutionFlowRenderer } from '@fluxagent/renderer/taskExecutionFlow'
 import { setLocalePreference } from '@fluxagent/i18n'
 import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
-import type { ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
-import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
+import type { ToolCall, ToolResult } from '@kailoongos/contracts/agentTypes'
+import type { WorkRun } from '@kailoongos/contracts/workExecutionTypes'
 
 setLocalePreference('zh-CN')
 document.documentElement.dataset.theme = 'light'

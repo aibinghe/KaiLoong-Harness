@@ -1,5 +1,5 @@
-import type { AgentTurn, ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
-import { toolInvocationKey } from '@fluxos/contracts/toolResultData'
+import type { AgentTurn, ToolCall, ToolResult } from '@kailoongos/contracts/agentTypes'
+import { toolInvocationKey } from '@kailoongos/contracts/toolResultData'
 import type { WorkProjectionSnapshot } from './workProjection'
 
 /** Index once when data arrives, never scan the full transcript for each rendered node. */

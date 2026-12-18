@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { saveConfig } from '@fluxos/models/config'
+import { saveConfig } from '@kailoongos/models/config'
 import type { FluxAgentConfig, WorkbenchSettingsSnapshot, WorkbenchSettingsUpdate } from '@fluxagent/workbench'
 import { DesktopProductModels, MANAGED_BILLING_ERROR, MANAGED_SERVICE_ERROR, managedFailure, parseProductModels } from './productModels'
-vi.mock('@fluxos/models/config', async importOriginal => ({ ...await importOriginal<typeof import('@fluxos/models/config')>(), saveConfig: vi.fn(config => config) }))
+vi.mock('@kailoongos/models/config', async importOriginal => ({ ...await importOriginal<typeof import('@kailoongos/models/config')>(), saveConfig: vi.fn(config => config) }))
 
 const model = { id: 'product-test-model', name: '产品模型', contextWindow: 4096, maxTokens: 512,
   capabilities: { tools: true, vision: false, reasoning: true, reasoningEfforts: ['low', 'high'], supportedEndpoints: ['chat/completions'] } }

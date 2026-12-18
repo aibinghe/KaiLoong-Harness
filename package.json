@@ -1,10 +1,10 @@
 {
   "name": "fluxagent",
   "version": "1.0.1",
-  "description": "FluxAgent — open-source desktop productivity product powered by FluxOs",
+  "description": "FluxAgent — open-source desktop productivity product powered by KaiLoongOs",
   "repository": {
     "type": "git",
-    "url": "https://github.com/StarWardAI/FluxAgent.git"
+    "url": "https://github.com/aibinghe/KaiLoong-Harness.git"
   },
   "author": "FluxAgent",
   "license": "Apache-2.0",
@@ -22,13 +22,13 @@
     "dev": "npm run dev:desktop",
     "start": "npm run dev:desktop",
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
-    "postinstall": "npm --prefix ../FluxOs ci --no-audit --no-fund && node scripts/fix-node-pty-permissions.mjs",
+    "postinstall": "npm --prefix ../KaiLoongOs ci --no-audit --no-fund && node scripts/fix-node-pty-permissions.mjs",
     "prepack": "npm run verify:boundary && npm run verify:architecture && npm run verify:workspace && npm run clean && npm run build",
     "build": "npm run build:desktop",
     "build:core": "node scripts/build-core.mjs",
-    "type-check:core": "npm --prefix ../FluxOs run type-check",
+    "type-check:core": "npm --prefix ../KaiLoongOs run type-check",
     "type-check:all": "npm run type-check && npm run type-check:desktop && npm run type-check --workspace @fluxagent/remote-mobile",
-    "pack:core": "npm --prefix ../FluxOs run pack:core",
+    "pack:core": "npm --prefix ../KaiLoongOs run pack:core",
     "verify:boundary": "node scripts/verify-public-boundary.mjs",
     "verify:architecture": "node scripts/verify-architecture.mjs",
     "verify:workspace": "node scripts/verify-workspace-topology.mjs",
@@ -49,7 +49,7 @@
     "verify:desktop:package:evidence": "node scripts/verify-desktop-package-evidence.mjs apps/desktop/generated/package-evidence --require-platforms=darwin,win32,linux --expected-source-job=desktop-package --report=apps/desktop/generated/package-verification/package-evidence-report.json",
     "verify:desktop:mac-release": "node scripts/verify-desktop-macos-release.mjs",
     "verify:remote:evidence": "node scripts/verify-remote-mobile-evidence.mjs --require-platforms=darwin,win32 --expected-source-job=desktop-package --require-package-correlation --package-evidence-root=apps/desktop/generated/package-evidence --report=apps/remote-mobile/generated/remote-qa/remote-mobile-evidence-report.json",
-    "test:flow": "vitest run packages/workbench/src/flow ../FluxOs/packages/conversations/src ../FluxOs/packages/agent-runtime/src/agentEngine.approval.test.ts ../FluxOs/packages/agent-runtime/src/agentEngine.input.test.ts ../FluxOs/packages/agent-runtime/src/runtime/approvalCoordinator.test.ts ../FluxOs/packages/tools/src/capabilityBoundary.test.ts ../FluxOs/packages/agent-runtime/src/runtime/sessionRegistry.test.ts",
+    "test:flow": "vitest run packages/workbench/src/flow ../KaiLoongOs/packages/conversations/src ../KaiLoongOs/packages/agent-runtime/src/agentEngine.approval.test.ts ../KaiLoongOs/packages/agent-runtime/src/agentEngine.input.test.ts ../KaiLoongOs/packages/agent-runtime/src/runtime/approvalCoordinator.test.ts ../KaiLoongOs/packages/tools/src/capabilityBoundary.test.ts ../KaiLoongOs/packages/agent-runtime/src/runtime/sessionRegistry.test.ts",
     "ci:flow": "npm run type-check && npm test && npm run build",
     "bun:type-check": "bunx tsc --noEmit",
     "bun:test": "bunx vitest run",
@@ -90,7 +90,7 @@
     "qa:renderer": "npm run build:packages && node scripts/qa-renderer.mjs",
     "bench:kernel": "tsx --tsconfig tsconfig.open-source.json scripts/kernel-benchmark.ts",
     "bench:kernel:live": "electron scripts/kernel-benchmark/electron.mjs",
-    "test:core": "npm --prefix ../FluxOs test",
+    "test:core": "npm --prefix ../KaiLoongOs test",
     "metrics:export": "tsx --tsconfig tsconfig.open-source.json scripts/export-agent-metrics.ts"
   },
   "devDependencies": {
@@ -114,17 +114,17 @@
     "packages/*",
     "apps/*"
   ],
-  "fluxOsVersion": "1.0.1",
+  "kaiLoongOsVersion": "1.0.1",
   "dependencies": {
-    "@fluxos/agent-runtime": "file:../FluxOs/packages/agent-runtime",
-    "@fluxos/contracts": "file:../FluxOs/packages/contracts",
-    "@fluxos/conversations": "file:../FluxOs/packages/conversations",
-    "@fluxos/extensions": "file:../FluxOs/packages/extensions",
-    "@fluxos/models": "file:../FluxOs/packages/models",
-    "@fluxos/platform": "file:../FluxOs/packages/platform",
-    "@fluxos/presentation": "file:../FluxOs/packages/presentation",
-    "@fluxos/profiles": "file:../FluxOs/packages/profiles",
-    "@fluxos/tools": "file:../FluxOs/packages/tools"
+    "@kailoongos/agent-runtime": "file:../KaiLoongOs/packages/agent-runtime",
+    "@kailoongos/contracts": "file:../KaiLoongOs/packages/contracts",
+    "@kailoongos/conversations": "file:../KaiLoongOs/packages/conversations",
+    "@kailoongos/extensions": "file:../KaiLoongOs/packages/extensions",
+    "@kailoongos/models": "file:../KaiLoongOs/packages/models",
+    "@kailoongos/platform": "file:../KaiLoongOs/packages/platform",
+    "@kailoongos/presentation": "file:../KaiLoongOs/packages/presentation",
+    "@kailoongos/profiles": "file:../KaiLoongOs/packages/profiles",
+    "@kailoongos/tools": "file:../KaiLoongOs/packages/tools"
   },
-  "fluxOsRevision": "181ebc5d90cc7ab9b7f446b1b675979d7458d704"
+  "kaiLoongOsRevision": "d1b1b287054b81bfd9490e101ee0bf117352f6d4"
 }

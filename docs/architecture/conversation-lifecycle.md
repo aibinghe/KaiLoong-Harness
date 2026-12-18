@@ -16,14 +16,14 @@
 
 ## 消费与回放
 
-`@fluxos/presentation` 的 `conversationViewProjection` 同时推进任务流、执行时间和运行状态。桌面端在同一帧渲染其结果，不补算任务是否完成。事件以 conversationId、generation 和 seq 定位：
+`@kailoongos/presentation` 的 `conversationViewProjection` 同时推进任务流、执行时间和运行状态。桌面端在同一帧渲染其结果，不补算任务是否完成。事件以 conversationId、generation 和 seq 定位：
 
 - 重复事件和较旧快照不能覆盖已呈现的状态。
 - 缺少序号时暂停应用后续事件，读取完整快照后继续，避免完成信号越过尚未收到的内容。
 - 历史重写递增 generation，因此新历史可以从较小序号开始；旧历史迟到的事件不能污染新历史。
 - 完成后的任务只能由新的 `run.started` 重新进入执行状态。
 
-`@fluxos/conversations` 的 V2 持久化从当前规范事件保存任务结果和计时分段；尚未上线，旧事件或旧数据格式不增加读取兼容，开发样本同步更新。当前格式的 journal 损坏检查、崩溃恢复和事务提交顺序仍保留。消息内容节点按内容增量更新，页面切换动画不由后台状态刷新重新触发。
+`@kailoongos/conversations` 的 V2 持久化从当前规范事件保存任务结果和计时分段；尚未上线，旧事件或旧数据格式不增加读取兼容，开发样本同步更新。当前格式的 journal 损坏检查、崩溃恢复和事务提交顺序仍保留。消息内容节点按内容增量更新，页面切换动画不由后台状态刷新重新触发。
 
 ## 验证边界
 

@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import type { FluxAgentConfig } from '@fluxos/models/config'
+import type { FluxAgentConfig } from '@kailoongos/models/config'
 import { WorkbenchRuntime } from './workbenchRuntime'
 
 it('retrieves only current-project task history without switching the active task or draft', async () => {
@@ -36,7 +36,7 @@ it('retrieves only current-project task history without switching the active tas
 })
 
 it('reads persisted profile V2 history and keeps other profiles isolated', async () => {
-  const { createProfileStorageLayout, ensureProfileStorageLayout } = await import('@fluxos/profiles/profileStorageLayout')
+  const { createProfileStorageLayout, ensureProfileStorageLayout } = await import('@kailoongos/profiles/profileStorageLayout')
   const root = mkdtempSync(join(tmpdir(), 'home-history-v2-'))
   const workspacePath = join(root, 'workspace'); mkdirSync(workspacePath)
   const layout = createProfileStorageLayout(join(root, 'data'), join(root, 'device'), 'profile-a')

@@ -37,9 +37,9 @@ it('binds dirty/untracked sources, dependency locks and licenses, excluding gene
 })
 it('rejects changed sources, missing repositories and changed commits', () => {
   const root = fixture(), value = captureRepository(root)
-  expect(() => assertSameSources({ FluxOs: value }, { FluxOs: value })).not.toThrow()
-  expect(() => assertSameSources({ FluxOs: value }, {})).toThrow('sources changed')
-  expect(() => assertSameSources({ FluxOs: value }, { FluxOs: { ...value, commit: 'changed' } })).toThrow('sources changed')
+  expect(() => assertSameSources({ KaiLoongOs: value }, { KaiLoongOs: value })).not.toThrow()
+  expect(() => assertSameSources({ KaiLoongOs: value }, {})).toThrow('sources changed')
+  expect(() => assertSameSources({ KaiLoongOs: value }, { KaiLoongOs: { ...value, commit: 'changed' } })).toThrow('sources changed')
   writeFileSync(join(root, 'package.json'), '{"changed":true}')
   expect(() => assertSameSources({ FluxAgent: value }, { FluxAgent: captureRepository(root) })).toThrow('sources changed')
 })

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentTurn, ToolResult } from '@fluxos/contracts/agentTypes'
+import type { AgentTurn, ToolResult } from '@kailoongos/contracts/agentTypes'
 import { TranscriptIndex } from './transcriptIndex'
 import { WorkProjectionEngine } from './workProjection'
-import type { AnyConversationEvent } from '@fluxos/contracts/conversationEvent'
-import { toolInvocationKey } from '@fluxos/contracts/toolResultData'
+import type { AnyConversationEvent } from '@kailoongos/contracts/conversationEvent'
+import { toolInvocationKey } from '@kailoongos/contracts/toolResultData'
 
 describe('transcript content revisions', () => {
   it('restores run-scoped tool facts without assistant turns and keeps repeated call IDs separate', () => {

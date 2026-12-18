@@ -33,15 +33,15 @@ describe('desktop theme preference', () => {
 
   it('defines dark semantic aliases used by Work panels', () => {
     const rootRule = darkRule('{')
-    expect(rootRule).toContain('--muted-strong: #c4c8d0')
-    expect(rootRule).toContain('--ink: #f3f4f6')
+    expect(rootRule).toContain('--muted-strong: #c8c8ce')
+    expect(rootRule).toContain('--ink: #f3f3f5')
   })
 
-  it('enforces the recessed-sidebar to elevated-composer dark spatial hierarchy', () => {
+  it('enforces the neutral-frame to recessed-stage to elevated-composer dark spatial hierarchy', () => {
     const rootRule = darkRule('{')
-    expect(rootRule).toContain('--sidebar-bg: #121316')
-    expect(rootRule).toContain('--surface: #17181c')
-    expect(rootRule).toContain('--composer-surface: #1e2026')
+    expect(rootRule).toContain('--sidebar-bg: #171719')
+    expect(rootRule).toContain('--surface: #101012')
+    expect(rootRule).toContain('--composer-surface: #18181b')
     expect(darkRule('.sidebar {')).toContain('background: var(--sidebar-bg)')
     expect(darkRule('.topbar {')).toContain('background: var(--surface)')
     expect(darkRule('.main-panel,')).toContain('background: var(--surface)')
@@ -65,8 +65,8 @@ describe('desktop theme preference', () => {
   })
 
   it('retains color for permission and status semantics', () => {
-    expect(darkRule('{')).toContain('--approval-full-access: #f59452')
+    expect(darkRule('{')).toContain('--approval-full-access: #d99b62')
     expect(styles).not.toContain('.conversation.running time::before')
-    expect(darkRule('{')).toContain('--success: #58c48d')
+    expect(darkRule('{')).toContain('--success: #58bd86')
   })
 })

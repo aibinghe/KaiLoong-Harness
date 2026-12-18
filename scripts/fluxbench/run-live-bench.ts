@@ -6,12 +6,12 @@ import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
-import { WorkspaceCasStore } from '@fluxos/agent-runtime'
-import { loadConfig, type FluxAgentConfig } from '@fluxos/models/config'
-import { normalizeBaseUrl } from '@fluxos/models/normalizeBaseUrl'
-import { OpenAIChatStreamParser } from '@fluxos/models/providers/openAIChatStream'
-import { HeadTailBuffer } from '@fluxos/tools/headTailBuffer'
-import { parseBashAst, parsePowerShellAst } from '@fluxos/tools/shellSecurity'
+import { WorkspaceCasStore } from '@kailoongos/agent-runtime'
+import { loadConfig, type FluxAgentConfig } from '@kailoongos/models/config'
+import { normalizeBaseUrl } from '@kailoongos/models/normalizeBaseUrl'
+import { OpenAIChatStreamParser } from '@kailoongos/models/providers/openAIChatStream'
+import { HeadTailBuffer } from '@kailoongos/tools/headTailBuffer'
+import { parseBashAst, parsePowerShellAst } from '@kailoongos/tools/shellSecurity'
 
 export interface AstBenchmarkMetrics {
   totalCommands: number
@@ -281,7 +281,7 @@ export function runHeadTailBufferMicroBenchmark(): HeadTailBenchmarkMetrics {
   const chunkCount = targetTotalBytes / chunkSize
 
   // Construct an 8 KiB chunk containing multibyte UTF-8 characters across boundaries
-  const pattern = Buffer.from('[FluxOs Kernel Trace 🚀 极客流式缓冲校验] line=0123456789abcdef\n', 'utf8')
+  const pattern = Buffer.from('[KaiLoongOs Kernel Trace 🚀 极客流式缓冲校验] line=0123456789abcdef\n', 'utf8')
   const chunk = Buffer.allocUnsafe(chunkSize)
   for (let offset = 0; offset < chunkSize; offset += pattern.length) {
     pattern.copy(chunk, offset, 0, Math.min(pattern.length, chunkSize - offset))
@@ -577,7 +577,7 @@ async function runLiveDeepSeekBenchmark(requestedModel?: string): Promise<LiveDe
   ]
 
   const architecturalPrimer = [
-    'FluxOs Kernel Architecture Specification Reference (Deterministic Prefix Block):',
+    'KaiLoongOs Kernel Architecture Specification Reference (Deterministic Prefix Block):',
     '1. Streaming Tool Pipeline: Unified speculative read-only I/O across openai_chat, openai_responses, and anthropic_messages. When tool_calls[i+1] arrives on the SSE wire, tool_calls[i] closes immediately via onToolCallReady before [DONE].',
     '2. 64-Token Block-Aligned Prefix Forking: Child subagents inherit the exact byte-identical tools array, system prompt, and immutable message prefix so DeepSeek 64-token KV block hashes hit >85% on turn 1.',
     '3. Content-Addressed Workspace Time Machine: Pre-write SHA-256 blobs + creation tombstones rewind multi-file edits in <10ms without polluting .git history.',
@@ -685,7 +685,7 @@ async function runLiveDeepSeekBenchmark(requestedModel?: string): Promise<LiveDe
 function formatMarkdownSummary(report: FluxBenchReport): string {
   const { shellAst, casHistory, headTailBuffer, streamEarlyClosure } = report.offline
   const lines: string[] = [
-    '# FluxBench — FluxOs Kernel Benchmark Suite',
+    '# FluxBench — KaiLoongOs Kernel Benchmark Suite',
     '',
     `- **Timestamp**: ${report.timestamp}`,
     `- **Host**: \`${report.platform}/${report.arch}\` (Node \`${report.nodeVersion}\`)`,

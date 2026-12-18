@@ -13,7 +13,7 @@ concurrency:
 
 defaults:
   run:
-    working-directory: FluxAgent
+    working-directory: KaiLoong-Harness
 
 permissions:
   contents: read
@@ -22,8 +22,8 @@ env:
   PRIMARY_NODE_VERSION: '22'
 
 jobs:
-  fluxos-revision:
-    name: Read FluxOs revision
+  kailoongos-revision:
+    name: Read KaiLoongOs revision
     runs-on: ubuntu-latest
     outputs:
       revision: ${{ steps.pin.outputs.revision }}
@@ -31,58 +31,58 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          path: FluxAgent
+          path: KaiLoong-Harness
       - name: Read and validate the immutable pin
         id: pin
         shell: bash
         run: |
-          revision="$(node -e "const revision = require('./package.json').fluxOsRevision; if (!/^[a-f0-9]{40}$/.test(revision)) process.exit(1); process.stdout.write(revision)")"
+          revision="$(node -e "const revision = require('./package.json').kaiLoongOsRevision; if (!/^[a-f0-9]{40}$/.test(revision)) process.exit(1); process.stdout.write(revision)")"
           printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
 
   lint:
-    needs: fluxos-revision
+    needs: kailoongos-revision
     name: Lint (oxlint)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          path: FluxAgent
+          path: KaiLoong-Harness
       - uses: actions/checkout@v4
         with:
-          repository: StarWardAI/FluxOs
-          ref: ${{ needs.fluxos-revision.outputs.revision }}
-          path: FluxOs
+          repository: aibinghe/KaiLoongOs
+          ref: ${{ needs.kailoongos-revision.outputs.revision }}
+          path: KaiLoongOs
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
           cache: npm
-          cache-dependency-path: FluxAgent/package-lock.json
+          cache-dependency-path: KaiLoong-Harness/package-lock.json
       - run: npm ci
       - name: Lint
         run: npx oxlint --config .oxlintrc.json
 
   typecheck:
-    needs: fluxos-revision
+    needs: kailoongos-revision
     name: Type check (packages)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          path: FluxAgent
+          path: KaiLoong-Harness
       - uses: actions/checkout@v4
         with:
-          repository: StarWardAI/FluxOs
-          ref: ${{ needs.fluxos-revision.outputs.revision }}
-          path: FluxOs
+          repository: aibinghe/KaiLoongOs
+          ref: ${{ needs.kailoongos-revision.outputs.revision }}
+          path: KaiLoongOs
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
           cache: npm
-          cache-dependency-path: FluxAgent/package-lock.json
+          cache-dependency-path: KaiLoong-Harness/package-lock.json
       - run: npm ci
       - name: Build workspace packages
         run: npm run build:packages
@@ -90,7 +90,7 @@ jobs:
         run: npm run type-check:all
 
   test:
-    needs: fluxos-revision
+    needs: kailoongos-revision
     name: Test packages (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -102,18 +102,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          path: FluxAgent
+          path: KaiLoong-Harness
       - uses: actions/checkout@v4
         with:
-          repository: StarWardAI/FluxOs
-          ref: ${{ needs.fluxos-revision.outputs.revision }}
-          path: FluxOs
+          repository: aibinghe/KaiLoongOs
+          ref: ${{ needs.kailoongos-revision.outputs.revision }}
+          path: KaiLoongOs
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
           cache: npm
-          cache-dependency-path: FluxAgent/package-lock.json
+          cache-dependency-path: KaiLoong-Harness/package-lock.json
       - name: Install ripgrep
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ripgrep
@@ -122,25 +122,25 @@ jobs:
         run: npm test
 
   build:
-    needs: fluxos-revision
+    needs: kailoongos-revision
     name: Build (kernel + desktop)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          path: FluxAgent
+          path: KaiLoong-Harness
       - uses: actions/checkout@v4
         with:
-          repository: StarWardAI/FluxOs
-          ref: ${{ needs.fluxos-revision.outputs.revision }}
-          path: FluxOs
+          repository: aibinghe/KaiLoongOs
+          ref: ${{ needs.kailoongos-revision.outputs.revision }}
+          path: KaiLoongOs
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
           cache: npm
-          cache-dependency-path: FluxAgent/package-lock.json
+          cache-dependency-path: KaiLoong-Harness/package-lock.json
       - run: npm ci
       - name: Build workspace packages
         run: npm run build:packages
@@ -148,7 +148,7 @@ jobs:
         run: npm run build:desktop:app
 
   remote-test:
-    needs: fluxos-revision
+    needs: kailoongos-revision
     name: Test remote control (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -160,42 +160,42 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          path: FluxAgent
+          path: KaiLoong-Harness
       - uses: actions/checkout@v4
         with:
-          repository: StarWardAI/FluxOs
-          ref: ${{ needs.fluxos-revision.outputs.revision }}
-          path: FluxOs
+          repository: aibinghe/KaiLoongOs
+          ref: ${{ needs.kailoongos-revision.outputs.revision }}
+          path: KaiLoongOs
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
           cache: npm
-          cache-dependency-path: FluxAgent/package-lock.json
+          cache-dependency-path: KaiLoong-Harness/package-lock.json
       - run: npm ci
       - run: npm run build --workspace @fluxagent/remote-protocol
       - run: npm run test:remote
 
   desktop-typecheck:
-    needs: fluxos-revision
+    needs: kailoongos-revision
     name: Type check (desktop)
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          path: FluxAgent
+          path: KaiLoong-Harness
       - uses: actions/checkout@v4
         with:
-          repository: StarWardAI/FluxOs
-          ref: ${{ needs.fluxos-revision.outputs.revision }}
-          path: FluxOs
+          repository: aibinghe/KaiLoongOs
+          ref: ${{ needs.kailoongos-revision.outputs.revision }}
+          path: KaiLoongOs
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
           cache: npm
-          cache-dependency-path: FluxAgent/package-lock.json
+          cache-dependency-path: KaiLoong-Harness/package-lock.json
       - run: npm ci
       - name: Build workspace packages
         run: npm run build:packages
@@ -205,7 +205,7 @@ jobs:
         run: npm run type-check:desktop
 
   desktop-test:
-    needs: fluxos-revision
+    needs: kailoongos-revision
     name: Test desktop (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -217,18 +217,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          path: FluxAgent
+          path: KaiLoong-Harness
       - uses: actions/checkout@v4
         with:
-          repository: StarWardAI/FluxOs
-          ref: ${{ needs.fluxos-revision.outputs.revision }}
-          path: FluxOs
+          repository: aibinghe/KaiLoongOs
+          ref: ${{ needs.kailoongos-revision.outputs.revision }}
+          path: KaiLoongOs
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
           cache: npm
-          cache-dependency-path: FluxAgent/package-lock.json
+          cache-dependency-path: KaiLoong-Harness/package-lock.json
       - run: npm ci
       - name: Build workspace packages
         run: npm run build:packages
@@ -244,11 +244,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: browser-qa-${{ matrix.os }}
-          path: FluxAgent/apps/desktop/generated/browser-qa/
+          path: KaiLoong-Harness/apps/desktop/generated/browser-qa/
           if-no-files-found: warn
 
   desktop-package:
-    needs: fluxos-revision
+    needs: kailoongos-revision
     name: Package desktop (${{ matrix.os }})
     timeout-minutes: 35
     strategy:
@@ -260,18 +260,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          path: FluxAgent
+          path: KaiLoong-Harness
       - uses: actions/checkout@v4
         with:
-          repository: StarWardAI/FluxOs
-          ref: ${{ needs.fluxos-revision.outputs.revision }}
-          path: FluxOs
+          repository: aibinghe/KaiLoongOs
+          ref: ${{ needs.kailoongos-revision.outputs.revision }}
+          path: KaiLoongOs
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
           cache: npm
-          cache-dependency-path: FluxAgent/package-lock.json
+          cache-dependency-path: KaiLoong-Harness/package-lock.json
       - run: npm ci
       - name: Build workspace packages for benchmarks
         run: npm run build:packages
@@ -308,7 +308,7 @@ jobs:
         if: always()
         with:
           name: desktop-package-report-${{ matrix.os }}
-          path: FluxAgent/apps/desktop/generated/package-verification/package-report.json
+          path: KaiLoong-Harness/apps/desktop/generated/package-verification/package-report.json
           if-no-files-found: error
           retention-days: 30
       - name: Install Linux virtual display
@@ -329,57 +329,57 @@ jobs:
         if: always()
         with:
           name: profile-archive-smoke-${{ matrix.os }}
-          path: FluxAgent/apps/desktop/generated/profile-smoke/*.json
+          path: KaiLoong-Harness/apps/desktop/generated/profile-smoke/*.json
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux' && always()
         with:
           name: profile-archive-stable-benchmark-${{ matrix.os }}
-          path: FluxAgent/apps/desktop/generated/profile-benchmarks/*.json
+          path: KaiLoong-Harness/apps/desktop/generated/profile-benchmarks/*.json
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
         if: runner.os != 'Linux' && always()
         with:
           name: remote-mobile-hidden-qa-${{ matrix.os }}
-          path: FluxAgent/apps/remote-mobile/generated/automation-qa
+          path: KaiLoong-Harness/apps/remote-mobile/generated/automation-qa
           if-no-files-found: error
           retention-days: 30
 
   profile-evidence:
     name: Verify cross-platform profile evidence
-    needs: [fluxos-revision, desktop-package]
+    needs: [kailoongos-revision, desktop-package]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          path: FluxAgent
+          path: KaiLoong-Harness
       - uses: actions/checkout@v4
         with:
-          repository: StarWardAI/FluxOs
-          ref: ${{ needs.fluxos-revision.outputs.revision }}
-          path: FluxOs
+          repository: aibinghe/KaiLoongOs
+          ref: ${{ needs.kailoongos-revision.outputs.revision }}
+          path: KaiLoongOs
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
           cache: npm
-          cache-dependency-path: FluxAgent/package-lock.json
+          cache-dependency-path: KaiLoong-Harness/package-lock.json
       - run: npm ci
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
           pattern: profile-archive-smoke-*
-          path: FluxAgent/apps/desktop/generated/profile-smoke
+          path: KaiLoong-Harness/apps/desktop/generated/profile-smoke
           merge-multiple: true
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
           pattern: desktop-package-report-*
-          path: FluxAgent/apps/desktop/generated/package-evidence
+          path: KaiLoong-Harness/apps/desktop/generated/package-evidence
       - name: Verify macOS, Windows, and Linux profile evidence
         if: always()
         run: npm run verify:profiles:evidence
@@ -387,25 +387,25 @@ jobs:
         if: always()
         with:
           name: profile-cross-platform-evidence-report
-          path: FluxAgent/apps/desktop/generated/profile-smoke/profile-evidence-report.json
+          path: KaiLoong-Harness/apps/desktop/generated/profile-smoke/profile-evidence-report.json
           if-no-files-found: error
           retention-days: 30
 
   desktop-package-evidence:
     name: Verify cross-platform desktop package evidence
-    needs: [fluxos-revision, desktop-package]
+    needs: [kailoongos-revision, desktop-package]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          path: FluxAgent
+          path: KaiLoong-Harness
       - uses: actions/checkout@v4
         with:
-          repository: StarWardAI/FluxOs
-          ref: ${{ needs.fluxos-revision.outputs.revision }}
-          path: FluxOs
+          repository: aibinghe/KaiLoongOs
+          ref: ${{ needs.kailoongos-revision.outputs.revision }}
+          path: KaiLoongOs
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -414,7 +414,7 @@ jobs:
         continue-on-error: true
         with:
           pattern: desktop-package-report-*
-          path: FluxAgent/apps/desktop/generated/package-evidence
+          path: KaiLoong-Harness/apps/desktop/generated/package-evidence
       - name: Verify macOS, Windows, and Linux package evidence
         if: always()
         run: npm run verify:desktop:package:evidence
@@ -422,43 +422,43 @@ jobs:
         if: always()
         with:
           name: desktop-package-cross-platform-evidence-report
-          path: FluxAgent/apps/desktop/generated/package-verification/package-evidence-report.json
+          path: KaiLoong-Harness/apps/desktop/generated/package-verification/package-evidence-report.json
           if-no-files-found: error
           retention-days: 30
 
   desktop-remote-evidence:
     name: Verify cross-platform remote evidence
-    needs: [fluxos-revision, desktop-package]
+    needs: [kailoongos-revision, desktop-package]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          path: FluxAgent
+          path: KaiLoong-Harness
       - uses: actions/checkout@v4
         with:
-          repository: StarWardAI/FluxOs
-          ref: ${{ needs.fluxos-revision.outputs.revision }}
-          path: FluxOs
+          repository: aibinghe/KaiLoongOs
+          ref: ${{ needs.kailoongos-revision.outputs.revision }}
+          path: KaiLoongOs
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
           cache: npm
-          cache-dependency-path: FluxAgent/package-lock.json
+          cache-dependency-path: KaiLoong-Harness/package-lock.json
       - run: npm ci
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
           pattern: remote-mobile-hidden-qa-*
-          path: FluxAgent/apps/remote-mobile/generated/automation-qa
+          path: KaiLoong-Harness/apps/remote-mobile/generated/automation-qa
           merge-multiple: true
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
           pattern: desktop-package-report-*
-          path: FluxAgent/apps/desktop/generated/package-evidence
+          path: KaiLoong-Harness/apps/desktop/generated/package-evidence
       - name: Verify macOS and Windows Remote Mobile evidence
         if: always()
         run: npm run verify:remote:evidence
@@ -466,12 +466,12 @@ jobs:
         if: always()
         with:
           name: remote-mobile-hidden-qa-report
-          path: FluxAgent/apps/remote-mobile/generated/automation-qa/remote-mobile-evidence-report.json
+          path: KaiLoong-Harness/apps/remote-mobile/generated/automation-qa/remote-mobile-evidence-report.json
           if-no-files-found: error
           retention-days: 30
 
   boundary:
-    needs: fluxos-revision
+    needs: kailoongos-revision
     name: Public boundary (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -482,18 +482,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          path: FluxAgent
+          path: KaiLoong-Harness
       - uses: actions/checkout@v4
         with:
-          repository: StarWardAI/FluxOs
-          ref: ${{ needs.fluxos-revision.outputs.revision }}
-          path: FluxOs
+          repository: aibinghe/KaiLoongOs
+          ref: ${{ needs.kailoongos-revision.outputs.revision }}
+          path: KaiLoongOs
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
           cache: npm
-          cache-dependency-path: FluxAgent/package-lock.json
+          cache-dependency-path: KaiLoong-Harness/package-lock.json
       - run: npm ci
       - name: Verify public boundary
         run: node scripts/verify-public-boundary.mjs

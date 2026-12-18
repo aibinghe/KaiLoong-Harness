@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const coreRepositoryRoot = resolve(fileURLToPath(new URL('../../FluxOs', import.meta.url)))
+export const coreRepositoryRoot = resolve(fileURLToPath(new URL('../../KaiLoongOs', import.meta.url)))
 export const repositoryRoot = fileURLToPath(new URL('..', import.meta.url))
 
 export function readWorkspaces(root = repositoryRoot) {

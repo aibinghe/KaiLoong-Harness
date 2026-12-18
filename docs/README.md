@@ -1,6 +1,6 @@
 # FluxAgent Documentation
 
-Current product documentation for FluxAgent and its integration with the independent MIT FluxOs. Kernel-only architecture (packages, tool lifecycle, model cache, memory) lives in the FluxOs repository.
+Current product documentation for FluxAgent and its integration with the independent MIT KaiLoongOs. Kernel-only architecture (packages, tool lifecycle, model cache, memory) lives in the KaiLoongOs repository.
 
 ## Overview and development
 

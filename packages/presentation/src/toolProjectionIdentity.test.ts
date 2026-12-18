@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { AnyConversationEvent } from '@fluxos/contracts/conversationEvent'
-import type { ToolCall } from '@fluxos/contracts/agentTypes'
-import { toolInvocationKey } from '@fluxos/contracts/toolResultData'
+import type { AnyConversationEvent } from '@kailoongos/contracts/conversationEvent'
+import type { ToolCall } from '@kailoongos/contracts/agentTypes'
+import { toolInvocationKey } from '@kailoongos/contracts/toolResultData'
 import { WorkProjectionEngine } from './workProjection'
 import { applyTaskFlowEvent, createTaskFlowProjection, projectWorkProjection, type TaskFlowProjectionState } from './taskFlowProjection'
 

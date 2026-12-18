@@ -265,7 +265,7 @@ export const settingsAndModelsZhCN: Record<keyof typeof settingsAndModelsEn, str
   'settings.website': 'KaiLoong Harness 官网',
   'settings.websiteDescription': '查看产品信息和使用入口。',
   'settings.openWebsite': '打开官网',
-  'settings.aboutDescription': 'KaiLoong Harness 是独立桌面产品，使用 FluxOs 开源内核。',
+  'settings.aboutDescription': 'KaiLoong Harness 是独立桌面产品，使用 KaiLoongOs 开源内核。',
   'settings.currentSystemUnavailable': '当前系统暂不支持电脑控制。',
   'settings.approvedPairing': '已允许配对',
   'settings.rejectedPairing': '已拒绝配对',

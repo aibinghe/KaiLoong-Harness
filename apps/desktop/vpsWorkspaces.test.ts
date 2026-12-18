@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { McpClient } from '@fluxos/extensions'
+import { McpClient } from '@kailoongos/extensions'
 import { vpsWorkspaceProgram } from './vpsWorkspaceProgram'
 import { VPS_ALLOWED_TOOLS, VpsWorkspaces } from './vpsWorkspaces'
 

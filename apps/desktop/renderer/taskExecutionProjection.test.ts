@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentTurn } from '@fluxos/contracts/agentTypes'
+import type { AgentTurn } from '@kailoongos/contracts/agentTypes'
 import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
-import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
+import type { WorkRun } from '@kailoongos/contracts/workExecutionTypes'
 import { TaskExecutionProjection, type ExecutionViewItem } from '../../../packages/renderer/src/taskExecutionProjection'
 
 function node(id: string, kind: TaskFlowNode['kind'], overrides: Partial<TaskFlowNode> = {}): TaskFlowNode {

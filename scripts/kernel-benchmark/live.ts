@@ -7,15 +7,15 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { spawnSync } from 'node:child_process'
 import { performance } from 'node:perf_hooks'
-import { loadConfig } from '@fluxos/models/config'
-import { configureActiveProfilePaths } from '@fluxos/platform/profilePaths'
-import { createAgentRuntime } from '@fluxos/agent-runtime/runtime/agentRuntime'
-import { summarizeModelRequests } from '@fluxos/contracts/modelUsage'
-import type { AgentTurn, ModelRequestRecord } from '@fluxos/contracts/agentTypes'
-import type { PersistedConversation } from '@fluxos/conversations/conversations/types'
-import { ConversationEventLog } from '@fluxos/conversations/events/conversationEventLog'
-import { ConversationEventNormalizer } from '@fluxos/conversations/events/conversationEventNormalizer'
-import { ConversationRuntimeRepositoryV2 } from '@fluxos/conversations/conversations/conversationRuntimeRepositoryV2'
+import { loadConfig } from '@kailoongos/models/config'
+import { configureActiveProfilePaths } from '@kailoongos/platform/profilePaths'
+import { createAgentRuntime } from '@kailoongos/agent-runtime/runtime/agentRuntime'
+import { summarizeModelRequests } from '@kailoongos/contracts/modelUsage'
+import type { AgentTurn, ModelRequestRecord } from '@kailoongos/contracts/agentTypes'
+import type { PersistedConversation } from '@kailoongos/conversations/conversations/types'
+import { ConversationEventLog } from '@kailoongos/conversations/events/conversationEventLog'
+import { ConversationEventNormalizer } from '@kailoongos/conversations/events/conversationEventNormalizer'
+import { ConversationRuntimeRepositoryV2 } from '@kailoongos/conversations/conversations/conversationRuntimeRepositoryV2'
 import { liveTasks } from './tasks'
 
 const {values}=parseArgs({args:process.argv.slice(2),options:{output:{type:'string'},task:{type:'string',default:'invoice-fix'},model:{type:'string'}},strict:true})
@@ -42,7 +42,7 @@ const conversation:PersistedConversation={id,title:task.title,workspacePath:work
 const runId=randomUUID()
 for(const e of log.appendMany(normalizer.startRun({runId,objective:prompt,at:Date.now()})))repo.appendCanonical(e,conversation)
 const records:ModelRequestRecord[]=[];let tools=0;const started=performance.now();let peakHeap=process.memoryUsage().heapUsed
-const files=['../FluxOs/packages/agent-runtime/src/agentEngine.ts','../FluxOs/packages/agent-runtime/src/runtime/modelRequestTracker.ts','../FluxOs/packages/conversations/src/conversations/conversationRuntimeRepositoryV2.ts']
+const files=['../KaiLoongOs/packages/agent-runtime/src/agentEngine.ts','../KaiLoongOs/packages/agent-runtime/src/runtime/modelRequestTracker.ts','../KaiLoongOs/packages/conversations/src/conversations/conversationRuntimeRepositoryV2.ts']
 const repository=resolve(scriptRoot,'../..')
 const source=Object.fromEntries(files.map(f=>[f,createHash('sha256').update(readFileSync(join(repository,f))).digest('hex')]))
 const timeoutMs = 15 * 60_000

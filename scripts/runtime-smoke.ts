@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { NodeToolExecutor } from '@fluxos/tools/nodeToolExecutor'
+import { NodeToolExecutor } from '@kailoongos/tools/nodeToolExecutor'
 
 const workspace = mkdtempSync(join(tmpdir(), 'fluxagent-runtime-smoke-'))
 try {

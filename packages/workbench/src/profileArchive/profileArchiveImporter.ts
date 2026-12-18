@@ -1,25 +1,25 @@
-import { writeModelConfiguration } from '@fluxos/platform/modelConfigurationStorage'
+import { writeModelConfiguration } from '@kailoongos/platform/modelConfigurationStorage'
 import { createHash, randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { chmod, copyFile, lstat, mkdir, open, readFile, readdir, rename, rm, stat, statfs, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { Readable } from 'node:stream'
-import type { ConversationDraftState, PersistedConversation } from '@fluxos/conversations/conversations/types'
-import { ConversationInteractionStoreV2 } from '@fluxos/conversations/conversations/conversationInteractionStoreV2'
-import { ConversationRepositoryV2 } from '@fluxos/conversations/conversations/conversationRepositoryV2'
-import { normalizeConversationV2Id, stableConversationV2Id } from '@fluxos/conversations/conversations/conversationV2Ids'
-import type { AnyAppendConversationEventV2Input, AnyConversationEventV2 } from '@fluxos/conversations/conversations/conversationV2Types'
-import { InstallationProfileRegistry } from '@fluxos/profiles/profileRegistry'
-import { createProfileStorageLayout } from '@fluxos/profiles/profileStorageLayout'
-import type { LocalProfileRecord, ProfileStorageLayout } from '@fluxos/profiles/types'
+import type { ConversationDraftState, PersistedConversation } from '@kailoongos/conversations/conversations/types'
+import { ConversationInteractionStoreV2 } from '@kailoongos/conversations/conversations/conversationInteractionStoreV2'
+import { ConversationRepositoryV2 } from '@kailoongos/conversations/conversations/conversationRepositoryV2'
+import { normalizeConversationV2Id, stableConversationV2Id } from '@kailoongos/conversations/conversations/conversationV2Ids'
+import type { AnyAppendConversationEventV2Input, AnyConversationEventV2 } from '@kailoongos/conversations/conversations/conversationV2Types'
+import { InstallationProfileRegistry } from '@kailoongos/profiles/profileRegistry'
+import { createProfileStorageLayout } from '@kailoongos/profiles/profileStorageLayout'
+import type { LocalProfileRecord, ProfileStorageLayout } from '@kailoongos/profiles/types'
 import { scanProfileArchive, type ScannedProfileArchive } from './archiveScanner'
 import { readProfileArchive } from './container'
 import { normalizeArchivePath } from './archivePath'
 import {
   PROFILE_REGISTRY_SCHEMA_VERSION,
   PROFILE_STORAGE_VERSION,
-} from '@fluxos/profiles/types'
+} from '@kailoongos/profiles/types'
 import {
   ProfileArchiveError,
   type ArchiveComponentId,

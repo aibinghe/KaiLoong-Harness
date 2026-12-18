@@ -12,8 +12,8 @@ const sources = captureSources()
 // These are deterministic product regressions, not measurements of model ability.
 const families = [
   { name: 'engineering', root, files: ['scripts/integration/toolResultContractReplay.test.ts', 'packages/workbench/src/workbench/runCompletion.test.ts'] },
-  { name: 'research', root: resolve(root, '../FluxOs'), files: ['packages/tools/src/webResearchService.test.ts', 'packages/tools/src/webSourceStore.test.ts'] },
-  { name: 'deliverables', root: resolve(root, '../FluxOs'), files: ['packages/tools/src/nodeToolExecutor.test.ts', 'packages/tools/src/fileByteRange.test.ts'] },
+  { name: 'research', root: resolve(root, '../KaiLoongOs'), files: ['packages/tools/src/webResearchService.test.ts', 'packages/tools/src/webSourceStore.test.ts'] },
+  { name: 'deliverables', root: resolve(root, '../KaiLoongOs'), files: ['packages/tools/src/nodeToolExecutor.test.ts', 'packages/tools/src/fileByteRange.test.ts'] },
   { name: 'desktop-interaction', root, args: ['--config', 'apps/desktop/vitest.config.mjs'], files: ['computer/computerSystem.test.ts', 'computer/computerPolicy.test.ts'] },
 ]
 const results = []

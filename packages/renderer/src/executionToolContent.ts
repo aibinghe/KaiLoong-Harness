@@ -1,6 +1,6 @@
 import type { LinearTaskFlowTool } from './linearTaskFlow'
 import type { TaskFlowNode } from '@fluxagent/presentation'
-import type { RetrievedResource } from '@fluxos/contracts/retrievalTypes'
+import type { RetrievedResource } from '@kailoongos/contracts/retrievalTypes'
 import { createBrandIcon } from './brandIcons'
 import { formatNumber, t, type MessageKey } from '@fluxagent/i18n'
 import { browserToolResultDetail, renderDiffPreview, renderMarkdown } from './richContent'

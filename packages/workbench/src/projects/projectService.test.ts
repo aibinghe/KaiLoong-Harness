@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AtomicJsonStore } from '@fluxos/platform/atomicJsonStore'
+import { AtomicJsonStore } from '@kailoongos/platform/atomicJsonStore'
 import { ProjectService } from './projectService'
 
 const directories: string[] = []

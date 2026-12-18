@@ -17,9 +17,9 @@ function fixture() {
   writeFileSync(join(product, 'package.json'), JSON.stringify(manifest))
   writeFileSync(join(product, 'packages/workbench/package.json'), JSON.stringify({ name: '@fluxagent/workbench', private: true, license: 'Apache-2.0' }))
   for (const id of corePackageIds) {
-    const directory = join(parent, 'FluxOs/packages', id)
+    const directory = join(parent, 'KaiLoongOs/packages', id)
     mkdirSync(directory, { recursive: true })
-    writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: `@fluxos/${id}`, version: manifest.fluxOsVersion, license: 'MIT' }))
+    writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: `@kailoongos/${id}`, version: manifest.kaiLoongOsVersion, license: 'MIT' }))
   }
   return { parent, product }
 }
@@ -37,7 +37,7 @@ describe('Apache-2.0 desktop product / independent MIT core boundary', () => {
   })
   it('rejects core dependencies on the desktop product', () => {
     const { parent, product } = fixture()
-    const file = join(parent, 'FluxOs/packages/tools/package.json')
+    const file = join(parent, 'KaiLoongOs/packages/tools/package.json')
     const manifest = JSON.parse(readFileSync(file, 'utf8'))
     manifest.dependencies = { '@fluxagent/workbench': '*' }
     writeFileSync(file, JSON.stringify(manifest))
@@ -50,7 +50,7 @@ describe('Apache-2.0 desktop product / independent MIT core boundary', () => {
   })
   it('rejects changes to the independent MIT core license', () => {
     const { parent, product } = fixture()
-    const file = join(parent, 'FluxOs/packages/tools/package.json')
+    const file = join(parent, 'KaiLoongOs/packages/tools/package.json')
     const manifest = JSON.parse(readFileSync(file, 'utf8'))
     manifest.license = 'Apache-2.0'
     writeFileSync(file, JSON.stringify(manifest))
@@ -58,7 +58,7 @@ describe('Apache-2.0 desktop product / independent MIT core boundary', () => {
   })
   it('rejects a changed core version instead of silently consuming another checkout', () => {
     const { parent, product } = fixture()
-    const file = join(parent, 'FluxOs/packages/models/package.json')
+    const file = join(parent, 'KaiLoongOs/packages/models/package.json')
     const manifest = JSON.parse(readFileSync(file, 'utf8'))
     manifest.version = '999.0.0'
     writeFileSync(file, JSON.stringify(manifest))

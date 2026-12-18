@@ -72,7 +72,7 @@ async function run() {
   const bundle = join(workspace, 'browser-system.mjs')
   await build({ entryPoints: [join(repositoryRoot, 'apps/desktop/browser/browserSystem.ts')], outfile: bundle, bundle: true, platform: 'node', format: 'esm', packages: 'external', logLevel: 'silent' })
   const { BrowserSystem } = await import(pathToFileURL(bundle).href)
-  const { McpClient } = await import('@fluxos/extensions')
+  const { McpClient } = await import('@kailoongos/extensions')
   framePort = await listen(frameServer)
   const port = await listen(server)
   const base = `http://127.0.0.1:${port}`

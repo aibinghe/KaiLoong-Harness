@@ -1,5 +1,5 @@
-import { toolInvocationKey } from '@fluxos/contracts/toolResultData'
-import type { ToolCall } from '@fluxos/contracts/agentTypes'
+import { toolInvocationKey } from '@kailoongos/contracts/toolResultData'
+import type { ToolCall } from '@kailoongos/contracts/agentTypes'
 
 export interface ToolProjectionNode {
   kind: string

@@ -3,10 +3,10 @@ import { disposeRichContent, renderMarkdown, renderThinkingContent } from '../..
 import { runRichContentChecks } from './renderer-rich-content-checks'
 import { createExecutionToolContent, createExecutionFileReceipt, executionFileFacts } from '../../packages/renderer/src/executionToolContent'
 import { getLocale, setLocalePreference, t } from '@fluxagent/i18n'
-import type { RetrievedResource } from '@fluxos/contracts/retrievalTypes'
+import type { RetrievedResource } from '@kailoongos/contracts/retrievalTypes'
 import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
-import type { ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
-import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
+import type { ToolCall, ToolResult } from '@kailoongos/contracts/agentTypes'
+import type { WorkRun } from '@kailoongos/contracts/workExecutionTypes'
 
 type Config = { label: string; frames: number; tools: number[]; markdownBytes: number[]; correctness: boolean; locale: 'en' | 'zh-CN' }
 type Browser = Window & { gc?: () => void; rendererPerformanceConfig: Config; rendererPerformanceResult: Promise<unknown> }

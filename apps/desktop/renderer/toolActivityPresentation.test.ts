@@ -1,9 +1,9 @@
 import { getLocalePreference, setLocalePreference } from '@fluxagent/i18n'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { getAllTools } from '@fluxos/tools/toolRegistry'
+import { getAllTools } from '@kailoongos/tools/toolRegistry'
 import { TOOL_ACTIVITIES, toolActivityDefinition, toolActivityStatus, toolActivitySummary } from '@fluxagent/renderer/toolActivityPresentation'
 import type { TaskFlowNode } from '@fluxagent/presentation'
-import type { ToolResult } from '@fluxos/contracts/agentTypes'
+import type { ToolResult } from '@kailoongos/contracts/agentTypes'
 
 // These presentation fixtures assert the Chinese catalog explicitly.
 const previousLocale = getLocalePreference()

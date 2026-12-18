@@ -1,7 +1,7 @@
 import { formatNumber, getLocale, setLocalePreference, t, type Locale } from '@fluxagent/i18n'
-import type { AgentTurn, ToolCall, ToolResult } from '@fluxos/contracts/agentTypes'
+import type { AgentTurn, ToolCall, ToolResult } from '@kailoongos/contracts/agentTypes'
 import type { TaskFlowNode, TaskFlowProjectionState } from '@fluxagent/presentation'
-import type { WorkRun } from '@fluxos/contracts/workExecutionTypes'
+import type { WorkRun } from '@kailoongos/contracts/workExecutionTypes'
 import { createTaskExecutionFlowRenderer } from '../../packages/renderer/src/taskExecutionFlow'
 
 const node = (id: string, kind: TaskFlowNode['kind'], overrides: Partial<TaskFlowNode> = {}): TaskFlowNode => ({
